@@ -6,28 +6,28 @@ import { newId } from '../store/schema.js';
 // step.type: who-in | who-out | temps | say | photo | cash | orders | idea | today
 export const RITUALS = {
   // ----- 가게 -----
-  open: { mode: 'shop', label: '오픈', when: [5, 11], icon: 'control', steps: [
-    { id: 'in', type: 'who-in', label: '누가 시작하나요?' },
-    { id: 'temps', type: 'temps', label: '냉장·냉동 온도' },
-    { id: 'today', type: 'today', label: '오늘 꼭 할 일' },
+  open: { mode: 'shop', label: '오픈', de: 'Öffnen', when: [5, 11], icon: 'control', steps: [
+    { id: 'in', type: 'who-in', label: '누가 시작하나요?', de: 'Wer fängt an?' },
+    { id: 'temps', type: 'temps', label: '냉장·냉동 온도', de: 'Kühl- und Gefriertemperatur' },
+    { id: 'today', type: 'today', label: '오늘 꼭 할 일', de: 'Heute unbedingt erledigen' },
   ] },
-  delivery: { mode: 'shop', label: '납품 왔어요', manual: true, icon: 'intake', steps: [
-    { id: 'photo', type: 'photo', label: '납품서·영수증 사진' },
-    { id: 'chill', type: 'temps', label: '찬 물건 온도', only: 'delivery' },
-    { id: 'say', type: 'say', label: '빠진 것·이상한 것 있나요?', hint: '예: 우유 2팩 덜 옴, 상추 상태 나쁨', optional: true },
+  delivery: { mode: 'shop', label: '납품 왔어요', de: 'Lieferung da', manual: true, icon: 'intake', steps: [
+    { id: 'photo', type: 'photo', label: '납품서·영수증 사진', de: 'Foto von Lieferschein oder Beleg' },
+    { id: 'chill', type: 'temps', label: '찬 물건 온도', de: 'Temperatur der Kühlware', only: 'delivery' },
+    { id: 'say', type: 'say', label: '빠진 것·이상한 것 있나요?', de: 'Fehlt etwas oder stimmt etwas nicht?', hint: '예: 우유 2팩 덜 옴, 상추 상태 나쁨', hintDe: 'z. B. 2 Packungen Milch fehlen, Salat welk', optional: true },
   ] },
-  shift: { mode: 'shop', label: '교대해요', manual: true, icon: 'labor', steps: [
-    { id: 'handover', type: 'say', label: '다음 사람에게 한마디', hint: '예: 커피머신 물 갈아야 함, 오트밀크 1팩 남음', note: true },
-    { id: 'idea', type: 'idea', label: '오늘 떠오른 것 있어요?', optional: true },
-    { id: 'out', type: 'who-out', label: '누가 끝내나요?' },
-    { id: 'in', type: 'who-in', label: '누가 이어서 하나요?' },
+  shift: { mode: 'shop', label: '교대해요', de: 'Schichtwechsel', manual: true, icon: 'labor', steps: [
+    { id: 'handover', type: 'say', label: '다음 사람에게 한마디', de: 'Kurz für die nächste Schicht', hint: '예: 커피머신 물 갈아야 함, 오트밀크 1팩 남음', hintDe: 'z. B. Kaffeemaschine Wasser wechseln, noch 1 Hafermilch', note: true },
+    { id: 'idea', type: 'idea', label: '오늘 떠오른 것 있어요?', de: 'Ist dir heute etwas eingefallen?', optional: true },
+    { id: 'out', type: 'who-out', label: '누가 끝내나요?', de: 'Wer hört auf?' },
+    { id: 'in', type: 'who-in', label: '누가 이어서 하나요?', de: 'Wer macht weiter?' },
   ] },
-  close: { mode: 'shop', label: '마감', when: [19, 27], icon: 'tax', steps: [
-    { id: 'cash', type: 'cash', label: '현금 세기' },
-    { id: 'waste', type: 'say', label: '오늘 버린 것', hint: '예: 양파 한 망, 밥 2인분 · 없으면 "없음"', none: true },
-    { id: 'orders', type: 'orders', label: '내일 발주' },
-    { id: 'idea', type: 'idea', label: '오늘 떠오른 것 있어요?', optional: true },
-    { id: 'out', type: 'who-out', label: '누가 끝내나요?' },
+  close: { mode: 'shop', label: '마감', de: 'Schließen', when: [19, 27], icon: 'tax', steps: [
+    { id: 'cash', type: 'cash', label: '현금 세기', de: 'Kasse zählen' },
+    { id: 'waste', type: 'say', label: '오늘 버린 것', de: 'Heute weggeworfen', hint: '예: 양파 한 망, 밥 2인분 · 없으면 "없음"', hintDe: 'z. B. ein Netz Zwiebeln, 2 Portionen Reis · sonst „nichts“', none: true },
+    { id: 'orders', type: 'orders', label: '내일 발주', de: 'Bestellung für morgen' },
+    { id: 'idea', type: 'idea', label: '오늘 떠오른 것 있어요?', de: 'Ist dir heute etwas eingefallen?', optional: true },
+    { id: 'out', type: 'who-out', label: '누가 끝내나요?', de: 'Wer hört auf?' },
   ] },
   // ----- 집 부엌 (베타) -----
   shopped: { mode: 'home', label: '장 봤어요', manual: true, icon: 'intake', steps: [
@@ -52,15 +52,17 @@ export const tempOk = (kind, t) => (Number.isFinite(t) ? (kind === 'freezer' ? t
 
 export const ritualsFor = (state) => Object.entries(RITUALS).filter(([, r]) => r.mode === (state.profile.kind === 'home' ? 'home' : 'shop'));
 
-// 루틴 시간 창은 가게 영업시간에 맞춘다: 오픈 = 여는 시각 2시간 전 ~ 1시간 뒤, 마감 = 닫기 1시간 전 ~ 3시간 뒤
+// 루틴 시간 창은 가게 영업시간에 맞춘다: 오픈 = 여는 시각 2시간 전 ~ 1시간 뒤, 마감 = 닫기 1시간 전 ~ 5시간 뒤(새벽)
 export function windowOf(state, id) {
   const r = RITUALS[id];
   if (!r || !r.when) return null;
   const st = state.settings || {};
-  const o = Number.isInteger(st.openHour) ? st.openHour : null;
-  const c = Number.isInteger(st.closeHour) ? st.closeHour : null;
+  // 영업시간을 안 정했으면 화면에 보이는 기본값(10–22시)과 같게
+  const shop = r.mode === 'shop';
+  const o = Number.isInteger(st.openHour) ? st.openHour : shop ? 10 : null;
+  const c = Number.isInteger(st.closeHour) ? st.closeHour : shop ? 22 : null;
   if (id === 'open' && o !== null) return [Math.max(0, o - 2), o + 1];
-  if (id === 'close' && c !== null) return [Math.max(o !== null ? o + 1 : 0, c - 1), c + 3];
+  if (id === 'close' && c !== null) return [Math.max(o !== null ? o + 1 : 0, c - 1), c + 5]; // 새벽 마감까지
   return r.when;
 }
 

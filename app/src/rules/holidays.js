@@ -107,6 +107,9 @@ export function shiftDeadline(y, m, d, state, city) {
 }
 
 // 앞으로 within일 안의 공휴일 (지금 탭 알림용). today: YYYY-MM-DD
+// 독일어 이름 (직원 화면·독일어 화면용)
+export const HOLIDAY_DE = { neujahr: 'Neujahr', dreikoenige: 'Heilige Drei Könige', frauentag: 'Frauentag', karfreitag: 'Karfreitag', ostermontag: 'Ostermontag', maifeiertag: 'Tag der Arbeit', himmelfahrt: 'Christi Himmelfahrt', pfingstmontag: 'Pfingstmontag', fronleichnam: 'Fronleichnam', friedensfest: 'Augsburger Friedensfest', mariae: 'Mariä Himmelfahrt', kindertag: 'Weltkindertag', einheit: 'Tag der Deutschen Einheit', reformation: 'Reformationstag', allerheiligen: 'Allerheiligen', busstag: 'Buß- und Bettag', weihnacht1: '1. Weihnachtstag', weihnacht2: '2. Weihnachtstag' };
+
 export function upcomingHolidays(today, state, city, within = 14) {
   if (!state) return [];
   const y = Number(today.slice(0, 4));

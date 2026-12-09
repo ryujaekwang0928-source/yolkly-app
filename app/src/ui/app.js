@@ -53,7 +53,7 @@ import { apiFetch, probe, apiRepo, serverSample, pushSupport, pushState, pushOn,
 import { authView, AUTH_ERR } from './views/auth.js';
 import { initLang, setLang, T } from './i18n.js';
 import { marketingView, marketingHomeTile } from './views/marketing.js';
-import { aiButton, aiSheetHtml, navHtml, nowView, approveView, recordsView, shopView, meView, dutyView, approvalCount, tabOf, isOwner as v6Owner, OWNER_TABS, STAFF_TABS, PARENT } from './views/v6.js';
+import { aiButton, aiSheetHtml, navHtml, nowView, approveView, recordsView, shopView, meView, dutyView, approvalCount, tabOf, isOwner as v6Owner, OWNER_TABS, STAFF_TABS, PARENT, tabLabel } from './views/v6.js';
 import * as PP from '../advisor/photos.js';
 import { weeklyReceipt, peaksOf } from '../now/now.js';
 import { sampleData } from '../store/sample.js';
@@ -99,7 +99,7 @@ const ctx = {
 
 function toast(msg, undoState) {
   ui.undo = undoState || null;
-  toastEl.innerHTML = `<span>${esc(msg)}</span>${undoState ? '<button type="button" class="toast-undo" data-act="undo">되돌리기</button>' : ''}`;
+  toastEl.innerHTML = `<span>${esc(msg)}</span>${undoState ? `<button type="button" class="toast-undo" data-act="undo">${T('되돌리기', 'Rückgängig')}</button>` : ''}`;
   toastEl.hidden = false;
   clearTimeout(toast.t);
   toast.t = setTimeout(() => { toastEl.hidden = true; ui.undo = null; }, undoState ? 6000 : 2800);
@@ -111,7 +111,7 @@ function commitUndoable(next, msg) {
   toast(msg, prev);
 }
 
-const SAVE_LABEL = { idle: '', saving: '저장 중…', saved: '저장됨', failed: '저장 실패' };
+const SAVE_LABEL = { idle: '', get saving() { return T('저장 중…', 'Speichert …'); }, get saved() { return T('저장됨', 'Gespeichert'); }, get failed() { return T('저장 실패', 'Nicht gespeichert'); } };
 function onStatus(s) {
   saveStatus = s;
   const el = document.querySelector('.save');
@@ -293,10 +293,10 @@ function render() {
   else if (r === 'prefs') body = prefsView(ctx);
   else if (r === 'start') body = startView();
   else { r = 'now'; body = nowView(ctx); }
-  const TAB_TITLE = Object.fromEntries([...OWNER_TABS, ...STAFF_TABS].map(([id, l]) => [id, l]));
+  const TAB_TITLE = Object.fromEntries([...OWNER_TABS, ...STAFF_TABS].map(([id, l]) => [id, owner ? l : tabLabel(id, l)]));
   const tabs = (owner ? OWNER_TABS : STAFF_TABS).map((t) => t[0]);
   const isTab = tabs.includes(r);
-  const title = isTab ? TAB_TITLE[r] : (ROUTE_TITLE[r] || '');
+  const title = isTab ? TAB_TITLE[r] : (!owner && r === 'shifts' ? T('근무표', 'Schichtplan') : (ROUTE_TITLE[r] || ''));
   const parent = tabOf(state, r);
   const top = r === 'start'
     ? `<span class="shop">${esc(state.profile.shopName || '운영 대시보드')}</span>`
@@ -1038,11 +1038,11 @@ document.body.addEventListener('click', async (e) => {
         ctx.commit(next);
         return renderSheet();
       }
-      return commitUndoable(next, `출근 기록했어요 · ${hhmm(at)}`);
+      return commitUndoable(next, T(`출근 기록했어요 · ${hhmm(at)}`, `Dienstbeginn gespeichert · ${hhmm(at)}`));
     }
     case 'sh-out': {
       const me = activeMember(state);
-      return commitUndoable(withLog(clockOut(state, me, new Date().toISOString()), `${me.name} 퇴근`, { by: me.name, role: me.role }), '퇴근 기록했어요. 수고하셨어요!');
+      return commitUndoable(withLog(clockOut(state, me, new Date().toISOString()), `${me.name} 퇴근`, { by: me.name, role: me.role }), T('퇴근 기록했어요. 수고하셨어요!', 'Feierabend gespeichert. Danke dir!'));
     }
     case 'sh-add': {
       return ctx.commit(SH.addSlot(state, { day: t.dataset.day, start: t.dataset.s, end: t.dataset.e, label: t.dataset.l || '', memberId: '', open: true }));
@@ -1126,28 +1126,28 @@ document.body.addEventListener('click', async (e) => {
       const me = activeMember(state);
       const kind = t.dataset.act === 'sw-give' ? 'give' : t.dataset.act === 'sw-swap' ? 'swap' : 'sick';
       const to = kind === 'swap' ? (document.getElementById(`swto-${t.dataset.slot}`) || {}).value ?? null : null;
-      if (kind === 'swap' && !to) return toast('부탁할 동료를 먼저 골라 주세요.');
+      if (kind === 'swap' && !to) return toast(T('부탁할 동료를 먼저 골라 주세요.', 'Wähle zuerst eine Kollegin oder einen Kollegen.'));
       ui.sickFor = null;
       const next = SH.requestSwap(state, { slotId: t.dataset.slot, kind, from: me.id, to: kind === 'swap' ? to : null, by: me.name, at: new Date().toISOString(), reason: t.dataset.reason || '' });
       if (next === state) return;
       const w = next.swaps[next.swaps.length - 1];
       try { await navigator.clipboard.writeText(SH.whatsappText(next, w)); } catch { /* 복사 막힘 */ }
-      return commitUndoable(withLog(next, `근무 ${SH.KIND[kind]} 요청`, who()), kind === 'sick' ? '자리 비었음을 팀에 알렸어요. 사유는 사장님만 봅니다. WhatsApp 문구도 복사했어요.' : `${SH.KIND[kind]} 요청을 올렸어요. WhatsApp 문구를 복사했으니 단톡에 붙여 넣으세요.`);
+      return commitUndoable(withLog(next, `근무 ${SH.KIND[kind]} 요청`, who()), kind === 'sick' ? T('자리 비었음을 팀에 알렸어요. 사유는 사장님만 봅니다. WhatsApp 문구도 복사했어요.', 'Das Team weiß jetzt, dass die Schicht frei ist. Den Grund sieht nur die Leitung. WhatsApp-Text ist kopiert.') : T(`${SH.KIND[kind]} 요청을 올렸어요. WhatsApp 문구를 복사했으니 단톡에 붙여 넣으세요.`, 'Anfrage gesendet. Der WhatsApp-Text ist kopiert – füge ihn in den Gruppenchat ein.'));
     }
     case 'sw-copy': {
       const w = (state.swaps || []).find((x) => x.id === t.dataset.id);
       if (!w) return;
-      try { await navigator.clipboard.writeText(SH.whatsappText(state, w)); toast('복사했습니다. WhatsApp에 붙여 넣으세요.'); } catch { toast('복사가 막혀 있습니다.'); }
+      try { await navigator.clipboard.writeText(SH.whatsappText(state, w)); toast(T('복사했습니다. WhatsApp에 붙여 넣으세요.', 'Kopiert – in WhatsApp einfügen.')); } catch { toast(T('복사가 막혀 있습니다.', 'Kopieren ist blockiert.')); }
       return;
     }
-    case 'sw-cancel': return commitUndoable(withLog(SH.cancelSwap(state, t.dataset.id), '근무 요청 취소', who()), '요청을 취소했어요.');
+    case 'sw-cancel': return commitUndoable(withLog(SH.cancelSwap(state, t.dataset.id), '근무 요청 취소', who()), T('요청을 취소했어요.', 'Anfrage zurückgezogen.'));
     case 'sw-accept': case 'sw-decline': {
       const me = activeMember(state);
       const ok = t.dataset.act === 'sw-accept';
       const at = new Date().toISOString();
       let next = SH.respondSwap(state, t.dataset.id, { memberId: me.id, accept: ok, at });
       if (ok && me.role === 'owner') next = SH.decideSwap(next, t.dataset.id, { ok: true, at }); // 사장이 직접 받으면 승인까지
-      return commitUndoable(withLog(next, `근무 요청 ${ok ? '받음' : '어려움'}`, who()), ok ? (me.role === 'owner' ? '사장님이 맡았어요. 근무표에 반영했습니다.' : '받았어요. 사장님 승인을 기다립니다.') : '어렵다고 전했어요.');
+      return commitUndoable(withLog(next, `근무 요청 ${ok ? '받음' : '어려움'}`, who()), ok ? (me.role === 'owner' ? '사장님이 맡았어요. 근무표에 반영했습니다.' : T('받았어요. 사장님 승인을 기다립니다.', 'Übernommen. Die Leitung muss noch zustimmen.')) : T('어렵다고 전했어요.', 'Abgesagt.'));
     }
     case 'sw-approve': case 'sw-reject': {
       const ok = t.dataset.act === 'sw-approve';
@@ -1158,12 +1158,12 @@ document.body.addEventListener('click', async (e) => {
       const from = (document.getElementById('lv-from') || {}).value || '';
       const to = (document.getElementById('lv-to') || {}).value || from;
       const note = (document.getElementById('lv-note') || {}).value || '';
-      if (!from) return toast('시작 날짜를 골라 주세요.');
+      if (!from) return toast(T('시작 날짜를 골라 주세요.', 'Bitte wähle ein Startdatum.'));
       const next = SH.requestLeave(state, { memberId: me.id, from, to, note, at: new Date().toISOString() });
-      if (next === state) return toast('날짜를 확인해 주세요 (끝 날짜가 앞이거나 31일 넘음).');
-      return commitUndoable(withLog(next, `휴가 신청 ${from}${to !== from ? `–${to}` : ''}`, who()), '휴가를 신청했어요. 사장님 승인을 기다립니다.');
+      if (next === state) return toast(T('날짜를 확인해 주세요 (끝 날짜가 앞이거나 31일 넘음).', 'Bitte Daten prüfen (Ende vor Beginn oder mehr als 31 Tage).'));
+      return commitUndoable(withLog(next, `휴가 신청 ${from}${to !== from ? `–${to}` : ''}`, who()), T('휴가를 신청했어요. 사장님 승인을 기다립니다.', 'Urlaub beantragt. Die Leitung muss noch zustimmen.'));
     }
-    case 'lv-cancel': return commitUndoable(withLog(SH.cancelLeave(state, t.dataset.id), '휴가 신청 취소', who()), '휴가 신청을 취소했어요.');
+    case 'lv-cancel': return commitUndoable(withLog(SH.cancelLeave(state, t.dataset.id), '휴가 신청 취소', who()), T('휴가 신청을 취소했어요.', 'Urlaubsantrag zurückgezogen.'));
     case 'lv-approve': case 'lv-reject': {
       const ok = t.dataset.act === 'lv-approve';
       const lv = (state.leaves || []).find((l) => l.id === t.dataset.id);
@@ -1219,9 +1219,9 @@ document.body.addEventListener('click', async (e) => {
       const lang = 'de';
       const { state: next, post } = PP.addPhotoPost(state, { by: me.name, role: me.role, at: new Date().toISOString(), day: ctx.today, note, caption: PP.photoCaptionDraft(note, state, lang), lang });
       t.disabled = true;
-      try { await photos.put(post.id, n.data); } catch { t.disabled = false; return toast('사진을 저장하지 못했어요. 다시 해 주세요.'); }
+      try { await photos.put(post.id, n.data); } catch { t.disabled = false; return toast(T('사진을 저장하지 못했어요. 다시 해 주세요.', 'Foto nicht gespeichert. Bitte nochmal.')); }
       ui.ppNew = null;
-      commitUndoable(withLog(next, `사진 → 게시물${note ? `: ${note.slice(0, 30)}` : ''}`, who()), me.role === 'owner' ? '초안을 만들었어요. 캡션을 다듬고 내보내세요.' : '사장님께 보냈어요. 고마워요!');
+      commitUndoable(withLog(next, `사진 → 게시물${note ? `: ${note.slice(0, 30)}` : ''}`, who()), me.role === 'owner' ? '초안을 만들었어요. 캡션을 다듬고 내보내세요.' : T('사장님께 보냈어요. 고마워요!', 'An die Leitung gesendet. Danke!'));
       if (sample && aiImages) captionByAI(post.id).then((ok) => { if (ok && activeMember(state).role === 'owner') toast('AI가 사진을 보고 캡션을 썼어요. 읽고 고쳐 주세요.'); }).catch(() => {});
       return;
     }

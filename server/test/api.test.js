@@ -433,3 +433,16 @@ test('가게 지우기: 인스타·알림 구독은 바로 끊고, 30일 뒤 모
   // 로그인 링크 기록·만료 세션도 정리됨
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM login_tokens').first()).n, 0);
 });
+
+test('초대: 링크를 연 사람에게 가게 이름만, 잘못된 직원 키는 400', async () => {
+  const { env, own, shopId } = await setup();
+  const bad = await own.call('POST', `/api/shops/${shopId}/invites`, { email: 'x@example.de', name: 'X', memberKey: 'a b!' });
+  assert.equal(bad.status, 400);
+  const inv = await own.call('POST', `/api/shops/${shopId}/invites`, { email: 'tom@example.de', name: 'Tom' });
+  const tok = new URL(inv.json.devLink).searchParams.get('invite');
+  const anon = client(env);
+  const r = await anon.call('GET', `/api/invite?token=${tok}`);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json, { shop: '서울 식당' });
+  assert.equal((await anon.call('GET', '/api/invite?token=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')).status, 404);
+});

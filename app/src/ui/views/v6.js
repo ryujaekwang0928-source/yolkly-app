@@ -22,7 +22,8 @@ import { bandOf, inPeak, peaksOf, peakLabel, PEAK_CHOICES, sortApprovals, weekly
 import { APP_VERSION } from './prefs.js';
 import { DE_STATES, CITIES, placeName, hebesatz } from '../../rules/places.js';
 import { regionSummary, nextQuestion } from '../../rules/engine.js';
-import { holidaysFor, upcomingHolidays } from '../../rules/holidays.js';
+import { holidaysFor, upcomingHolidays, HOLIDAY_DE } from '../../rules/holidays.js';
+import { T, langSwitch } from '../i18n.js';
 
 // ── 탭 ──
 export const OWNER_TABS = [['now', '지금', 'now'], ['approve', '승인', 'approve'], ['records', '기록', 'records'], ['shop', '가게', 'shop']];
@@ -31,6 +32,9 @@ export const STAFF_TABS = [['now', '지금', 'now'], ['shifts', '근무', 'shift
 export const PARENT = { shifts: 'records', cost: 'records', tax: 'records', admin: 'records', stock: 'records', marketing: 'records', trends: 'records', intake: 'approve', verify: 'shop', prefs: 'shop' };
 export const isOwner = (s) => activeMember(s).role === 'owner';
 export const tabsFor = (s) => (isOwner(s) ? OWNER_TABS : STAFF_TABS);
+// 직원 탭 이름은 독일어로도
+const TAB_DE = { now: 'Jetzt', shifts: 'Schichten', duty: 'Aufgaben', me: 'Ich' };
+export const tabLabel = (id, ko) => T(ko, TAB_DE[id] || ko);
 
 export function tabOf(s, r) {
   const own = tabsFor(s).map((t) => t[0]);
@@ -43,8 +47,8 @@ export function navHtml(ctx, r, approveN) {
   const s = ctx.state;
   const cur = tabOf(s, r);
   const tabs = tabsFor(s);
-  const item = ([id, label, ic]) => `<a class="tab${cur === id ? ' on' : ''}" href="#${id}"${cur === id ? ' aria-current="page"' : ''}>${fi(ic)}<span>${label}</span>${id === 'approve' && approveN ? `<i class="tab-n" aria-label="승인할 것 ${approveN}건">${approveN > 9 ? '9+' : approveN}</i>` : ''}</a>`;
-  const leave = `<button type="button" class="tab-leave" data-act="cap-open" aria-label="남기기: 말하기·사진">${fi('leave')}<span>남기기</span></button>`;
+  const item = ([id, label, ic]) => `<a class="tab${cur === id ? ' on' : ''}" href="#${id}"${cur === id ? ' aria-current="page"' : ''}>${fi(ic)}<span>${tabLabel(id, label)}</span>${id === 'approve' && approveN ? `<i class="tab-n" aria-label="승인할 것 ${approveN}건">${approveN > 9 ? '9+' : approveN}</i>` : ''}</a>`;
+  const leave = `<button type="button" class="tab-leave" data-act="cap-open" aria-label="${T('남기기: 말하기·사진', 'Notieren: sprechen · Foto')}">${fi('leave')}<span>${T('남기기', 'Notieren')}</span></button>`;
   return `<nav class="tabs" aria-label="메뉴">${item(tabs[0])}${item(tabs[1])}${leave}${item(tabs[2])}${item(tabs[3])}</nav>`;
 }
 
@@ -251,8 +255,14 @@ export function holidayNotice(ctx) {
   if (!list.length) return '';
   const h = list[0];
   const days = Math.round((Date.parse(h.date) - Date.parse(ctx.today)) / 864e5);
-  const when = days === 0 ? '오늘' : days === 1 ? '내일' : `${days}일 뒤`;
   const own = isOwner(s);
+  const when = days === 0 ? T('오늘', 'heute') : days === 1 ? T('내일', 'morgen') : T(`${days}일 뒤`, `in ${days} Tagen`);
+  if (!own) {
+    const nm = T(h.name, HOLIDAY_DE[h.id] || h.name);
+    return `<section class="band"><div class="hol-n" role="note"><span class="ar-ic">${fi('vacation')}</span><div class="hol-t"><p><b>${esc(T(koDate(h.date), `${Number(h.date.slice(8))}.${Number(h.date.slice(5, 7))}.`))} ${esc(nm)}</b> <span class="tag">${when} · ${T('공휴일', 'Feiertag')}</span></p>
+    <p class="small muted">${T('근무표에서 이날 내 근무를 확인하세요.', 'Schau im Schichtplan, ob du an dem Tag arbeitest.')}</p>
+    <div class="nx-a"><a class="btn small" href="#shifts">${T('근무표 보기', 'Schichtplan')}</a><button class="btn small ghost" data-act="hol-ok" data-v="${h.date}">${T('확인', 'OK')}</button></div></div></div></section>`;
+  }
   return `<section class="band"><div class="hol-n" role="note"><span class="ar-ic">${fi('vacation')}</span><div class="hol-t"><p><b>${esc(koDate(h.date))} ${esc(h.name)}</b> <span class="tag">${when} · 공휴일</span></p>
     <p class="small muted">${own ? '문을 여는지 정하고 근무표를 확인하세요. 이날 걸린 세금 기한은 다음 평일로 미뤘어요.' : '근무표에서 이날 내 근무를 확인하세요.'}${list.length > 1 ? ` 2주 안에 공휴일이 ${list.length}개 있어요.` : ''}</p>
     <div class="nx-a"><a class="btn small" href="#shifts">근무표 보기</a><button class="btn small ghost" data-act="hol-ok" data-v="${h.date}">확인</button></div></div></div></section>`;
@@ -303,12 +313,12 @@ export function nowView(ctx) {
     return `${busy}
       ${(s.inbox || []).length ? `<section class="band now1">${draftCard(ctx, s.inbox[0], 0, s.inbox.length)}</section>` : ''}
       ${holidayNotice(ctx)}
-      ${peak ? '<section class="band"><div class="now1 calm"><h2>피크 시간이에요</h2><p class="muted">앱은 아무것도 묻지 않아요. 떠오른 건 [남기기]로 한마디만.</p></div></section>' : ''}
+      ${peak ? `<section class="band"><div class="now1 calm"><h2>${T('피크 시간이에요', 'Stoßzeit')}</h2><p class="muted">${T('앱은 아무것도 묻지 않아요. 떠오른 건 [남기기]로 한마디만.', 'Die App fragt jetzt nichts. Was dir einfällt: kurz über [Notieren].')}</p></div></section>` : ''}
       ${sh ? `<section class="band">${sh.html}</section>` : ''}
       ${!peak && cur ? `<section class="band">${ritualTile(ctx).html}</section>` : ''}
-      ${notes.length ? `<section class="band"><h2 class="tb-h">받은 인수인계</h2><ul class="notes">${notes.map((n) => `<li><p>${esc(n.text)}</p><p class="muted small">${esc(n.by)} · ${esc(hhmm(n.at))}</p><button class="btn small" data-act="note-done" data-id="${esc(n.id)}">확인</button></li>`).join('')}</ul></section>` : ''}
+      ${notes.length ? `<section class="band"><h2 class="tb-h">${T('받은 인수인계', 'Übergabe für dich')}</h2><ul class="notes">${notes.map((n) => `<li><p>${esc(n.text)}</p><p class="muted small">${esc(n.by)} · ${esc(hhmm(n.at))}</p><button class="btn small" data-act="note-done" data-id="${esc(n.id)}">${T('확인', 'Gelesen')}</button></li>`).join('')}</ul></section>` : ''}
       ${!peak ? (() => { const p = photoTile(ctx); return p ? `<section class="band">${p.html}</section>` : ''; })() : ''}
-      <p class="muted small center">${esc(me.name)} 님 화면 · 이 기록은 직원 평가에 쓰지 않아요</p>`;
+      <p class="muted small center">${T(`${esc(me.name)} 님 화면 · 이 기록은 직원 평가에 쓰지 않아요`, `Ansicht für ${esc(me.name)} · Einträge dienen nicht deiner Bewertung`)}</p>`;
   }
   const items = approvalItems(ctx);
   const peak = inPeak(s, hourOf(ctx));
@@ -423,24 +433,24 @@ function accountBlock(ctx, owner) {
   const shop = (w.shops || []).find((x) => x.id === w.shopId) || {};
   const box = (kind, label, ph, warn) => `<div class="inv"><p class="small">${warn}</p>
     <input class="in" id="del-confirm" autocomplete="off" placeholder="${esc(ph)}">
-    <div class="row-actions"><button class="btn small" data-act="del-go" data-kind="${kind}">${esc(label)}</button><button class="btn small ghost" data-act="del-no">취소</button></div></div>`;
-  return `<section class="band"><h2 class="tb-h">내 데이터</h2>
+    <div class="row-actions"><button class="btn small" data-act="del-go" data-kind="${kind}">${esc(label)}</button><button class="btn small ghost" data-act="del-no">${T('취소', 'Abbrechen')}</button></div></div>`;
+  return `<section class="band"><h2 class="tb-h">${T('내 데이터', 'Meine Daten')}</h2>
     ${owner ? (d === 'shop' ? box('shop', '가게 지우기', shop.name || '가게 이름', `정말 지울까요? 인스타 연결·알림·초대는 바로 끊기고, 모든 기록은 <b>30일 뒤 완전히</b> 사라져요. 먼저 [설정 → 내보내기]로 받아 두세요. 확인을 위해 가게 이름 <b>${esc(shop.name || '')}</b>을 그대로 적어 주세요.`)
       : '<button class="btn small ghost" data-act="del-ask" data-kind="shop">가게 지우기</button>') : ''}
-    ${d === 'acct' ? box('acct', '계정 지우기', w.email, `이 계정(${esc(w.email)})과 로그인·알림 기록이 바로 지워져요.${owner ? ' 사장으로 있는 가게가 있으면 가게부터 지워야 해요.' : ' 가게 기록에 적힌 내 이름은 사장님 가게에 남아요.'} 확인을 위해 이메일을 적어 주세요.`)
-      : '<button class="btn small ghost" data-act="del-ask" data-kind="acct">계정 지우기</button>'}
-    <p class="muted small"><a href="/datenschutz" target="_blank" rel="noopener">개인정보 처리방침</a> · <a href="/impressum" target="_blank" rel="noopener">Impressum</a></p></section>`;
+    ${d === 'acct' ? box('acct', T('계정 지우기', 'Konto löschen'), w.email, owner ? `이 계정(${esc(w.email)})과 로그인·알림 기록이 바로 지워져요. 사장으로 있는 가게가 있으면 가게부터 지워야 해요. 확인을 위해 이메일을 적어 주세요.` : T(`이 계정(${esc(w.email)})과 로그인·알림 기록이 바로 지워져요. 가게 기록에 적힌 내 이름은 사장님 가게에 남아요. 확인을 위해 이메일을 적어 주세요.`, `Dein Konto (${esc(w.email)}) mit Anmeldungen und Mitteilungen wird sofort gelöscht. Dein Name in den Einträgen des Ladens bleibt beim Laden. Zur Bestätigung gib deine E-Mail ein.`))
+      : `<button class="btn small ghost" data-act="del-ask" data-kind="acct">${T('계정 지우기', 'Konto löschen')}</button>`}
+    <p class="muted small"><a href="/datenschutz" target="_blank" rel="noopener">${T('개인정보 처리방침', 'Datenschutz')}</a> · <a href="/impressum" target="_blank" rel="noopener">Impressum</a></p></section>`;
 }
 
 function pushBlock(ctx) {
   const p = ctx.ui.push || {};
-  const why = '근무 바꾸기·휴가 요청과 그 결과만 알려요. 피크 시간엔 아파서 빠지는 것처럼 급한 것만 바로, 나머지는 피크가 끝난 뒤에 모아서 와요.';
+  const why = T('근무 바꾸기·휴가 요청과 그 결과만 알려요. 피크 시간엔 아파서 빠지는 것처럼 급한 것만 바로, 나머지는 피크가 끝난 뒤에 모아서 와요.', 'Nur Schichttausch, Urlaubsanträge und deren Ergebnis. In der Stoßzeit nur Dringendes (z. B. ein Ausfall), alles andere danach gesammelt.');
   let body;
-  if (p.support === 'ios-install') body = '<p class="small">아이폰은 Safari에서 <b>공유 → 홈 화면에 추가</b>로 앱을 설치한 뒤, 홈 화면의 Yolkly로 열면 알림을 켤 수 있어요.</p>';
-  else if (p.support === 'blocked') body = '<p class="small">이 기기에서 알림이 막혀 있어요. 브라우저 설정 → 사이트 설정에서 알림을 허용해 주세요.</p>';
-  else if (p.support !== 'yes') body = '<p class="small muted">이 브라우저는 알림을 지원하지 않아요.</p>';
-  else body = `<div class="pref"><div><p class="ob-t">이 기기로 알림 받기</p><p class="ob-sub">${p.state === 'on' ? '켜짐' : '꺼짐'}</p></div><button class="btn${p.state === 'on' ? '' : ' primary'}" data-act="${p.state === 'on' ? 'push-off' : 'push-on'}" ${p.busy ? 'disabled' : ''} aria-pressed="${p.state === 'on'}">${p.state === 'on' ? '끄기' : '켜기'}</button></div>`;
-  return `<section class="band"><h2 class="tb-h">알림</h2>${body}<p class="muted small">${why}</p></section>`;
+  if (p.support === 'ios-install') body = `<p class="small">${T('아이폰은 Safari에서 <b>공유 → 홈 화면에 추가</b>로 앱을 설치한 뒤, 홈 화면의 Yolkly로 열면 알림을 켤 수 있어요.', 'Auf dem iPhone: in Safari <b>Teilen → Zum Home-Bildschirm</b>, dann Yolkly vom Home-Bildschirm öffnen und Mitteilungen einschalten.')}</p>`;
+  else if (p.support === 'blocked') body = `<p class="small">${T('이 기기에서 알림이 막혀 있어요. 브라우저 설정 → 사이트 설정에서 알림을 허용해 주세요.', 'Mitteilungen sind auf diesem Gerät blockiert. Erlaube sie in den Browser-Einstellungen für diese Seite.')}</p>`;
+  else if (p.support !== 'yes') body = `<p class="small muted">${T('이 브라우저는 알림을 지원하지 않아요.', 'Dieser Browser unterstützt keine Mitteilungen.')}</p>`;
+  else body = `<div class="pref"><div><p class="ob-t">${T('이 기기로 알림 받기', 'Mitteilungen auf diesem Gerät')}</p><p class="ob-sub">${p.state === 'on' ? T('켜짐', 'an') : T('꺼짐', 'aus')}</p></div><button class="btn${p.state === 'on' ? '' : ' primary'}" data-act="${p.state === 'on' ? 'push-off' : 'push-on'}" ${p.busy ? 'disabled' : ''} aria-pressed="${p.state === 'on'}">${p.state === 'on' ? T('끄기', 'Ausschalten') : T('켜기', 'Einschalten')}</button></div>`;
+  return `<section class="band"><h2 class="tb-h">${T('알림', 'Mitteilungen')}</h2>${body}<p class="muted small">${why}</p></section>`;
 }
 
 function soonBlock(web) {
@@ -481,15 +491,16 @@ export function shopView(ctx) {
       <p class="muted small">Yolkly ${esc(APP_VERSION.split(' · ')[0])}</p></section>`;
 }
 
+const IDEA_DE = { new: 'neue Idee', try: 'wird ausprobiert', later: 'später', no: 'diesmal nicht', worked: 'hat funktioniert', meh: 'eher nicht' };
 export function meView(ctx) {
   const s = ctx.state;
   const me = activeMember(s);
   const mine = (s.ideas || []).filter((x) => x.by === me.name).slice(-3).reverse();
-  return `<section class="band"><h2 class="tb-h">${esc(me.name)} 님</h2>${whoChips(ctx)}
-    <p class="small">이 기록은 직원 평가에 쓰지 않아요. 결근 사유와 휴가 메모는 사장님만 봐요.</p></section>
+  return `<section class="band"><div class="sec-head"><h2 class="tb-h">${T(`${esc(me.name)} 님`, esc(me.name))}</h2>${langSwitch()}</div>${whoChips(ctx)}
+    <p class="small">${T('이 기록은 직원 평가에 쓰지 않아요. 결근 사유와 휴가 메모는 사장님만 봐요.', 'Diese Einträge dienen nicht deiner Bewertung. Gründe für Ausfälle und Urlaubsnotizen sieht nur die Leitung.')}</p></section>
     ${ctx.ui.web ? pushBlock(ctx) : ''}
     ${ctx.ui.web ? accountBlock(ctx, false) : ''}
-    ${mine.length ? `<section class="band"><h2 class="tb-h">내 아이디어</h2><ul class="idl">${mine.map((x) => `<li><p>${esc(x.text)}</p><p class="muted small"><span class="stag st-idle">${esc(IDEA_STATUS[x.status])}</span>${x.reply ? ` · 사장님: "${esc(x.reply)}"` : ''}</p></li>`).join('')}</ul></section>` : ''}
+    ${mine.length ? `<section class="band"><h2 class="tb-h">${T('내 아이디어', 'Meine Ideen')}</h2><ul class="idl">${mine.map((x) => `<li><p>${esc(x.text)}</p><p class="muted small"><span class="stag st-idle">${esc(T(IDEA_STATUS[x.status], IDEA_DE[x.status] || IDEA_STATUS[x.status]))}</span>${x.reply ? ` · ${T('사장님', 'Leitung')}: "${esc(x.reply)}"` : ''}</p></li>`).join('')}</ul></section>` : ''}
     ${ctx.ui.web ? '' : `<section class="band"><p class="muted small">Yolkly ${esc(APP_VERSION.split(' · ')[0])}</p></section>`}`;
 }
 
@@ -497,7 +508,7 @@ export function dutyView(ctx, marketingHtml) {
   const s = ctx.state;
   const me = activeMember(s);
   if (canMarketing(s, me) && marketingHtml) return marketingHtml;
-  return `<section class="band"><div class="calm-card"><h2>맡은 일이 없어요</h2><p class="muted">사장님이 마케팅·근무표·발주·위생을 맡기면 여기에 나타나요.</p></div></section>
+  return `<section class="band"><div class="calm-card"><h2>${T('맡은 일이 없어요', 'Keine Aufgaben übertragen')}</h2><p class="muted">${T('사장님이 마케팅·근무표·발주·위생을 맡기면 여기에 나타나요.', 'Überträgt dir die Leitung z. B. Marketing, Bestellungen oder Hygiene, erscheint es hier.')}</p></div></section>
     <section class="band">${ritualTile(ctx).html}</section>`;
 }
 

@@ -1,4 +1,5 @@
 // 사진 → 게시물 화면: 누구나 찍어 보내고, 사장이 다듬어 올린다.
+import { T } from '../i18n.js';
 import { esc, hhmm } from '../dom.js';
 import { icon } from '../icons.js';
 import { activeMember } from './inbox.js';
@@ -6,14 +7,14 @@ import { freshPhotoPosts, canMarketing, canPublish } from '../../advisor/photos.
 
 // 사진 넣기: [찍기]는 카메라로 바로, [앨범에서]는 미리 찍어 둔 사진 고르기 (같은 흐름으로 이어진다)
 const picker = (label, cam) => `<label class="btn small pp-cam-s">${icon(cam ? 'camera' : 'image')} ${label}<input type="file" class="pp-file" accept="image/*"${cam ? ' capture="environment"' : ''} hidden></label>`;
-const camBtn = (ctx, label) => `<div class="pp-pick">${picker(label, true)}${picker('앨범에서', false)}</div>`;
+const camBtn = (ctx, label) => `<div class="pp-pick">${picker(label, true)}${picker(T('앨범에서', 'Aus Galerie'), false)}</div>`;
 
 function newSheet(ctx) {
   const n = ctx.ui.ppNew;
-  return `<div class="pp-new"><img class="pp-img" src="${esc(n.data)}" alt="찍은 사진">
-    <input class="in" id="pp-note" maxlength="120" value="${esc(n.note || '')}" placeholder="무엇인가요? 예: 오늘의 김치찌개, 새로 구운 빵 (선택)">
-    <p class="muted small">메모는 캡션에 그대로 쓰여요. 가격·할인은 사장님이 직접 넣어 주세요.</p>
-    <div class="row-actions"><button class="btn primary" data-act="pp-save">${canMarketing(ctx.state, activeMember(ctx.state)) ? '게시물 초안 만들기' : '사장님께 보내기'}</button><button class="btn ghost" data-act="pp-cancel">취소</button></div></div>`;
+  return `<div class="pp-new"><img class="pp-img" src="${esc(n.data)}" alt="${T('찍은 사진', 'Aufgenommenes Foto')}">
+    <input class="in" id="pp-note" maxlength="120" value="${esc(n.note || '')}" placeholder="${T('무엇인가요? 예: 오늘의 김치찌개, 새로 구운 빵 (선택)', 'Was ist das? z. B. Tagesgericht, frisches Brot (optional)')}">
+    <p class="muted small">${T('메모는 캡션에 그대로 쓰여요. 가격·할인은 사장님이 직접 넣어 주세요.', 'Deine Notiz landet im Text. Preise und Rabatte trägt die Leitung ein.')}</p>
+    <div class="row-actions"><button class="btn primary" data-act="pp-save">${canMarketing(ctx.state, activeMember(ctx.state)) ? '게시물 초안 만들기' : T('사장님께 보내기', 'An die Leitung senden')}</button><button class="btn ghost" data-act="pp-cancel">${T('취소', 'Abbrechen')}</button></div></div>`;
 }
 
 // 인스타에 바로: 계정이 적혀 있고 올릴 권한이 있을 때. 두 번 눌러야 올라간다 (공개 게시라서)
@@ -59,7 +60,7 @@ export function photoTile(ctx) {
   if (!canMarketing(s, me)) {
     const mine = (s.photoPosts || []).filter((p) => p.by === me.name && p.day === ctx.today);
     return { id: 'photo', size: 'm', urgency: 25,
-      html: `<h2 class="tb-h">오늘 사진 한 장</h2><p class="muted small">오늘의 메뉴나 갓 만든 것을 찍어 보내 주세요. 사장님이 다듬어 올려요.</p>${camBtn(ctx, '사진 찍어 보내기')}${mine.length ? `<p class="small">오늘 보낸 사진 ${mine.length}장 ✓</p>` : ''}` };
+      html: `<h2 class="tb-h">${T('오늘 사진 한 장', 'Ein Foto für heute')}</h2><p class="muted small">${T('오늘의 메뉴나 갓 만든 것을 찍어 보내 주세요. 사장님이 다듬어 올려요.', 'Fotografiere das Tagesgericht oder etwas frisch Gemachtes. Die Leitung macht daraus einen Post.')}</p>${camBtn(ctx, T('사진 찍어 보내기', 'Foto senden'))}${mine.length ? `<p class="small">${T(`오늘 보낸 사진 ${mine.length}장 ✓`, `Heute gesendet: ${mine.length} ✓`)}</p>` : ''}` };
   }
   const fresh = freshPhotoPosts(s, ctx.today);
   if (!fresh.length) return { id: 'photo', size: 'm', urgency: 20, html: `<h2 class="tb-h">사진 → 게시물</h2><p class="muted small">사진 한 장이면 캡션 초안까지 바로 만들어요. 직원이 보낸 사진도 여기로 와요.</p>${camBtn(ctx, '사진 찍기')}` };

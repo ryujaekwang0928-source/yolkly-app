@@ -1,3 +1,4 @@
+import { T } from '../i18n.js';
 // 비서 인박스 = 첫 화면 (설계기준 4-4).
 // 위: 신호등 한 줄 · 가운데: 확인 카드(AI가 알아들은 것) · 아래 엄지 자리: 입구(사진 · 적기·말하기)
 import { reviewDraftBody } from './guest.js';
@@ -181,15 +182,15 @@ export function whoChips(ctx) {
 export function captureSheetHtml(ctx) {
   const d = ctx.ui.sheet;
   return `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="cap-title"><div class="sheet-in">
-    <header class="sheet-h"><h2 id="cap-title">남기기</h2><button class="icon-btn" data-act="close-sheet" aria-label="닫기">${icon('x')}</button></header>
+    <header class="sheet-h"><h2 id="cap-title">${T('남기기', 'Notieren')}</h2><button class="icon-btn" data-act="close-sheet" aria-label="${T('닫기', 'Schließen')}">${icon('x')}</button></header>
     <div class="sheet-b">
       ${whoChips(ctx)}
-      <textarea class="in cap-text" id="cap-text" rows="3" placeholder="예: 양파 두 망 버림, 우유 2팩 남음" aria-label="한마디">${esc(d.text || '')}</textarea>
-      <div class="cap-row"><label class="btn small${ctx.aiImages ? '' : ' off'}">${icon('camera')} 사진<input type="file" id="cap-file" accept="image/*" capture="environment" hidden ${ctx.aiImages ? '' : 'disabled'}></label><span class="muted small">납품서·영수증·메뉴판·근무표 사진도 돼요</span></div>
-      <p class="note">키보드의 마이크 버튼으로 말해도 글로 들어옵니다. 한 문장에 여러 가지를 말해도 카드 여러 장으로 나눠요.${activeMember(ctx.state).role === 'owner' ? ' 끝에 <b>?</b>를 붙이면 질문으로 받아 가게 숫자로 답해요.' : ''}</p>
-      <div class="ex">${['버림', '남음', '다 떨어짐', '샀음', '씀', '메모:', '아이디어:', ...(ctx.state.profile.kind === 'home' ? [] : ['리뷰:']), ...(activeMember(ctx.state).role === 'owner' && ctx.state.profile.kind !== 'home' ? ['이번 달 제일 손해 보는 메뉴?'] : [])].map((x) => `<button type="button" class="chip" data-act="cap-add" data-q="${esc(x)}">${esc(x)}</button>`).join('')}</div>
-      <div class="actions"><button class="btn primary wide" data-act="cap-send">${ctx.ai ? 'AI에게 보내기' : '정리하기'}</button></div>
-      <p class="muted small">${ctx.ai ? 'AI가 알아들은 것을 카드로 보여 드립니다. ✓를 눌러야 저장됩니다.' : 'AI 없이 기본 규칙으로 알아듣습니다. ✓를 눌러야 저장됩니다.'}</p>
+      <textarea class="in cap-text" id="cap-text" rows="3" placeholder="${T('예: 양파 두 망 버림, 우유 2팩 남음', 'z. B. 2 Netze Zwiebeln weggeworfen, noch 2 Milch übrig')}" aria-label="${T('한마디', 'Notiz')}">${esc(d.text || '')}</textarea>
+      <div class="cap-row"><label class="btn small${ctx.aiImages ? '' : ' off'}">${icon('camera')} ${T('사진', 'Foto')}<input type="file" id="cap-file" accept="image/*" capture="environment" hidden ${ctx.aiImages ? '' : 'disabled'}></label><span class="muted small">${T('납품서·영수증·메뉴판·근무표 사진도 돼요', 'Auch Lieferschein, Beleg, Speisekarte oder Schichtplan')}</span></div>
+      <p class="note">${T('키보드의 마이크 버튼으로 말해도 글로 들어옵니다. 한 문장에 여러 가지를 말해도 카드 여러 장으로 나눠요.', 'Du kannst über das Mikrofon der Tastatur sprechen. Mehrere Dinge in einem Satz werden zu mehreren Karten.')}${activeMember(ctx.state).role === 'owner' ? ' 끝에 <b>?</b>를 붙이면 질문으로 받아 가게 숫자로 답해요.' : ''}</p>
+      <div class="ex">${[...(T('', 'de') ? ['weggeworfen', 'übrig', 'leer', 'gekauft', 'verbraucht', 'Notiz:', 'Idee:'] : ['버림', '남음', '다 떨어짐', '샀음', '씀', '메모:', '아이디어:']), ...(ctx.state.profile.kind === 'home' || T('', 'de') ? [] : ['리뷰:']), ...(activeMember(ctx.state).role === 'owner' && ctx.state.profile.kind !== 'home' ? ['이번 달 제일 손해 보는 메뉴?'] : [])].map((x) => `<button type="button" class="chip" data-act="cap-add" data-q="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+      <div class="actions"><button class="btn primary wide" data-act="cap-send">${ctx.ai ? T('AI에게 보내기', 'An die KI senden') : T('정리하기', 'Ordnen')}</button></div>
+      <p class="muted small">${ctx.ai ? T('AI가 알아들은 것을 카드로 보여 드립니다. ✓를 눌러야 저장됩니다.', 'Die KI zeigt dir, was sie verstanden hat. Gespeichert wird erst mit ✓.') : T('AI 없이 기본 규칙으로 알아듣습니다. ✓를 눌러야 저장됩니다.', 'Ohne KI werden nur einfache koreanische Stichwörter erkannt. Gespeichert wird erst mit ✓.')}</p>
     </div></div></div>`;
 }
 

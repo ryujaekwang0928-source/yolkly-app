@@ -3,6 +3,7 @@ import { holidaysFor } from '../../rules/holidays.js';
 import { esc, hhmm, localDay } from '../dom.js';
 import { icon } from '../icons.js';
 import { activeMember, whoChips } from './inbox.js';
+import { T } from '../i18n.js';
 import {
   teamOf, DEFAULT_TPL, KIND, STATUS, REASON, orphanSlots, DOW_KO, weekDays, slotsOf, checkSlot, candidates, weekHours, slotHours,
   openSwap, incomingFor, pendingApprovals, memberName, dow,
@@ -10,18 +11,28 @@ import {
 } from '../../shifts/plan.js';
 
 const SH_NAME = (s, id) => memberName(s, id);
-const dlabel = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))} ${DOW_KO[dow(d)]}`;
-const h1 = (x) => `${Math.round(x * 10) / 10}시간`;
+// 직원 화면은 독일어로도 (사장 화면은 한국어 그대로)
+const DOW_DE = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+const dowName = (i) => T(DOW_KO[i], DOW_DE[i]);
+const KIND_T = (k) => T(KIND[k], { swap: 'Tausch', give: 'Abgabe', sick: 'Ausfall' }[k]);
+const STATUS_T = (k) => T(STATUS[k], { asked: 'angefragt', accepted: 'übernommen · wartet auf Freigabe', approved: 'freigegeben', rejected: 'abgelehnt', cancelled: 'storniert' }[k]);
+const REASON_T = (k) => T(REASON[k], { sick: 'krank', personal: 'persönlich' }[k]);
+const LEAVE_T = (k) => T(LEAVE_STATUS[k], { asked: 'wartet auf Freigabe', approved: 'genehmigt', rejected: 'abgelehnt', cancelled: 'storniert' }[k]);
+const dlabel = (d) => T(`${Number(d.slice(5, 7))}/${Number(d.slice(8))} ${DOW_KO[dow(d)]}`, `${DOW_DE[dow(d)]} ${Number(d.slice(8))}.${Number(d.slice(5, 7))}.`);
+// 근무 이름: 기본 이름(오픈·마감)만 독일어로, 사장이 지은 이름은 그대로
+const SLOT_DE = { 오픈: 'Früh', 마감: 'Spät' };
+const slotName = (l) => T(l, SLOT_DE[l] || l);
+const h1 = (x) => T(`${Math.round(x * 10) / 10}시간`, `${String(Math.round(x * 10) / 10).replace('.', ',')} Std.`);
 const warnHtml = (ws) => ws.map((w) => `<span class="stag st-soon">! ${esc(w.text)}</span>`).join(' ');
 
 function swapLine(state, w, owner = false) {
   const s = state.shiftPlan.slots.find((x) => x.id === w.slotId);
   if (!s) return '';
   const who = memberName(state, w.from);
-  const to = w.taker !== null ? memberName(state, w.taker) : w.to !== null ? memberName(state, w.to) : '누구든';
+  const to = w.taker !== null ? memberName(state, w.taker) : w.to !== null ? memberName(state, w.to) : T('누구든', 'jemand');
   // 결근: 동료에게는 '자리 비었음'만, 사장에게만 사유
-  if (w.kind === 'sick') return `${esc(dlabel(s.day))} ${esc(s.start)}–${esc(s.end)} · 자리 비었음${owner ? ` (${esc(who)} · ${esc(REASON[w.reason] || '사유 없음')})` : ''} → ${esc(to)}`;
-  return `${esc(dlabel(s.day))} ${esc(s.start)}–${esc(s.end)} · ${esc(KIND[w.kind])}: ${esc(who)} → ${esc(to)}`;
+  if (w.kind === 'sick') return `${esc(dlabel(s.day))} ${esc(s.start)}–${esc(s.end)} · ${T('자리 비었음', 'Schicht frei')}${owner ? ` (${esc(who)} · ${esc(REASON[w.reason] || '사유 없음')})` : ''} → ${esc(to)}`;
+  return `${esc(dlabel(s.day))} ${esc(s.start)}–${esc(s.end)} · ${esc(KIND_T(w.kind))}: ${esc(who)} → ${esc(to)}`;
 }
 
 export function approvalsHtml(ctx) {
@@ -31,7 +42,7 @@ export function approvalsHtml(ctx) {
   if (!list.length && !lvs.length) return '';
   const lvHtml = lvs.map((l) => {
     const n = leaveSlots(s, l).length;
-    return `<div class="sh-card"><p><b>휴가: ${esc(memberName(s, l.memberId))} · ${esc(dlabel(l.from))}${l.to !== l.from ? ` – ${esc(dlabel(l.to))}` : ''}</b> <span class="muted small">${leaveDays(l)}일</span></p>
+    return `<div class="sh-card"><p><b>휴가: ${esc(memberName(s, l.memberId))} · ${esc(dlabel(l.from))}${l.to !== l.from ? ` – ${esc(dlabel(l.to))}` : ''}</b> <span class="muted small">${leaveDays(l)} ${T('일', 'Tag(e)')}</span></p>
       <p class="small">${n ? `<span class="stag st-soon">그 기간 근무 ${n}개 → 승인하면 빈 근무로 바뀌어요</span>` : '<span class="stag st-done">✓ 그 기간 근무 없음</span>'}${l.note ? ` · ${esc(l.note)}` : ''} · <span class="muted">올해 승인 ${leaveUsed(s, l.memberId, l.from.slice(0, 4))}일</span></p>
       <div class="row-actions"><button class="btn small primary" data-act="lv-approve" data-id="${l.id}">승인</button><button class="btn small ghost" data-act="lv-reject" data-id="${l.id}">거절</button></div></div>`;
   }).join('');
@@ -151,13 +162,13 @@ function leaveSection(ctx, me) {
   const s = ctx.state;
   const mine = (s.leaves || []).filter((l) => l.memberId === me.id && l.status !== 'cancelled' && l.to >= ctx.today).sort((a, b) => a.from.localeCompare(b.from));
   const used = leaveUsed(s, me.id, ctx.today.slice(0, 4));
-  return `<section class="band sh-lv"><h2 class="tb-h">휴가 신청</h2>
-    ${mine.map((l) => `<div class="sh-card"><p><b>${esc(dlabel(l.from))}${l.to !== l.from ? ` – ${esc(dlabel(l.to))}` : ''}</b> <span class="muted small">${leaveDays(l)}일</span> <span class="stag ${l.status === 'approved' ? 'st-done' : l.status === 'rejected' ? 'st-late' : 'st-doing'}">${esc(LEAVE_STATUS[l.status])}</span>
-      ${l.status === 'asked' ? `<button class="btn small ghost" data-act="lv-cancel" data-id="${l.id}">취소</button>` : ''}</p></div>`).join('')}
-    <div class="sh-lvf"><label class="small">부터 <input class="in" type="date" id="lv-from" min="${ctx.today}"></label><label class="small">까지 <input class="in" type="date" id="lv-to" min="${ctx.today}"></label></div>
-    <input class="in" id="lv-note" maxlength="120" placeholder="메모 (선택 · 사장님만 봐요)">
-    <div class="row-actions"><button class="btn small primary" data-act="lv-ask">휴가 신청</button></div>
-    <p class="muted small">올해 승인된 휴가 ${used}일. 법정 최소 휴가는 주 근무일에 따라 달라요(주 5일이면 20일 · BUrlG §3). 승인되면 그 기간 근무는 빈 근무로 바뀌어 동료가 받을 수 있어요.</p></section>`;
+  return `<section class="band sh-lv"><h2 class="tb-h">${T('휴가 신청', 'Urlaub beantragen')}</h2>
+    ${mine.map((l) => `<div class="sh-card"><p><b>${esc(dlabel(l.from))}${l.to !== l.from ? ` – ${esc(dlabel(l.to))}` : ''}</b> <span class="muted small">${leaveDays(l)}일</span> <span class="stag ${l.status === 'approved' ? 'st-done' : l.status === 'rejected' ? 'st-late' : 'st-doing'}">${esc(LEAVE_T(l.status))}</span>
+      ${l.status === 'asked' ? `<button class="btn small ghost" data-act="lv-cancel" data-id="${l.id}">${T('취소', 'Zurückziehen')}</button>` : ''}</p></div>`).join('')}
+    <div class="sh-lvf"><label class="small">${T('부터', 'von')} <input class="in" type="date" id="lv-from" min="${ctx.today}"></label><label class="small">${T('까지', 'bis')} <input class="in" type="date" id="lv-to" min="${ctx.today}"></label></div>
+    <input class="in" id="lv-note" maxlength="120" placeholder="${T('메모 (선택 · 사장님만 봐요)', 'Notiz (optional · sieht nur die Leitung)')}">
+    <div class="row-actions"><button class="btn small primary" data-act="lv-ask">${T('휴가 신청', 'Urlaub beantragen')}</button></div>
+    <p class="muted small">${T(`올해 승인된 휴가 ${used}일. 법정 최소 휴가는 주 근무일에 따라 달라요(주 5일이면 20일 · BUrlG §3). 승인되면 그 기간 근무는 빈 근무로 바뀌어 동료가 받을 수 있어요.`, `Dieses Jahr genehmigt: ${used} Tag(e). Der gesetzliche Mindesturlaub hängt von deinen Arbeitstagen ab (bei 5 Tagen/Woche 20 Tage · BUrlG §3). Nach der Freigabe werden deine Schichten frei und Kolleg:innen können sie übernehmen.`)}</p></section>`;
 }
 
 function staffView(ctx) {
@@ -169,29 +180,29 @@ function staffView(ctx) {
   const inc = incomingFor(s, me.id);
   const others = teamOf(s).filter((m) => m.id !== me.id);
   const no = ((s.availability || {})[me.id] || {}).no || [];
-  const incHtml = inc.length ? `<section class="band sh-inc"><h2 class="tb-h">자리 비었어요 · 받은 요청 ${inc.length}</h2>${inc.map((w) => `<div class="sh-card"><p><b>${swapLine(s, w)}</b></p>
-      <div class="row-actions"><button class="btn small primary" data-act="sw-accept" data-id="${w.id}">받을게요</button>${w.to !== null ? `<button class="btn small ghost" data-act="sw-decline" data-id="${w.id}">어려워요</button>` : ''}</div></div>`).join('')}</section>` : '';
+  const incHtml = inc.length ? `<section class="band sh-inc"><h2 class="tb-h">${T(`자리 비었어요 · 받은 요청 ${inc.length}`, `Freie Schichten · Anfragen an dich: ${inc.length}`)}</h2>${inc.map((w) => `<div class="sh-card"><p><b>${swapLine(s, w)}</b></p>
+      <div class="row-actions"><button class="btn small primary" data-act="sw-accept" data-id="${w.id}">${T('받을게요', 'Übernehme ich')}</button>${w.to !== null ? `<button class="btn small ghost" data-act="sw-decline" data-id="${w.id}">${T('어려워요', 'Geht leider nicht')}</button>` : ''}</div></div>`).join('')}</section>` : '';
   const row = (x) => {
     const sw = openSwap(s, x.id);
-    return `<div class="sh-card"><p><b>${esc(dlabel(x.day))}</b> ${esc(x.start)}–${esc(x.end)} ${x.label ? `<span class="muted">${esc(x.label)}</span>` : ''} <span class="muted small">${h1(slotHours(x))}</span></p>
-      ${sw ? `<p class="small"><span class="stag st-doing">● ${sw.kind === 'sick' ? `못 나옴 (${esc(REASON[sw.reason] || '')}) · 사유는 사장님만 봐요` : esc(KIND[sw.kind])} · ${esc(STATUS[sw.status])}</span></p>
-        <div class="row-actions"><button class="btn small" data-act="sw-copy" data-id="${sw.id}">WhatsApp 문구 복사</button><button class="btn small ghost" data-act="sw-cancel" data-id="${sw.id}">요청 취소</button></div>`
+    return `<div class="sh-card"><p><b>${esc(dlabel(x.day))}</b> ${esc(x.start)}–${esc(x.end)} ${x.label ? `<span class="muted">${esc(slotName(x.label))}</span>` : ''} <span class="muted small">${h1(slotHours(x))}</span></p>
+      ${sw ? `<p class="small"><span class="stag st-doing">● ${sw.kind === 'sick' ? T(`못 나옴 (${esc(REASON[sw.reason] || '')}) · 사유는 사장님만 봐요`, `Ausfall (${esc(REASON_T(sw.reason) || '')}) · den Grund sieht nur die Leitung`) : esc(KIND_T(sw.kind))} · ${esc(STATUS_T(sw.status))}</span></p>
+        <div class="row-actions"><button class="btn small" data-act="sw-copy" data-id="${sw.id}">${T('WhatsApp 문구 복사', 'WhatsApp-Text kopieren')}</button><button class="btn small ghost" data-act="sw-cancel" data-id="${sw.id}">${T('요청 취소', 'Anfrage zurückziehen')}</button></div>`
       : `<div class="row-actions">
-          <button class="btn small" data-act="sw-give" data-slot="${x.id}">넘기기 (누구든)</button>
-          <button class="btn small ghost" data-act="sw-why" data-slot="${x.id}">못 나와요</button>
+          <button class="btn small" data-act="sw-give" data-slot="${x.id}">${T('넘기기 (누구든)', 'Abgeben (an alle)')}</button>
+          <button class="btn small ghost" data-act="sw-why" data-slot="${x.id}">${T('못 나와요', 'Kann nicht kommen')}</button>
         </div>
-        ${ctx.ui.sickFor === x.id ? `<div class="sh-why"><p class="small">이유를 골라 주세요. <b>사장님만</b> 봅니다. 동료에게는 '자리 비었음'만 보여요.</p><div class="row-actions"><button class="btn small primary" data-act="sw-sick" data-slot="${x.id}" data-reason="sick">병가</button><button class="btn small primary" data-act="sw-sick" data-slot="${x.id}" data-reason="personal">개인 사정</button><button class="btn small ghost" data-act="sw-why" data-slot="">닫기</button></div></div>` : ''}
-        <div class="sh-ask"><select class="in sh-m" id="swto-${x.id}" aria-label="부탁할 사람"><option value="">동료 고르기</option>${others.filter((m) => m.role !== 'owner').map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select>
-          <button class="btn small ghost" data-act="sw-swap" data-slot="${x.id}">에게 부탁</button></div>`}
+        ${ctx.ui.sickFor === x.id ? `<div class="sh-why"><p class="small">${T("이유를 골라 주세요. <b>사장님만</b> 봅니다. 동료에게는 '자리 비었음'만 보여요.", 'Wähle einen Grund. Den sieht <b>nur die Leitung</b> – im Team steht nur „Schicht frei“.')}</p><div class="row-actions"><button class="btn small primary" data-act="sw-sick" data-slot="${x.id}" data-reason="sick">${T('병가', 'Krank')}</button><button class="btn small primary" data-act="sw-sick" data-slot="${x.id}" data-reason="personal">${T('개인 사정', 'Persönlich')}</button><button class="btn small ghost" data-act="sw-why" data-slot="">${T('닫기', 'Schließen')}</button></div></div>` : ''}
+        <div class="sh-ask"><select class="in sh-m" id="swto-${x.id}" aria-label="${T('부탁할 사람', 'Wen fragen?')}"><option value="">${T('동료 고르기', 'Kolleg:in wählen')}</option>${others.filter((m) => m.role !== 'owner').map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select>
+          <button class="btn small ghost" data-act="sw-swap" data-slot="${x.id}">${T('에게 부탁', 'fragen')}</button></div>`}
     </div>`;
   };
   // 결근으로 비어 있고 내가 들어갈 수 있는 근무 (요청 목록에 이미 있으면 거기서 받는다)
   return `${incHtml}
-    <section class="band"><h2 class="tb-h">이번 주·다음 주 내 근무 ${mine.length ? `<span class="muted small">${mine.length}번 · ${h1(mine.reduce((a, x) => a + slotHours(x), 0))}</span>` : ''}</h2>
-      ${mine.length ? mine.map(row).join('') : '<p class="muted small">이번 주·다음 주에 잡힌 근무가 없어요.</p>'}</section>
+    <section class="band"><h2 class="tb-h">${T('이번 주·다음 주 내 근무', 'Meine Schichten · diese & nächste Woche')} ${mine.length ? `<span class="muted small">${mine.length}× · ${h1(mine.reduce((a, x) => a + slotHours(x), 0))}</span>` : ''}</h2>
+      ${mine.length ? mine.map(row).join('') : `<p class="muted small">${T('이번 주·다음 주에 잡힌 근무가 없어요.', 'Diese und nächste Woche hast du keine Schichten.')}</p>`}</section>
     ${leaveSection(ctx, me)}
-    <section class="band"><h2 class="tb-h">안 되는 요일</h2><div class="ex">${DOW_KO.map((d, i) => `<button type="button" class="chip" data-act="av-toggle" data-d="${i}" aria-pressed="${no.includes(i)}">${d}</button>`).join('')}</div>
-      <p class="muted small">사장님이 근무표를 짤 때 경고로 보입니다.</p></section>`;
+    <section class="band"><h2 class="tb-h">${T('안 되는 요일', 'Tage, an denen ich nicht kann')}</h2><div class="ex">${DOW_KO.map((d, i) => `<button type="button" class="chip" data-act="av-toggle" data-d="${i}" aria-pressed="${no.includes(i)}">${dowName(i)}</button>`).join('')}</div>
+      <p class="muted small">${T('사장님이 근무표를 짤 때 경고로 보입니다.', 'Die Leitung sieht das beim Planen als Hinweis.')}</p></section>`;
 }
 
 export function shiftsView(ctx) {
@@ -199,7 +210,7 @@ export function shiftsView(ctx) {
   const me = activeMember(s);
   const off = ctx.ui.shWeek || 0;
   const days = weekDays(ctx.today, off);
-  const head = `<header class="page-h"><h1>${icon('labor')} 근무표</h1></header>${(s.team || []).length ? `<div class="sh-who">${whoChips(ctx)}</div>` : ''}`;
+  const head = `<header class="page-h"><h1>${icon('labor')} ${T('근무표', 'Schichtplan')}</h1></header>${(s.team || []).length ? `<div class="sh-who">${whoChips(ctx)}</div>` : ''}`;
   if (me.role !== 'owner') return `${head}${staffView(ctx)}`;
   const inc = incomingFor(s, me.id);
   return `${head}
@@ -243,17 +254,17 @@ export function shiftsTile(ctx) {
   const cap = me.minijob ? Math.floor(633 / 14.6) : 48;
   const val = me.minijob ? month : h;
   const pct = Math.min(100, Math.round((val / cap) * 100));
-  const strip = days.map((d) => { const x = mine.find((y) => y.day === d); return `<div class="sh-sd${d === ctx.today ? ' today' : ''}"><b>${d === ctx.today ? '오늘' : DOW_KO[dow(d)]}</b><small>${x ? `${esc(x.start)}<br>${esc(x.end)}` : leaveOn(s, me.id, d) ? '휴가' : '쉼'}</small></div>`; }).join('');
+  const strip = days.map((d) => { const x = mine.find((y) => y.day === d); return `<div class="sh-sd${d === ctx.today ? ' today' : ''}"><b>${d === ctx.today ? T('오늘', 'Heute') : dowName(dow(d))}</b><small>${x ? `${esc(x.start)}<br>${esc(x.end)}` : leaveOn(s, me.id, d) ? T('휴가', 'Urlaub') : T('쉼', 'frei')}</small></div>`; }).join('');
   const hero = todayMine.length
-    ? `<p class="sh-tt">오늘 근무</p><p class="sh-tb">${todayMine.map((x) => `${esc(x.start)} – ${esc(x.end)}${x.label ? ` <span class="muted small">${esc(x.label)}</span>` : ''}`).join('<br>')}</p>
-       ${onNow ? `<p class="small"><span class="stag st-doing">● 근무 중 · ${esc(hhmm(onNow.start))}부터</span></p><button class="btn block" data-act="sh-out">퇴근하기</button>`
-         : `<button class="btn primary block sh-in" data-act="sh-in">출근하기</button>`}`
-    : leaveOn(s, me.id, ctx.today) ? `<p class="sh-tt">오늘은 휴가</p><p class="small muted">${next ? `다음 근무: ${esc(dlabel(next.day))} ${esc(next.start)}–${esc(next.end)}` : '푹 쉬세요'}</p>`
-    : `<p class="sh-tt">오늘은 쉬는 날</p><p class="small muted">${next ? `다음 근무: ${esc(dlabel(next.day))} ${esc(next.start)}–${esc(next.end)}` : '잡힌 근무가 없어요'}</p>`;
+    ? `<p class="sh-tt">${T('오늘 근무', 'Heute im Dienst')}</p><p class="sh-tb">${todayMine.map((x) => `${esc(x.start)} – ${esc(x.end)}${x.label ? ` <span class="muted small">${esc(slotName(x.label))}</span>` : ''}`).join('<br>')}</p>
+       ${onNow ? `<p class="small"><span class="stag st-doing">● ${T(`근무 중 · ${esc(hhmm(onNow.start))}부터`, `im Dienst seit ${esc(hhmm(onNow.start))}`)}</span></p><button class="btn block" data-act="sh-out">${T('퇴근하기', 'Feierabend')}</button>`
+         : `<button class="btn primary block sh-in" data-act="sh-in">${T('출근하기', 'Dienst beginnen')}</button>`}`
+    : leaveOn(s, me.id, ctx.today) ? `<p class="sh-tt">${T('오늘은 휴가', 'Heute hast du Urlaub')}</p><p class="small muted">${next ? `${T('다음 근무', 'Nächste Schicht')}: ${esc(dlabel(next.day))} ${esc(next.start)}–${esc(next.end)}` : T('푹 쉬세요', 'Erhol dich gut')}</p>`
+    : `<p class="sh-tt">${T('오늘은 쉬는 날', 'Heute frei')}</p><p class="small muted">${next ? `${T('다음 근무', 'Nächste Schicht')}: ${esc(dlabel(next.day))} ${esc(next.start)}–${esc(next.end)}` : T('잡힌 근무가 없어요', 'Keine Schichten geplant')}</p>`;
   return { id: 'shifts', size: 'wide', urgency: todayMine.length && !onNow ? 100 : inc.length ? 90 : 60,
     html: `<div class="sh-today">${hero}
-      ${inc.length ? `<a class="sh-inc-link" href="#shifts"><span class="stag st-soon">! 자리 비었어요 · 받을 수 있는 근무 ${inc.length}</span></a>` : ''}
+      ${inc.length ? `<a class="sh-inc-link" href="#shifts"><span class="stag st-soon">! ${T(`자리 비었어요 · 받을 수 있는 근무 ${inc.length}`, `Freie Schichten für dich: ${inc.length}`)}</span></a>` : ''}
       <div class="sh-strip">${strip}</div>
-      <div class="sh-bar" role="img" aria-label="${me.minijob ? '이달' : '이번 주'} ${Math.round(val)}시간, 기준 ${cap}시간"><span style="width:${pct}%" class="${pct >= 100 ? 'over' : pct >= 85 ? 'near' : ''}"></span></div>
-      <p class="small muted">${me.minijob ? '이달' : '이번 주'} ${Math.round(val * 10) / 10}시간 · 기준 ${cap}시간 (${me.minijob ? '미니잡 €633 ÷ €14.60' : '근로시간법 평균 기준'}) · <a href="#shifts">바꾸기·넘기기 ›</a></p></div>` };
+      <div class="sh-bar" role="img" aria-label="${me.minijob ? T('이달', 'Monat') : T('이번 주', 'Woche')} ${Math.round(val)} / ${cap} h"><span style="width:${pct}%" class="${pct >= 100 ? 'over' : pct >= 85 ? 'near' : ''}"></span></div>
+      <p class="small muted">${me.minijob ? T('이달', 'Diesen Monat') : T('이번 주', 'Diese Woche')} ${h1(val)} · ${T('기준', 'Grenze')} ${h1(cap)} (${me.minijob ? T('미니잡 €633 ÷ €14.60', 'Minijob 633 € ÷ 14,60 €') : T('근로시간법 평균 기준', 'Durchschnitt nach ArbZG')}) · <a href="#shifts">${T('바꾸기·넘기기 ›', 'Tauschen · abgeben ›')}</a></p></div>` };
 }
