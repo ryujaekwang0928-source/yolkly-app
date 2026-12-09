@@ -54,6 +54,7 @@ export function navHtml(ctx, r, approveN) {
 
 // ── 상태 알약 3개: 돈 · 기한 · 사람 (라벨 + 기호, 색만으로 말하지 않는다) ──
 const MARK = { ok: '✓', warn: '!', bad: '!!' };
+const PEOPLE = new Set(['근무', '휴가', '아이디어']);
 const KIND_ICON = { 근무: 'shifts', 휴가: 'vacation', 발주: 'order', 아이디어: 'idea', 세금: 'tax', 관청: 'tax', 가격: 'price', 영수증: 'intake', 마케팅: 'marketing', 'AI 제안': 'ai', '할 일': 'due' };
 function pills(ctx) {
   const s = ctx.state;
@@ -159,8 +160,14 @@ export function approveView(ctx) {
   const items = f ? all.filter((x) => x.kind === f) : all;
   const chips = all.length > 5 && kinds.length > 1 ? `<div class="ex ap-filter" role="group" aria-label="종류로 거르기"><button type="button" class="chip" data-act="ap-filter" data-v="" aria-pressed="${!f}">전체 ${all.length}</button>${kinds.map((k) => `<button type="button" class="chip" data-act="ap-filter" data-v="${esc(k)}" aria-pressed="${f === k}">${esc(k)} ${all.filter((x) => x.kind === k).length}</button>`).join('')}</div>` : '';
   if (!items.length) return `<section class="band"><div class="calm-card"><p class="big-ok-mark" aria-hidden="true">✓</p><h2>결정할 것이 없어요</h2><p class="muted">근무 바꾸기·휴가·기한·가격·발주·게시물이 생기면 여기에 기한이 가까운 순서로 올라와요.</p></div></section>`;
-  return `<section class="band"><p class="muted small">기한이 가까운 것부터, 금액이 큰 것부터. 버튼으로만 확정합니다. <span class="stag st-idle">곧</span> 휴대폰 알림에서 바로 승인</p>${chips}
-    <ol class="ap-list">${items.map((x) => `<li class="ap-card${x.late || x.days < 0 ? ' late' : ''}" data-ap="${esc(x.key)}"><span class="ap-ic">${fi(KIND_ICON[x.kind] || 'approve')}</span>${x.html}</li>`).join('')}</ol></section>`;
+  // 사람이 기다리는 것(직원 요청·아이디어)과 내가 할 일(발주·세금·관청·마케팅)을 나눈다
+  const card = (x) => `<li class="ap-card${x.late || x.days < 0 ? ' late' : ''}" data-ap="${esc(x.key)}"><span class="ap-ic">${fi(KIND_ICON[x.kind] || 'approve')}</span>${x.html}</li>`;
+  const team = items.filter((x) => PEOPLE.has(x.kind));
+  const mine = items.filter((x) => !PEOPLE.has(x.kind));
+  const list = (h, sub, xs) => (xs.length ? `<h2 class="tb-h ap-h">${h} <span class="muted small">${xs.length}</span></h2>${sub ? `<p class="muted small">${sub}</p>` : ''}<ol class="ap-list">${xs.map(card).join('')}</ol>` : '');
+  return `<section class="band">${chips}
+    ${list('팀이 기다려요', '근무 바꾸기·휴가·아이디어. 답하면 그 직원에게 알림이 가요.', team)}
+    ${list('내가 할 일', '기한이 가까운 것부터, 금액이 큰 것부터. 버튼으로만 확정해요.', mine)}</section>`;
 }
 
 // ── 오늘 흐름 4줄: 오픈 · 납품 · 교대 · 마감 ──
@@ -417,9 +424,10 @@ function receiptBlock(ctx) {
   const r = weeklyReceipt(ctx.state, ctx.today);
   const lines = Object.entries(r.counts).filter(([, n]) => n > 0);
   const hrs = r.estMinutes >= 60 ? `${Math.floor(r.estMinutes / 60)}시간 ${r.estMinutes % 60}분` : `${r.estMinutes}분`;
-  return `<section class="band rcpt"><h2 class="tb-h">이번 주 앱이 대신한 일 <span class="muted small">${esc(koDate(r.weekOf, false))}부터</span></h2>
+  // 사실(남은 기록 수)을 크게, 추정(아낀 시간)은 작게 — 자랑이 아니라 '가게가 기억한 것'
+  return `<section class="band rcpt"><h2 class="tb-h">이번 주 가게가 기억한 것 <span class="muted small">${esc(koDate(r.weekOf, false))}부터</span></h2>
     <div class="bento2 rc-grid">
-      <div class="rc-hero wide"><span class="rc-k">운영에 아낀 시간 (추정)</span><span class="rc-big">약 ${esc(hrs)}</span><span class="rc-s">저절로 남은 기록 ${r.total}건 · 아래 카드 수 × 예전 방식으로 걸렸을 분</span></div>
+      <div class="rc-hero wide"><span class="rc-k">저절로 남은 기록</span><span class="rc-big">${r.total}건</span><span class="rc-s">종이·단톡으로 했다면 약 ${esc(hrs)} 걸렸을 일 (추정: 아래 카드 수 × 예전 방식의 분)</span></div>
       ${lines.length ? lines.map(([k, n]) => `<div class="rc-card"><span class="rc-ic">${fi(RC_ICON[k])}</span><span class="rc-n">${n}</span><span class="rc-l">${esc(SAVED_LABEL[k])}</span>${SAVED_WHAT[k] ? `<span class="rc-d">${esc(SAVED_WHAT[k])}</span>` : ''}<span class="rc-m">× ${SAVED_MIN[k]}분 = ${Math.round(n * SAVED_MIN[k])}분</span></div>`).join('') : '<div class="rc-card wide"><span class="rc-l">이번 주는 아직 기록이 없어요. 루틴과 [남기기]를 쓰면 저절로 쌓여요.</span></div>'}
       <div class="rc-q wide"><p class="small"><b>10초 질문</b> · 이번 주에 실제로 덜 한 일은 몇 분쯤이었나요?</p>
         <div class="ex">${ANSWER_CHOICES.map((m) => `<button type="button" class="chip" data-act="rc-ans" data-v="${m}" aria-pressed="${r.answer === m}">${m === 0 ? '없음' : m >= 60 ? `${m / 60}시간` : `${m}분`}</button>`).join('')}</div>

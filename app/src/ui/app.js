@@ -535,7 +535,7 @@ function wireCarousels(root) {
       if (car.dataset.sync) settle = setTimeout(() => onCarSettle(car, i), 140);
     };
     const start = Number(car.dataset.start || 0);
-    if (start) carGo(car, start, false);
+    if (start) { carGo(car, start, false); requestAnimationFrame(() => carGo(car, start, false)); } // 글꼴·레이아웃이 자리 잡은 뒤 한 번 더 (양옆이 잘려 보이던 문제)
     car.addEventListener('scroll', upd, { passive: true });
     upd();
   }

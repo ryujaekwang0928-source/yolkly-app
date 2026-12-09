@@ -1319,3 +1319,6 @@ ul.hol{list-style:none;margin:0;padding:0}ul.hol li{padding:4px 0;font-size:14px
 .rep{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--card);border-radius:14px;padding:12px 14px}
 .rep-a{display:flex;gap:6px;flex:none}.rep-m{max-width:220px}
 @media (max-width:420px){.rep{flex-direction:column;align-items:flex-start}}
+
+/* 마지막 카드도 왼쪽에 맞춰 멈추게 (앞 카드가 왼쪽에 잘려 보이지 않게) */
+.car.peek::after{content:"";flex:0 0 1px;margin-left:calc(12% - 13px)}
