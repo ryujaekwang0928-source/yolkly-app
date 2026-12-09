@@ -576,3 +576,62 @@ test('꺼내기: 위생·근무시간·월간 묶음 — 독일어, 베를린 �
   const again = await own.call('GET', `/api/shops/${shopId}/reports/hours?month=2026-11&format=csv`);
   assert.match(again.text, /09:00;15:30/);
 });
+
+// ── 증빙 원본 ──
+const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
+const XML = '<?xml version="1.0"?><rsm:CrossIndustryInvoice xmlns:rsm="x"><a>Größe</a></rsm:CrossIndustryInvoice>';
+
+test('증빙: 사장만 올리고 꺼낸다, 해시는 서버가 계산, 같은 파일은 한 번만', async () => {
+  const { own, mia, shopId } = await setup();
+  const body = { mime: 'application/xml', name: 'GM-2026-004711.xml', data: b64(XML), docDate: '2026-12-04', seller: 'Großmarkt Muster GmbH', invoiceNo: 'GM-2026-004711' };
+  assert.equal((await mia.call('POST', `/api/shops/${shopId}/evidence`, body)).status, 403);
+  const r = await own.call('POST', `/api/shops/${shopId}/evidence`, body);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.match(r.json.id, /^ev_/);
+  const { createHash } = await import('node:crypto');
+  assert.equal(r.json.sha, createHash('sha256').update(Buffer.from(XML, 'utf8')).digest('hex'));
+  const again = await own.call('POST', `/api/shops/${shopId}/evidence`, { ...body, name: 'other.xml' });
+  assert.equal(again.json.id, r.json.id);
+  assert.equal(again.json.duplicate, true);
+  const list = await own.call('GET', `/api/shops/${shopId}/evidence`);
+  assert.equal(list.json.items.length, 1);
+  assert.equal(list.json.items[0].invoiceNo, 'GM-2026-004711');
+  assert.equal(list.json.items[0].data, undefined);
+  assert.equal((await mia.call('GET', `/api/shops/${shopId}/evidence`)).status, 403);
+  const g = await own.call('GET', `/api/shops/${shopId}/evidence/${r.json.id}`);
+  assert.equal(g.status, 200);
+  assert.equal(g.text, XML);
+  assert.match(g.headers.get('content-disposition'), /attachment/);
+  assert.equal(g.headers.get('x-evidence-intact'), '1');
+  assert.equal(g.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal((await mia.call('GET', `/api/shops/${shopId}/evidence/${r.json.id}`)).status, 403);
+  // 고치거나 지우는 길은 없다
+  assert.equal((await own.call('DELETE', `/api/shops/${shopId}/evidence/${r.json.id}`)).status, 404);
+  assert.equal((await own.call('PUT', `/api/shops/${shopId}/evidence/${r.json.id}`, body)).status, 404);
+});
+
+test('증빙: 형식은 내용으로 확인하고, 크기를 넘으면 거절', async () => {
+  const { env, own, shopId } = await setup();
+  const post = (b) => own.call('POST', `/api/shops/${shopId}/evidence`, b);
+  assert.equal((await post({ mime: 'application/pdf', name: 'x.pdf', data: b64('<html>') })).status, 400);
+  assert.equal((await post({ mime: 'text/html', name: 'x.html', data: b64('<html>') })).status, 400);
+  assert.equal((await post({ mime: 'image/jpeg', name: 'x.jpg', data: '!!!' })).status, 400);
+  assert.equal((await post({ mime: 'application/pdf', name: 'x.pdf', data: Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(1400 * 1024)]).toString('base64') })).status, 413);
+  assert.equal((await post({ mime: 'application/pdf', name: 'ok.pdf', data: b64('%PDF-1.7\n%%EOF') })).status, 200);
+  // 저장 뒤 바뀐 원본은 꺼낼 때 드러난다
+  const id = (await own.call('GET', `/api/shops/${shopId}/evidence`)).json.items[0].id;
+  await env.DB.prepare('UPDATE evidence SET data = ? WHERE id = ?').bind(b64('%PDF-1.7\nchanged'), id).run();
+  assert.equal((await own.call('GET', `/api/shops/${shopId}/evidence/${id}`)).headers.get('x-evidence-intact'), '0');
+});
+
+test('증빙 보관: 올린 해의 끝부터 10년, 그 전에는 지우지 않는다', async () => {
+  const { env, own, shopId } = await setup();
+  const r = await own.call('POST', `/api/shops/${shopId}/evidence`, { mime: 'application/xml', name: 'a.xml', data: b64(XML) });
+  await env.DB.prepare('UPDATE evidence SET created_at = ? WHERE id = ?').bind('2026-03-01T10:00:00.000Z', r.json.id).run();
+  const { housekeep } = await import('../src/housekeep.js');
+  const n = async () => (await env.DB.prepare('SELECT count(*) AS n FROM evidence WHERE shop_id = ?').bind(shopId).first()).n;
+  await housekeep(env.DB, '2036-12-30T12:00:00.000Z');
+  assert.equal(await n(), 1);
+  await housekeep(env.DB, '2037-01-03T12:00:00.000Z');
+  assert.equal(await n(), 0);
+});

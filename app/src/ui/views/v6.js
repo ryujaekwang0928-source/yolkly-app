@@ -375,7 +375,11 @@ export function recordAreas(ctx) {
     }
     if (ctx.ui.trends && ctx.ui.trends.month) add('trends', '#trends', '가게 신문', 'ok', ctx.ui.trends.month, '매달 1일 업종별 트렌드 · 지난 호 보관');
   }
-  if (s.intake.queue.length) add('intake', '#intake', '확인할 영수증', 'warn', `! ${s.intake.queue.length}장`, '확인해야 재료 가격에 들어가요');
+  {
+    const q = s.intake.queue.length;
+    const got = s.ingredients.reduce((n, i) => n + i.purchases.filter((p) => p.source === 'receipt').length, 0);
+    if (q || got) add('intake', '#intake', '구입 증빙', q ? 'warn' : 'ok', q ? `! 확인 ${q}장` : `✓ ${got}줄`, q ? '확인해야 재료 가격에 들어가요' : '거래처 인보이스 → 재료 가격 · 원본 10년 보관');
+  }
   return rows;
 }
 
@@ -385,7 +389,8 @@ export function recordsView(ctx) {
   return `<section class="band"><ul class="areas bento2">${rows.map((r) => `<li class="${r.level === 'bad' ? 'wide' : ''}"><a href="${r.href}" class="area"><span class="ar-ic">${fi(r.id)}</span><span class="ar-n">${esc(r.name)}</span><span class="stag ${tone[r.level] || 'st-idle'}">${esc(r.label)}</span><span class="ar-why">${esc(r.why)}</span><span class="ar-go" aria-hidden="true">›</span></a></li>`).join('')}</ul>
     ${(() => { const s = ctx.state; const have = new Set(rows.map((r) => r.id)); const more = [
       ['shifts', '#shifts', '근무표', '직원 근무·바꾸기·휴가'], ['cost', '#cost', '메뉴 원가', '메뉴 하나부터'], ['stock', '#stock', '재고·폐기', '"우유 2팩 남음"처럼 남기면 시작'],
-    ].filter(([id]) => !have.has(id) && s.profile.kind !== 'home');
+      ['intake', '#intake', '구입 증빙', '거래처 인보이스 파일(XRechnung·ZUGFeRD)로 재료 가격 넣기'],
+    ].filter(([id]) => !have.has(id) && (s.profile.kind !== 'home' || id === 'intake'));
       const mkOff = s.settings.mkOn === false || !have.has('marketing');
       return more.length || mkOff ? `<h2 class="tb-h more-h">더 쓸 수 있어요</h2><ul class="areas off bento2">${more.map(([id, href, n, w]) => `<li><a class="area" href="${href}"><span class="ar-ic">${fi(id)}</span><span class="ar-n">${esc(n)}</span><span class="stag st-idle">시작하기</span><span class="ar-why">${esc(w)}</span><span class="ar-go">›</span></a></li>`).join('')}${mkOff && s.profile.kind !== 'home' ? `<li><button type="button" class="area" data-act="mk-on-yes"><span class="ar-ic">${fi('marketing')}</span><span class="ar-n">마케팅</span><span class="stag st-idle">켜기</span><span class="ar-why">인스타 · 리뷰 관리</span><span class="ar-go">›</span></button></li>` : ''}</ul>` : ''; })()}
     <p class="muted small">쓰는 영역만 위에 보여요. 아래에서 시작하면 위로 올라가요.</p></section>

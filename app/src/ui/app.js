@@ -49,7 +49,8 @@ import { CITIES, onlyCity } from '../rules/places.js';
 import { cleanRuleUpdates } from '../rules/updates.js';
 import { emptyState, normalize, DEPARTMENTS, sourceStats, newId, upsertMenu } from '../store/schema.js';
 import { localRepo, memoryRepo, dbRepo, createSaver, demoSafe, photoStore, hasContent } from '../store/repo.js';
-import { apiFetch, probe, apiRepo, serverSample, pushSupport, pushState, pushOn, pushOff, apiPhotoStore, instaInfo, instaConnect, instaUnlink, instaPost, INSTA_BACK, INSTA_ERR } from '../store/api.js';
+import { apiFetch, probe, apiRepo, serverSample, pushSupport, pushState, pushOn, pushOff, apiPhotoStore, instaInfo, instaConnect, instaUnlink, instaPost, INSTA_BACK, INSTA_ERR, evidenceUpload, evidenceList } from '../store/api.js';
+import { readEInvoiceFile, draftFromEInvoice } from '../intake/einvoice.js';
 import { authView, AUTH_ERR, LOGO } from './views/auth.js';
 import { initLang, setLang, T } from './i18n.js';
 import { marketingView, marketingHomeTile } from './views/marketing.js';
@@ -123,7 +124,7 @@ function onStatus(s) {
 }
 
 // ---------- 화면들 ----------
-const ROUTE_TITLE = { marketing: '마케팅', shifts: '근무표', trends: '가게 신문', map: '기록실', stock: '재고·기록', ai: 'AI 참모', prefs: '설정', today: '관제실', cost: '메뉴원가', tax: '세금 루프', admin: '행정·일정', verify: '검증', intake: '영수증 입수', start: '시작하기' };
+const ROUTE_TITLE = { marketing: '마케팅', shifts: '근무표', trends: '가게 신문', map: '기록실', stock: '재고·기록', ai: 'AI 참모', prefs: '설정', today: '관제실', cost: '메뉴원가', tax: '세금 루프', admin: '행정·일정', verify: '검증', intake: '구입 증빙', start: '시작하기' };
 const DEPT_ROUTE = { marketing: 'marketing', stock: 'stock', control: 'today', cost: 'cost', tax: 'tax', admin: 'admin', verify: 'verify', intake: 'intake', ai: 'ai' };
 
 // 세금·행정 일정을 하나로 모은 "다가오는 일"
@@ -288,7 +289,7 @@ function render() {
   else if (r === 'tax') body = taxView(ctx);
   else if (r === 'admin') body = adminView(ctx);
   else if (r === 'verify') body = verifyView(ctx);
-  else if (r === 'intake') body = intakeView(ctx);
+  else if (r === 'intake') { loadEvidence(); body = intakeView(ctx); }
   else if (r === 'ai') { model = advisorModel(ctx); body = advisorView(ctx, model); }
   else if (r === 'prefs') body = prefsView(ctx);
   else if (r === 'start') body = startView();
@@ -585,6 +586,57 @@ async function readReceipt(file) {
     if (e && e.code !== 'cancelled') toast(AI_ERR[e && e.code] || '연결이 끊겼습니다. 다시 해 주세요.');
     render();
   }
+}
+// ── 전자 인보이스(XRechnung·ZUGFeRD): AI 없이 파일 그대로 읽고, 원본은 서버에 10년 보관 ──
+const EI_ERR = {
+  'too-big': '1.4MB가 넘는 파일은 아직 받지 못해요.',
+  'no-xml': '이 PDF에는 전자 인보이스 데이터(ZUGFeRD)가 없어요. 종이를 스캔한 PDF라면 "직접 입력"으로 넣어 주세요.',
+  'not-einvoice': 'XRechnung·ZUGFeRD 형식의 인보이스가 아니에요.',
+};
+const isOwnerWeb = () => Boolean(ui.web && ui.web.role === 'owner');
+function loadEvidence(force = false) {
+  if (!isOwnerWeb() || (ui.evidence && !force) || ui.evidenceLoading) return;
+  ui.evidenceLoading = true;
+  evidenceList(ui.web.shopId).then((items) => { ui.evidence = items ? { items } : { items: [], failed: true }; }).finally(() => { ui.evidenceLoading = false; if (route() === 'intake') render(); });
+}
+async function readInvoiceFiles(files) {
+  if (ui.intakeBusy) return;
+  ui.intakeBusy = { ctl: new AbortController(), text: `인보이스 ${files.length}개 읽는 중…`, noStop: true };
+  render();
+  const msgs = [];
+  let added = 0;
+  for (const f of files.slice(0, 20)) {
+    let inv; let bytes;
+    try {
+      bytes = new Uint8Array(await f.arrayBuffer());
+      inv = await readEInvoiceFile(bytes);
+    } catch (e) { msgs.push(`${f.name}: ${EI_ERR[e && e.code] || '읽지 못했어요.'}`); continue; }
+    let ev = null;
+    if (isOwnerWeb()) {
+      try {
+        ev = await evidenceUpload(ui.web.shopId, { bytes, mime: bytes[0] === 0x25 ? 'application/pdf' : 'application/xml', name: f.name, docDate: inv.date, seller: inv.seller, invoiceNo: inv.invoiceNo });
+      } catch { msgs.push(`${f.name}: 원본을 보관하지 못했어요. 연결을 확인하고 같은 파일을 다시 올려 주세요.`); }
+    }
+    const evidence = ev ? { id: ev.id, sha: ev.sha, name: f.name } : null;
+    if (ev && state.ingredients.some((i) => i.purchases.some((p) => p.doc === ev.id))) { msgs.push(`${inv.invoiceNo}: 이미 재료 가격에 반영한 인보이스예요.`); continue; }
+    if (inv.credit) { msgs.push(`${inv.invoiceNo}: 반품·정정 문서(크레딧 노트)라 ${ev ? '원본만 보관했어요' : '재료 가격은 바꾸지 않아요'}.`); continue; }
+    // 같은 인보이스가 대기열에 있으면 새로 만들지 않고 원본만 붙인다
+    const same = state.intake.queue.find((d) => d.doc && d.doc.invoiceNo === inv.invoiceNo && d.supplier === inv.seller.slice(0, 60));
+    if (same) {
+      if (evidence && !same.evidence) updateDraft(same.id, (x) => { x.evidence = evidence; return x; });
+      msgs.push(`${inv.invoiceNo}: 이미 확인 대기열에 있어요.`);
+      continue;
+    }
+    const d = draftFromEInvoice(inv, state.ingredients, state.intake.articles || {}, suggestIngredient, ctx.today);
+    if (evidence) d.evidence = evidence;
+    openKeys.add(`rc:${d.id}`);
+    state = normalize({ ...state, intake: { ...state.intake, queue: [d, ...state.intake.queue] } });
+    added += 1;
+  }
+  ui.intakeBusy = null;
+  if (added) ctx.commit(state); else render();
+  if (isOwnerWeb()) loadEvidence(true);
+  toast([added ? `인보이스 ${added}개를 읽었어요. 노란 칸과 재료 맞추기만 확인해 주세요.` : '', ...msgs].filter(Boolean).join(' ') || '읽을 파일이 없어요.');
 }
 function updateDraft(id, fn) {
   const queue = state.intake.queue.map((d) => (d.id === id ? fn(structuredClone(d)) : d));
@@ -1598,6 +1650,10 @@ function onField(e, isChange) {
     if (isChange && t.files && t.files[0]) readReceipt(t.files[0]);
     return;
   }
+  if (t.id === 'ei-file') {
+    if (isChange && t.files && t.files.length) { readInvoiceFiles([...t.files]); t.value = ''; }
+    return;
+  }
   if (d && sheetRoot.contains(t)) {
     const li = t.closest('[data-line]');
     const ld = li ? d.lines[Number(li.dataset.line)] : null;
@@ -1665,6 +1721,17 @@ function onField(e, isChange) {
 }
 document.body.addEventListener('input', (e) => onField(e, false));
 document.body.addEventListener('change', (e) => onField(e, true));
+// 넓은 화면: 인보이스 파일을 끌어다 놓기
+document.body.addEventListener('dragover', (e) => { const z = e.target.closest && e.target.closest('.drop-zone'); if (z) { e.preventDefault(); z.classList.add('over'); } });
+document.body.addEventListener('dragleave', (e) => { const z = e.target.closest && e.target.closest('.drop-zone'); if (z) z.classList.remove('over'); });
+document.body.addEventListener('drop', (e) => {
+  const z = e.target.closest && e.target.closest('.drop-zone');
+  if (!z) return;
+  e.preventDefault();
+  z.classList.remove('over');
+  const files = [...((e.dataTransfer && e.dataTransfer.files) || [])];
+  if (files.length) readInvoiceFiles(files);
+});
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && ui.sheet) { ui.sheet = null; renderSheet(); }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('g[role=button]')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); }

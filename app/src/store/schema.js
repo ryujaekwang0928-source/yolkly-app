@@ -58,7 +58,7 @@ export function emptyState() {
     stock: {},
     waste: [],
     notes: [],
-    intake: { queue: [], stats: { receipts: 0, lines: 0, fields: 0, changed: 0 } },
+    intake: { queue: [], stats: { receipts: 0, lines: 0, fields: 0, changed: 0 }, articles: {} },
     chat: [],
     advisor: { brief: '', at: null, key: '', unverified: [] },
     updatedAt: null,
@@ -238,6 +238,8 @@ export function normalize(raw) {
       packUnit: str(pu.packUnit, 12) || 'g',
       source: src(pu.source),
       note: str(pu.note, 200),
+      ...(typeof pu.doc === 'string' && pu.doc ? { doc: str(pu.doc, 48), docSha: /^[0-9a-f]{64}$/.test(pu.docSha || '') ? pu.docSha : '' } : {}),
+      ...(typeof pu.inv === 'string' && pu.inv ? { inv: str(pu.inv, 40) } : {}),
     })),
   }));
 
@@ -320,6 +322,9 @@ export function normalize(raw) {
   s.intake = {
     queue: (Array.isArray(iq.queue) ? iq.queue : []).slice(-20).map(normalizeDraft).filter(Boolean),
     stats: { receipts: num(ist.receipts) || 0, lines: num(ist.lines) || 0, fields: num(ist.fields) || 0, changed: num(ist.changed) || 0 },
+    // 거래처 품번 → 재료 id (전자 인보이스 자동 맞추기)
+    articles: Object.fromEntries(Object.entries(iq.articles && typeof iq.articles === 'object' ? iq.articles : {})
+      .filter(([k, v]) => typeof k === 'string' && k.length <= 90 && typeof v === 'string').slice(-800).map(([k, v]) => [k, v.slice(0, 40)])),
   };
   s.chat = (Array.isArray(raw.chat) ? raw.chat : []).slice(-40)
     .filter((c) => c && (c.role === 'user' || c.role === 'assistant') && typeof c.content === 'string' && c.content.trim())
@@ -333,6 +338,7 @@ export function normalize(raw) {
 
 function normalizeDraft(d) {
   if (!d || typeof d !== 'object') return null;
+  const fin = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
   const line = (l) => ({
     id: str(l.id, 40) || newId('rl'),
     include: l.include !== false,
@@ -344,16 +350,29 @@ function normalizeDraft(d) {
     ingredientId: str(l.ingredientId, 40),
     newName: str(l.newName, 60),
     uncertain: (Array.isArray(l.uncertain) ? l.uncertain : []).map((x) => str(String(x), 20)).slice(0, 6),
+    ...(l.articleId ? { articleId: str(l.articleId, 40) } : {}),
+    ...(Number.isFinite(l.netCents) ? { netCents: l.netCents } : {}),
+    ...(l.remembered === true ? { remembered: true } : {}),
+    ...(l.extra === true ? { extra: true } : {}),
   });
+  const doc = d.doc && typeof d.doc === 'object' ? d.doc : null;
+  const ev = d.evidence && typeof d.evidence === 'object' && typeof d.evidence.id === 'string' ? d.evidence : null;
   return {
     id: str(d.id, 40) || newId('rcpt'),
     createdAt: str(d.createdAt, 10),
-    source: oneOf(d.source, ['ai', 'manual'], 'manual'),
+    source: oneOf(d.source, ['ai', 'manual', 'einvoice'], 'manual'),
     supplier: str(d.supplier, 60),
     date: typeof d.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : '',
     total: str(String(d.total ?? ''), 20),
     lines: (Array.isArray(d.lines) ? d.lines : []).slice(0, 80).map(line),
     ai: Array.isArray(d.ai) ? d.ai.slice(0, 80).map((a) => ({ id: str(a.id, 40), name: str(a.name, 80), amount: str(String(a.amount ?? ''), 20), unit: str(a.unit, 4), gross: str(String(a.gross ?? ''), 20), vatRate: a.vatRate })) : null,
+    ...(doc ? { doc: {
+      format: oneOf(doc.format, ['CII', 'UBL'], 'CII'), invoiceNo: str(doc.invoiceNo, 40), vatId: str(doc.vatId, 20), seller: str(doc.seller, 40), credit: doc.credit === true,
+      netCents: fin(doc.netCents), taxCents: fin(doc.taxCents), grossCents: fin(doc.grossCents),
+      taxes: (Array.isArray(doc.taxes) ? doc.taxes : []).slice(0, 6).map((t) => ({ rate: fin(t && t.rate), base: fin(t && t.base), tax: fin(t && t.tax) })),
+      ok: doc.ok === true, problems: (Array.isArray(doc.problems) ? doc.problems : []).map((x) => str(String(x), 80)).slice(0, 6),
+    } } : {}),
+    ...(ev ? { evidence: { id: str(ev.id, 48), sha: /^[0-9a-f]{64}$/.test(ev.sha || '') ? ev.sha : '', name: str(ev.name, 80) } } : {}),
   };
 }
 

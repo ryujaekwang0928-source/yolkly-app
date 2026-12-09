@@ -109,7 +109,8 @@ export function reconcile(draft) {
     totalCents: total,
     missing,
     diffCents: total === null ? null : sum - total,
-    match: total !== null && missing === 0 && allIncluded && Math.abs(sum - total) <= 2,
+    // 전자 인보이스는 세금을 세율별 합계에서 반올림하므로 줄마다 계산한 합과 몇 센트 다를 수 있다
+    match: total !== null && missing === 0 && allIncluded && Math.abs(sum - total) <= (draft.source === 'einvoice' ? Math.max(2, Math.ceil(inc.length / 2)) : 2),
     partial: !allIncluded,
   };
 }
@@ -129,6 +130,7 @@ export function lineProblems(l) {
 // 확인된 초안을 가게 데이터에 반영한다. 고친 칸 수를 세어 AI 정확도를 기록한다.
 export function applyDraft(state, draft) {
   const s = structuredClone(state);
+  s.intake.articles = s.intake.articles || {};
   const inc = draft.lines.filter((l) => l.include);
   for (const l of inc) {
     let ing = l.ingredientId ? s.ingredients.find((i) => i.id === l.ingredientId) : null;
@@ -149,7 +151,12 @@ export function applyDraft(state, draft) {
       packUnit: l.unit,
       source: 'receipt',
       note: [draft.supplier, l.name].filter(Boolean).join(' · ').slice(0, 200),
+      // 증빙 원본(10년 보관)과 문서 번호. 사건 장부에 같이 봉인된다.
+      ...(draft.evidence ? { doc: draft.evidence.id, docSha: draft.evidence.sha } : {}),
+      ...(draft.doc && draft.doc.invoiceNo ? { inv: draft.doc.invoiceNo } : {}),
     });
+    // 거래처 품번 → 우리 재료: 다음 인보이스부터는 자동으로 맞춘다
+    if (draft.doc && draft.doc.seller && l.articleId) s.intake.articles[`${draft.doc.seller}|${l.articleId}`] = ing.id;
   }
   let fields = 0;
   let changed = 0;

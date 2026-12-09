@@ -34,6 +34,7 @@
 <tr><th>Bereich</th><th>Daten</th><th>Zweck · Rechtsgrundlage</th></tr>
 <tr><td>Anmeldung</td><td>E-Mail-Adresse, gewählter Name, Anmelde-Link (nur als Hashwert gespeichert), Sitzungs-Cookie <code>sid</code></td><td>Konto bereitstellen · Art. 6 Abs. 1 lit. b DSGVO; Cookie technisch notwendig (§ 25 Abs. 2 Nr. 2 TDDDG)</td></tr>
 <tr><td>Betriebsdaten</td><td>Einträge des Betriebs (Zutaten, Preise, Dienstplan, Urlaub, Kasse usw.)</td><td>Dashboard-Funktion · Art. 6 Abs. 1 lit. b DSGVO bzw. im Auftrag des Betriebs (Art. 28)</td></tr>
+<tr><td>Belege</td><td>Vom Betrieb hochgeladene Eingangsrechnungen (XML/PDF) und Belegfotos, mit Prüfsumme</td><td>Aufbewahrung von Buchungsbelegen des Betriebs · im Auftrag des Betriebs</td></tr>
 <tr><td>Fotos</td><td>Vom Team aufgenommene Fotos (verkleinert, ohne Standortdaten aus dem Bild)</td><td>Marketing des Betriebs · im Auftrag des Betriebs</td></tr>
 <tr><td>Benachrichtigungen</td><td>Push-Adresse Ihres Geräts (vom Browser-Hersteller vergeben). Die Push-Nachricht selbst enthält <b>keinen Inhalt</b>; die App holt den Text nach dem Antippen über eine geschützte Verbindung.</td><td>Nur nach Ihrer Einwilligung (Art. 6 Abs. 1 lit. a DSGVO, § 25 Abs. 1 TDDDG); jederzeit abschaltbar</td></tr>
 <tr><td>Instagram (optional)</td><td>Instagram-Benutzername und Zugangsschlüssel des Betriebskontos (verschlüsselt gespeichert)</td><td>Fotos auf Wunsch veröffentlichen · Einwilligung des Betriebs; jederzeit trennbar</td></tr>
@@ -66,6 +67,7 @@
 <tr><td>KI-Nutzungszähler</td><td><span data-keep="aiUsageDays">90 Tage</span></td></tr>
 <tr><td>Änderungsprotokoll (ohne Inhalte)</td><td><span data-keep="auditDays">365 Tage</span></td></tr>
 <tr><td>Änderungsverlauf (wer hat wann was geändert – nur das Kürzel im Betrieb, keine Konto-ID)</td><td>Kasse, Preise und Einkäufe <span data-keep="ledgerTaxDays">10 Jahre</span>; Arbeitszeiten, Schichten und Urlaub <span data-keep="ledgerWorkDays">2 Jahre</span>; Hygiene-Kontrollen <span data-keep="ledgerHygieneDays">2 Jahre</span>; alles andere <span data-keep="ledgerOtherDays">365 Tage</span>. Diese Fristen orientieren sich an Aufbewahrungspflichten des Betriebs (z. B. § 147 AO, § 17 MiLoG) <span class="todo">[folgt: rechtlich prüfen]</span>.</td></tr>
+<tr><td>Belege (Rechnungen, Belegfotos)</td><td><span data-keep="evidenceDays">10 Jahre</span> ab Ende des Kalenderjahres des Hochladens; unveränderbar gespeichert. Wird der Betrieb gelöscht, werden sie mit gelöscht – der Betrieb sollte sie vorher herunterladen <span class="todo">[folgt: rechtlich prüfen]</span>.</td></tr>
 <tr><td>Sicherungskopien</td><td>7 Tagesstände, jeweils überschrieben</td></tr>
 <tr><td>Gelöschter Betrieb</td><td>Externe Verbindungen sofort getrennt; alle Daten nach <span data-keep="shopGraceDays">30 Tagen</span> endgültig gelöscht</td></tr>
 <tr><td>Gelöschtes Konto</td><td>sofort; im Änderungsprotokoll wird der Kontobezug entfernt</td></tr>

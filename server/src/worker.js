@@ -13,6 +13,7 @@ import { housekeep, closeShop, purgeUser } from './housekeep.js';
 import { sealLedger, verifyLedger, readLedger, baselineLedger, historyOf } from './ledger.js';
 import { hygieneReport, hoursReport, monthReport, toCsv, toHtml, okMonth, lastDay } from './reports.js';
 import { PHOTO_ID, okImage, putPhoto, getPhoto, delPhoto, dataBytes } from './photos.js';
+import { EV_ID, checkEvidence, putEvidence, listEvidence, getEvidence } from './evidence.js';
 import { IgError, igReady, startLink, takeState, finishLink, saveLink, linkInfo, unlink, tempLink, readTempLink, publish, instaMaintain } from './insta.js';
 
 const SESSION_DAYS = 30; // = KEEP.sessionDays (housekeep.js, /datenschutz)
@@ -396,6 +397,29 @@ app.delete('/api/shops/:shop/photos/:id', needUser, needMember, async (c) => {
   if (!PHOTO_ID.test(c.req.param('id'))) return c.json({ error: 'id' }, 400);
   const r = await delPhoto(c.env.DB, c.req.param('shop'), c.get('member'), c.req.param('id'));
   return r === 'ok' ? c.json({ ok: true }) : c.json({ error: 'forbidden' }, 403);
+});
+
+// ── 증빙 원본 (사장만, 10년, 고치지 않음) ──
+app.post('/api/shops/:shop/evidence', needUser, needMember, only('evidence'), async (c) => {
+  const ev = await checkEvidence(await c.req.json().catch(() => ({})));
+  if (!ev.ok) return c.json({ error: ev.error }, ev.error === 'size' ? 413 : 400);
+  return c.json(await putEvidence(c.env.DB, c.req.param('shop'), c.get('member'), ev));
+});
+app.get('/api/shops/:shop/evidence', needUser, needMember, only('evidence'), async (c) => c.json({ items: await listEvidence(c.env.DB, c.req.param('shop'), { limit: Number(c.req.query('limit')) || 200 }) }));
+app.get('/api/shops/:shop/evidence/:id', needUser, needMember, only('evidence'), async (c) => {
+  const id = c.req.param('id');
+  const r = EV_ID.test(id) ? await getEvidence(c.env.DB, c.req.param('shop'), id) : null;
+  if (!r) return c.json({ error: 'not-found' }, 404);
+  const ascii = r.name.replace(/[^\w.-]+/g, '_').slice(0, 80) || 'beleg';
+  return new Response(r.bytes, { headers: {
+    'Content-Type': r.mime === 'application/xml' ? 'application/xml; charset=utf-8' : r.mime,
+    'Content-Disposition': `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(r.name)}`,
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'Cache-Control': 'private, no-store',
+    'X-Evidence-Sha256': r.sha,
+    'X-Evidence-Intact': r.same ? '1' : '0',
+  } });
 });
 
 // ── 인스타 직접 연결 ──

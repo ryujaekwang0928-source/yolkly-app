@@ -1322,3 +1322,17 @@ ul.hol{list-style:none;margin:0;padding:0}ul.hol li{padding:4px 0;font-size:14px
 
 /* 마지막 카드도 왼쪽에 맞춰 멈추게 (앞 카드가 왼쪽에 잘려 보이지 않게) */
 .car.peek::after{content:"";flex:0 0 1px;margin-left:calc(12% - 13px)}
+
+/* 구입 증빙: 인보이스 파일 올리기·끌어놓기·보관한 원본 */
+.drop-zone { transition: outline-color .15s, background .15s; outline: 2px dashed transparent; outline-offset: -6px; }
+.drop-zone.over { outline-color: var(--teal); background: color-mix(in srgb, var(--teal) 8%, transparent); }
+.drop-hint { display: none; margin: 4px 0 8px; }
+@media (hover: hover) and (pointer: fine) { .drop-hint { display: block; } }
+.ei-doc { margin: 0 0 10px; display: grid; gap: 6px; }
+.ei-doc p { margin: 0; }
+.warn-t { color: var(--amber); font-weight: 600; }
+.rl-src { margin: 4px 0 0; }
+.ev-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.ev-list a { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line, #e5e5e5); border-radius: 12px; text-decoration: none; color: inherit; }
+.ev-list a:active { background: color-mix(in srgb, var(--teal) 8%, transparent); }
+.ev-t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

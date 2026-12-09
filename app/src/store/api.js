@@ -211,3 +211,21 @@ export async function instaPost(shopId, data, caption) {
 }
 export const INSTA_BACK = { ok: '인스타 계정을 연결했어요. 이제 사진 카드에서 바로 올릴 수 있어요.', denied: '인스타 연결을 취소했어요.', expired: '연결 시간이 지났어요. 다시 눌러 주세요.', owner: '인스타 연결은 사장님만 할 수 있어요.', login: '로그인한 뒤 다시 연결해 주세요.', fail: '인스타 연결에 실패했어요. 비즈니스(프로페셔널) 계정인지 확인하고 다시 해 주세요.' };
 export const INSTA_ERR = { 'not-linked': '인스타가 아직 연결되지 않았어요. 마케팅 → 채널에서 연결해 주세요.', 'token-expired': '인스타 연결이 만료됐어요. 마케팅 → 채널에서 다시 연결해 주세요.', 'ig-slow': '인스타가 사진을 아직 처리 중이에요. 몇 분 뒤 인스타 앱에서 올라갔는지 먼저 확인해 주세요.', 'ig-error': '인스타가 게시를 거절했어요. 사진 비율이나 캡션을 확인해 주세요.', 'owner-only': '올리기 권한이 없어요.', image: '사진 형식이 맞지 않아요.', caption: '캡션이 너무 길어요 (2,200자까지).' };
+
+// ── 증빙 원본 (사장만, 10년 보관, 고치지 않음) ──
+const evBase = (shopId) => `/api/shops/${encodeURIComponent(shopId)}/evidence`;
+export function bytesToB64(u8) {
+  let s = '';
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+export async function evidenceUpload(shopId, { bytes, mime, name, docDate, seller, invoiceNo }) {
+  const r = await apiFetch(evBase(shopId), { method: 'POST', body: { mime, name, data: bytesToB64(bytes), docDate, seller, invoiceNo } });
+  if (r.status === 200 && r.json && r.json.id) return r.json;
+  const e = new Error('evidence'); e.code = (r.json && r.json.error) || `http-${r.status}`; throw e;
+}
+export async function evidenceList(shopId) {
+  const r = await apiFetch(evBase(shopId)).catch(() => null);
+  return r && r.status === 200 ? r.json.items : null;
+}
+export const evidenceHref = (shopId, id) => `${evBase(shopId)}/${encodeURIComponent(id)}`;
