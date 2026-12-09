@@ -1312,3 +1312,5 @@ ul.hol{list-style:none;margin:0;padding:0}ul.hol li{padding:4px 0;font-size:14px
 .au-legal a{color:inherit}
 .au-hero .au-top{justify-content:flex-end}
 .btn.wide{width:100%}
+
+.top-logo{display:inline-flex;vertical-align:-5px;margin-right:7px}.top-logo svg{border-radius:6px}

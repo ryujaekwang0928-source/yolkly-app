@@ -50,7 +50,7 @@ import { cleanRuleUpdates } from '../rules/updates.js';
 import { emptyState, normalize, DEPARTMENTS, sourceStats, newId, upsertMenu } from '../store/schema.js';
 import { localRepo, memoryRepo, dbRepo, createSaver, demoSafe, photoStore, hasContent } from '../store/repo.js';
 import { apiFetch, probe, apiRepo, serverSample, pushSupport, pushState, pushOn, pushOff, apiPhotoStore, instaInfo, instaConnect, instaUnlink, instaPost, INSTA_BACK, INSTA_ERR } from '../store/api.js';
-import { authView, AUTH_ERR } from './views/auth.js';
+import { authView, AUTH_ERR, LOGO } from './views/auth.js';
 import { initLang, setLang, T } from './i18n.js';
 import { marketingView, marketingHomeTile } from './views/marketing.js';
 import { aiButton, aiSheetHtml, navHtml, nowView, approveView, recordsView, shopView, meView, dutyView, approvalCount, tabOf, isOwner as v6Owner, OWNER_TABS, STAFF_TABS, PARENT, tabLabel } from './views/v6.js';
@@ -300,7 +300,7 @@ function render() {
   const parent = tabOf(state, r);
   const top = r === 'start'
     ? `<span class="shop">${esc(state.profile.shopName || '운영 대시보드')}</span>`
-    : isTab ? `<span class="shop">${esc(state.profile.shopName || '내 가게')}</span><h1 class="t tab-t">${esc(title)}</h1>`
+    : isTab ? `<span class="shop">${ui.web ? `<span class="top-logo">${LOGO(22)}</span>` : ''}${esc(state.profile.shopName || '내 가게')}</span><h1 class="t tab-t">${esc(title)}</h1>`
     : `<a class="back" href="#${parent}" aria-label="${esc(TAB_TITLE[parent] || '지금')}으로">${icon('back')}</a><h1 class="t">${esc(title)}</h1>`;
   const nav = ui.inStart || r === 'start' ? '' : navHtml(ctx, r, owner ? approvalCount(ctx) : 0);
   app.innerHTML = `<div class="shell v6${nav ? '' : ' no-side'}">${nav}<div class="mainwrap"><header class="top">${top}${r === 'start' ? '' : aiButton(ctx)}${ui.demo ? '<span class="save">체험 중</span>' : `<span class="save ${saveStatus}">${SAVE_LABEL[saveStatus]}</span>`}</header><main class="v-${r}">${demoBar(ui)}${body}</main></div></div>`;
@@ -1501,6 +1501,9 @@ document.body.addEventListener('click', async (e) => {
 // 입력: 시트 안은 조용히 초안만 고치고, 구조가 바뀌는 값만 다시 그린다.
 function onField(e, isChange) {
   const t = e.target;
+  // 고르기 칸(select)은 고른 뒤 한 번만 반영한다. input·change 두 번에 화면을 두 번 그리면
+  // 휴대폰에서 고르기 창이 다시 뜬다 (2026-12-09 주·도시 고르기 두 번 뜨던 문제)
+  if (t.tagName === 'SELECT' && !isChange) return;
   if (t.classList && t.classList.contains('pp-file')) {
     if (isChange && t.files && t.files[0]) {
       const f = t.files[0];

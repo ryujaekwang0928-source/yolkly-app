@@ -484,6 +484,7 @@ export function shopView(ctx) {
     ${s.profile.kind === 'home' ? '' : hoursBlock(ctx)}
     ${s.profile.kind === 'home' ? '' : `<section class="band"><h2 class="tb-h">쓰는 영역</h2><div class="pref"><div><p class="ob-t">마케팅</p><p class="ob-sub">사진→게시물, 리뷰 답글, 인스타 올리기</p></div><button class="btn" data-act="mk-on" aria-pressed="${mk}">${mk ? '켜짐' : '꺼짐'}</button></div></section>`}
     ${ctx.ui.web ? pushBlock(ctx) : ''}
+    ${ctx.ui.web ? `<section class="band"><div class="sec-head"><h2 class="tb-h">이 기기의 언어</h2>${langSwitch()}</div><p class="muted small">독일어로 바꾸면 첫 화면과 직원용 화면(근무·휴가·출퇴근·루틴·알림)이 독일어로 나와요. 사장님 화면은 한국어 그대로예요. 직원 휴대폰은 폰 언어를 따라 처음부터 독일어로 열려요.</p></section>` : ''}
     ${ctx.ui.web ? accountBlock(ctx, true) : soonBlock(false)}
     <section class="band"><h2 class="tb-h">더 보기</h2><ul class="areas">
       <li><a class="area" href="#verify"><span class="ar-ic">${fi('verify')}</span><span class="ar-n">숫자 검증</span><span class="ar-why">원가 계산이 맞는지 스스로 검산</span><span class="ar-go">›</span></a></li>
