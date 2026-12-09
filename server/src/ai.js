@@ -1,0 +1,99 @@
+// AI 호출 대행: 가게 화면 → 우리 서버 → Anthropic API (우리 키). 키는 브라우저에 절대 가지 않는다.
+// 아무 질문이나 대신 보내 주는 통로가 되지 않게: 정해진 작업만, 작업별 최대 길이·모델, 역할 제한, 가게별 하루 한도.
+import { nowIso } from './util.js';
+
+const QUICK = 'claude-haiku-5-5';
+const SMART = 'claude-sonnet-5-5';
+
+// task → { model, max: 최대 출력 토큰, who: 누가 쓸 수 있나, images }
+export const AI_TASKS = {
+  brief: { model: SMART, max: 900, who: 'owner' },
+  chat: { model: SMART, max: 1200, who: 'owner' },
+  weekly: { model: SMART, max: 1500, who: 'owner' },
+  receipt: { model: SMART, max: 2500, who: 'owner', images: true },
+  interpret: { model: QUICK, max: 900, who: 'any' },
+  photo: { model: QUICK, max: 900, who: 'any', images: true },
+  reply: { model: QUICK, max: 700, who: 'marketing' },
+  caption: { model: QUICK, max: 700, who: 'marketing' },
+  'photo-post': { model: QUICK, max: 700, who: 'marketing', images: true },
+};
+
+export const DAILY = { calls: 80, inputTokens: 400000 };
+const MAX_INPUT_CHARS = 60000;
+const MAX_IMAGE_B64 = 1_500_000; // 약 1.1MB
+
+export function allowedTask(task, member) {
+  const t = AI_TASKS[task];
+  if (!t) return false;
+  if (t.who === 'any' || member.role === 'owner') return true;
+  if (t.who === 'marketing') return (member.delegated || []).includes('marketing');
+  return false;
+}
+
+// 화면이 보낸 입력(문자열 또는 대화 목록)을 Anthropic 메시지 형식으로 다듬는다
+export function buildMessages(input, images = []) {
+  let msgs;
+  if (typeof input === 'string') msgs = [{ role: 'user', content: input }];
+  else if (Array.isArray(input)) {
+    msgs = input.filter((m) => m && (m.role === 'user' || m.role === 'assistant')).slice(-20)
+      .map((m) => ({ role: m.role, content: typeof m.content === 'string' ? m.content : Array.isArray(m.content) ? m.content.filter((p) => p && p.type === 'text' && typeof p.text === 'string').map((p) => p.text).join('\n') : '' }))
+      .filter((m) => m.content);
+  } else throw new Error('input');
+  if (!msgs.length || msgs[msgs.length - 1].role !== 'user') throw new Error('input');
+  if (JSON.stringify(msgs).length > MAX_INPUT_CHARS) throw new Error('too-long');
+  const imgs = (Array.isArray(images) ? images : []).slice(0, 2).map((d) => {
+    const m = typeof d === 'string' && d.match(/^data:(image\/(jpeg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/);
+    if (!m || m[3].length > MAX_IMAGE_B64) throw new Error('image');
+    return { type: 'image', source: { type: 'base64', media_type: m[1], data: m[3] } };
+  });
+  if (imgs.length) {
+    const last = msgs[msgs.length - 1];
+    last.content = [...imgs, { type: 'text', text: last.content }];
+  }
+  return msgs;
+}
+
+export function parseJsonLoose(text) {
+  const t = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+  try { return JSON.parse(t); } catch { /* 아래 */ }
+  const a = t.search(/[[{]/);
+  const b = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']'));
+  if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1));
+  throw new Error('json');
+}
+
+async function usageToday(db, shopId) {
+  const day = nowIso().slice(0, 10);
+  const row = await db.prepare('SELECT calls, input_tokens FROM ai_usage WHERE shop_id = ? AND day = ?').bind(shopId, day).first();
+  return { day, calls: row ? row.calls : 0, inputTokens: row ? row.input_tokens : 0 };
+}
+
+async function addUsage(db, shopId, day, u) {
+  await db.prepare('INSERT INTO ai_usage (shop_id, day, calls, input_tokens, output_tokens) VALUES (?, ?, 1, ?, ?) ON CONFLICT(shop_id, day) DO UPDATE SET calls = calls + 1, input_tokens = input_tokens + excluded.input_tokens, output_tokens = output_tokens + excluded.output_tokens')
+    .bind(shopId, day, u.input_tokens || 0, u.output_tokens || 0).run();
+}
+
+// fetcher 는 테스트에서 바꿔 끼운다
+export async function runAi(env, db, shopId, member, body, fetcher = fetch) {
+  const task = body && body.task;
+  if (!allowedTask(task, member)) return { status: 403, json: { error: 'task' } };
+  if (!env.ANTHROPIC_API_KEY) return { status: 503, json: { error: 'no-ai-key' } };
+  const spec = AI_TASKS[task];
+  const used = await usageToday(db, shopId);
+  if (used.calls >= DAILY.calls || used.inputTokens >= DAILY.inputTokens) return { status: 429, json: { error: 'daily-limit' } };
+  let messages;
+  try { messages = buildMessages(body.input, spec.images ? body.images : []); } catch (e) { return { status: 400, json: { error: e.message } }; }
+  const r = await fetcher('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: env[`AI_MODEL_${spec.model === QUICK ? 'QUICK' : 'SMART'}`] || spec.model, max_tokens: spec.max, messages }),
+  });
+  if (!r.ok) return { status: 502, json: { error: 'upstream', code: r.status } };
+  const out = await r.json();
+  await addUsage(db, shopId, used.day, out.usage || {});
+  const text = (out.content || []).filter((p) => p.type === 'text').map((p) => p.text).join('');
+  if (body.json) {
+    try { return { status: 200, json: { data: parseJsonLoose(text) } }; } catch { return { status: 502, json: { error: 'bad-json' } }; }
+  }
+  return { status: 200, json: { text } };
+}

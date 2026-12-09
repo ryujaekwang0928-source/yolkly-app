@@ -104,3 +104,21 @@ export function apiRepo({ shopId, role, memberKey, onRemote = () => {}, onNote =
     },
   };
 }
+
+// 웹앱 모드의 AI: 아티팩트의 window.claude 대신 우리 서버를 거친다 (같은 모양: sample(input) · sample.json(input))
+const fileToData = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
+const AI_CODE = { 403: 'forbidden', 429: 'daily-limit', 503: 'no-ai-key' };
+export function serverSample(shopId, taskOf = () => 'chat') {
+  const call = async (input, opts = {}, json = false) => {
+    const images = opts.images ? await Promise.all(opts.images.map((f) => (typeof f === 'string' ? f : fileToData(f)))) : undefined;
+    const r = await apiFetch(`/api/shops/${encodeURIComponent(shopId)}/ai`, { method: 'POST', body: { task: opts.task || taskOf(), input, json, images } });
+    if (r.status !== 200) { const e = new Error('ai'); e.code = (r.json && r.json.error) || AI_CODE[r.status] || 'error'; throw e; }
+    if (json) return r.json.data;
+    if (opts.onText) opts.onText({ text: r.json.text });
+    return { text: r.json.text };
+  };
+  const fn = (input, opts) => call(input, opts, false);
+  fn.json = (input, opts) => call(input, opts, true);
+  fn.limits = async () => ({ images: true });
+  return fn;
+}

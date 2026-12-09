@@ -7,6 +7,7 @@ import { nowIso, addMin, randomToken, newId, sha256, normEmail, isEmail, cleanNa
 import { sendMail, loginMail } from './mail.js';
 import { loadState, saveFull, saveOp, backups, Conflict } from './store.js';
 import { staffProjection, resolveOp, can, OpError } from './perm.js';
+import { runAi, DAILY } from './ai.js';
 
 const SESSION_DAYS = 30;
 
@@ -195,6 +196,17 @@ app.post('/api/shops/:shop/ops', needUser, needMember, async (c) => {
     throw e;
   }
   return c.json({ ok: true, version: last.version, state: m.role === 'owner' ? last.state : staffProjection(last.state, m) });
+});
+
+// ── AI (우리 API 키, 가게별 하루 한도) ──
+app.post('/api/shops/:shop/ai', needUser, needMember, async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const r = await runAi(c.env, c.env.DB, c.req.param('shop'), c.get('member'), body, c.env.AI_FETCH || fetch);
+  return c.json(r.json, r.status);
+});
+app.get('/api/shops/:shop/ai/usage', needUser, needMember, only('backups'), async (c) => {
+  const { results } = await c.env.DB.prepare('SELECT day, calls, input_tokens, output_tokens FROM ai_usage WHERE shop_id = ? ORDER BY day DESC LIMIT 31').bind(c.req.param('shop')).all();
+  return c.json({ limit: DAILY, days: results || [] });
 });
 
 // ── 직원 초대·권한 위임 (사장만) ──

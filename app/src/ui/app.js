@@ -49,7 +49,7 @@ import { CITIES, onlyCity } from '../rules/places.js';
 import { cleanRuleUpdates } from '../rules/updates.js';
 import { emptyState, normalize, DEPARTMENTS, sourceStats, newId, upsertMenu } from '../store/schema.js';
 import { localRepo, memoryRepo, dbRepo, createSaver, demoSafe, photoStore, hasContent } from '../store/repo.js';
-import { apiFetch, probe, apiRepo } from '../store/api.js';
+import { apiFetch, probe, apiRepo, serverSample } from '../store/api.js';
 import { authView, AUTH_ERR } from './views/auth.js';
 import { marketingView, marketingHomeTile } from './views/marketing.js';
 import { aiButton, aiSheetHtml, navHtml, nowView, approveView, recordsView, shopView, meView, dutyView, approvalCount, tabOf, isOwner as v6Owner, OWNER_TABS, STAFF_TABS, PARENT } from './views/v6.js';
@@ -316,7 +316,9 @@ function logAI(task, t0, ok, codes = []) {
   const entry = { at: new Date().toISOString(), task, ms: Math.round(performance.now() - t0), ok, codes: codes.slice(0, 6) };
   state = { ...state, aiLog: [...(state.aiLog || []), entry].slice(-300) };
 }
+let aiTask = 'chat';
 async function aiCall(task, run) {
+  aiTask = task;
   const t0 = performance.now();
   try { const r = await run(); logAI(task, t0, true); return r; } catch (e) { logAI(task, t0, false, [e && e.code ? String(e.code).slice(0, 20) : 'error']); throw e; }
 }
@@ -549,6 +551,9 @@ function onCarSettle(car, i) {
 
 // ---------- 영수증 ----------
 const AI_ERR = {
+  'daily-limit': '오늘 AI 사용 한도를 다 썼어요. 내일 다시 쓸 수 있어요. 직접 입력은 됩니다.',
+  'no-ai-key': 'AI가 아직 연결되지 않았어요 (서버 설정 중). 직접 입력은 됩니다.',
+  forbidden: '이 AI 기능은 사장님(또는 맡은 사람)만 쓸 수 있어요.',
   not_granted: 'AI 사용을 허락하지 않아 읽을 수 없습니다. 직접 입력은 됩니다.',
   sampling_disabled: '이 계정에서는 AI를 쓸 수 없습니다. 직접 입력은 됩니다.',
   images_unavailable: '이 화면에서는 사진을 보낼 수 없습니다. 직접 입력은 됩니다.',
@@ -1631,6 +1636,8 @@ async function openShop(shop, me) {
   }
   try { localStorage.setItem('gage-shop', shop.id); } catch { /* */ }
   repo = ar;
+  sample = serverSample(shop.id, () => aiTask);
+  aiImages = true;
   ui.web = { shopId: shop.id, role: r.json.role, email: me.user.email, shops: me.shops };
   ui.auth = null;
   ui.inStart = r.json.role === 'owner' && !hasContent(state) && !state.profile.ownerName;

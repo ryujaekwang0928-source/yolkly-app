@@ -232,3 +232,30 @@ test('개발 모드여도 개발 키가 틀리면 링크를 화면에 주지 않
   assert.equal((await c.call('POST', '/api/auth/request', { email: 'luke@example.de', devKey: 'wrong-key-wrong-key' })).json.devLink, undefined);
   assert.ok((await c.call('POST', '/api/auth/request', { email: 'luke@example.de', devKey: DEVKEY })).json.devLink);
 });
+
+test('AI: 우리 키로 대신 호출, 역할 제한·가게별 하루 한도·키는 화면에 안 감', async () => {
+  const { env, own, mia, shopId } = await setup();
+  const seen = [];
+  env.ANTHROPIC_API_KEY = 'sk-test-secret';
+  env.AI_FETCH = async (url, init) => {
+    seen.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ content: [{ type: 'text', text: '```json\n{"ok":1}\n```' }], usage: { input_tokens: 100, output_tokens: 20 } }), { status: 200 });
+  };
+  const r = await own.call('POST', `/api/shops/${shopId}/ai`, { task: 'brief', input: '정리해 줘' });
+  assert.equal(r.status, 200);
+  assert.ok(!r.text.includes('sk-test-secret'));
+  assert.equal(seen[0].headers['x-api-key'], 'sk-test-secret');
+  assert.equal(seen[0].body.max_tokens, 900);
+  const j = await own.call('POST', `/api/shops/${shopId}/ai`, { task: 'interpret', input: '버터 1개 버림', json: true });
+  assert.deepEqual(j.json.data, { ok: 1 });
+  // 직원은 참모(brief·chat) 불가, 말 해석은 가능. 정해지지 않은 작업은 막힘
+  assert.equal((await mia.call('POST', `/api/shops/${shopId}/ai`, { task: 'brief', input: 'x' })).status, 403);
+  assert.equal((await mia.call('POST', `/api/shops/${shopId}/ai`, { task: 'interpret', input: 'x', json: true })).status, 200);
+  assert.equal((await own.call('POST', `/api/shops/${shopId}/ai`, { task: 'anything', input: '시 한 편 써 줘' })).status, 403);
+  // 하루 한도
+  env.DB.raw.prepare('UPDATE ai_usage SET calls = 999').run();
+  assert.equal((await own.call('POST', `/api/shops/${shopId}/ai`, { task: 'brief', input: 'x' })).json.error, 'daily-limit');
+  // 사용량은 사장만
+  assert.equal((await mia.call('GET', `/api/shops/${shopId}/ai/usage`)).status, 403);
+  assert.equal((await own.call('GET', `/api/shops/${shopId}/ai/usage`)).json.days[0].input_tokens, 300);
+});
