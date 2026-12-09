@@ -1,7 +1,7 @@
 // 웹앱 서버: 로그인 → 가게 → 초대 → 직원 권한 (P7·P8) → 동작 → 충돌 → 내보내기
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import app from '../src/worker.js';
+import { app } from '../src/worker.js';
 import { makeDb } from './d1shim.js';
 import { emptyState } from '../../app/src/store/schema.js';
 
@@ -267,4 +267,20 @@ test('계정·초대 현황은 사장만', async () => {
   assert.ok(r.json.members.some((m) => m.key === 'mb_mia'));
   assert.ok(r.json.pending.some((p) => p.key === 'mb_jonas'));
   assert.equal((await mia.call('GET', `/api/shops/${shopId}/members`)).status, 403);
+});
+
+test('알림 흐름: 직원 휴가 요청 → 사장 알림함, 남의 알림은 못 봄', async () => {
+  const { own, mia, shopId } = await setup();
+  await mia.call('POST', `/api/shops/${shopId}/ops`, { ops: [{ type: 'leave.ask', args: { from: '2026-12-28', to: '2026-12-28', note: '비밀 사유' } }] });
+  const n = await own.call('GET', '/api/notices');
+  assert.equal(n.status, 200);
+  // 피크(기본 없음 → 바로)면 보임
+  assert.ok(n.json.notices.some((x) => x.title === '휴가 요청'));
+  assert.ok(!JSON.stringify(n.json).includes('비밀 사유'));
+  assert.equal((await mia.call('GET', '/api/notices')).json.notices.length, 0);
+  const id = n.json.notices[0].id;
+  await mia.call('POST', '/api/notices/seen', { ids: [id] });
+  assert.equal((await own.call('GET', '/api/notices')).json.notices.length, 1, '남이 읽음 처리 못 함');
+  await own.call('POST', '/api/notices/seen', { ids: [id] });
+  assert.equal((await own.call('GET', '/api/notices')).json.notices.length, 0);
 });

@@ -122,3 +122,39 @@ export function serverSample(shopId, taskOf = () => 'chat') {
   fn.limits = async () => ({ images: true });
   return fn;
 }
+
+// ── 알림 (웹 푸시) ──
+const b64ToU8 = (b) => { const s = atob((b + '==='.slice((b.length + 3) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, (c) => c.charCodeAt(0)); };
+export function pushSupport() {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent || '');
+    const standalone = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches;
+    return ios && !standalone ? 'ios-install' : 'no';
+  }
+  return Notification.permission === 'denied' ? 'blocked' : 'yes';
+}
+export async function registerSw() {
+  if (!('serviceWorker' in navigator)) return null;
+  try { return await navigator.serviceWorker.register('/sw.js'); } catch { return null; }
+}
+export async function pushState() {
+  const reg = await registerSw();
+  if (!reg || !reg.pushManager) return 'off';
+  const sub = await reg.pushManager.getSubscription();
+  return sub ? 'on' : 'off';
+}
+export async function pushOn(shopId) {
+  const k = await apiFetch('/api/push/key');
+  if (!k.json || !k.json.on) return 'server-off';
+  if ((await Notification.requestPermission()) !== 'granted') return 'denied';
+  const reg = await registerSw();
+  const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(k.json.key) });
+  const r = await apiFetch(`/api/shops/${encodeURIComponent(shopId)}/push`, { method: 'POST', body: { endpoint: sub.endpoint } });
+  return r.status === 200 ? 'on' : 'error';
+}
+export async function pushOff(shopId) {
+  const reg = await registerSw();
+  const sub = reg && await reg.pushManager.getSubscription();
+  if (sub) { await apiFetch(`/api/shops/${encodeURIComponent(shopId)}/push`, { method: 'DELETE', body: { endpoint: sub.endpoint } }); await sub.unsubscribe(); }
+  return 'off';
+}

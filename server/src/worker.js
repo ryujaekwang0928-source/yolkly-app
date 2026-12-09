@@ -8,8 +8,11 @@ import { sendMail, loginMail } from './mail.js';
 import { loadState, saveFull, saveOp, backups, Conflict } from './store.js';
 import { staffProjection, resolveOp, can, OpError } from './perm.js';
 import { runAi, DAILY } from './ai.js';
+import { noticesFromOp, noticesFromSave, saveNotices, deliverDue } from './notify.js';
 
 const SESSION_DAYS = 30;
+// 응답을 먼저 보내고 뒤에서 마저 하기 (Workers 의 waitUntil, 테스트에서는 그냥 기다림)
+const later = (c, p) => { try { c.executionCtx.waitUntil(p); } catch { return p; } return null; };
 
 // 개발 모드: 메일 대신 화면에 링크. 공개 주소에서 아무나 남의 이메일로 들어오지 못하게 '개발 키'가 맞아야 한다.
 // 키 원문은 저장소에 없다. DEV_KEY_HASH(sha256)만 설정에 둔다.
@@ -170,7 +173,12 @@ app.put('/api/shops/:shop/state', needUser, needMember, only('state.put'), async
   if (!body || !Number.isInteger(body.baseVersion) || !body.state || typeof body.state !== 'object') return c.json({ error: 'body' }, 400);
   try {
     const r = await saveFull(c.env.DB, c.req.param('shop'), c.get('user').id, body.baseVersion, body.state);
-    return c.json(r, r.ok ? 200 : 409);
+    if (r.ok) {
+      const n = await saveNotices(c.env.DB, c.req.param('shop'), r.after, noticesFromSave(r.before, r.after));
+      if (n) later(c, deliverDue(c.env, c.env.DB));
+    }
+    const { before, after, ...out } = r;
+    return c.json(out, r.ok ? 200 : 409);
   } catch (e) {
     if (e instanceof Conflict) return c.json({ ok: false, reason: 'conflict', version: e.version }, 409);
     throw e;
@@ -189,6 +197,8 @@ app.post('/api/shops/:shop/ops', needUser, needMember, async (c) => {
       // 보낸 사람은 세션으로 정한다. 입력에 든 by·who·at·id 는 무시
       const rop = resolveOp({ type: op && op.type, args: op && op.args }, m, c.get('user').name || '');
       last = await saveOp(c.env.DB, shop, c.get('user').id, rop);
+      const n = await saveNotices(c.env.DB, shop, last.state, noticesFromOp(last.state, rop));
+      if (n) later(c, deliverDue(c.env, c.env.DB));
     }
   } catch (e) {
     if (e instanceof OpError) return c.json({ error: 'op', code: e.message }, 400);
@@ -271,6 +281,34 @@ app.delete('/api/shops/:shop', needUser, needMember, only('shop.delete'), async 
   return c.json({ ok: true });
 });
 
+// ── 알림 (P10) ──
+app.get('/api/push/key', (c) => c.json({ key: c.env.VAPID_PUBLIC || '', on: Boolean(c.env.VAPID_PUBLIC && c.env.VAPID_PRIVATE_JWK) }));
+app.post('/api/shops/:shop/push', needUser, needMember, async (c) => {
+  const { endpoint } = await c.req.json().catch(() => ({}));
+  if (typeof endpoint !== 'string' || !/^https:\/\/[^\s]{10,600}$/.test(endpoint)) return c.json({ error: 'endpoint' }, 400);
+  await c.env.DB.prepare('INSERT INTO push_subs (id, user_id, shop_id, endpoint, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, shop_id = excluded.shop_id')
+    .bind(newId('ps'), c.get('user').id, c.req.param('shop'), endpoint, nowIso()).run();
+  return c.json({ ok: true });
+});
+app.delete('/api/shops/:shop/push', needUser, needMember, async (c) => {
+  const { endpoint } = await c.req.json().catch(() => ({}));
+  await c.env.DB.prepare('DELETE FROM push_subs WHERE endpoint = ? AND user_id = ?').bind(String(endpoint || ''), c.get('user').id).run();
+  return c.json({ ok: true });
+});
+// 휴대폰이 깨어나면 읽는 곳: 나에게 온, 보낼 때가 된, 아직 안 본 알림
+app.get('/api/notices', needUser, async (c) => {
+  const { results } = await c.env.DB.prepare('SELECT n.id, n.title, n.body, n.link, n.urgent, n.created_at, s.name AS shop FROM notices n JOIN members m ON m.shop_id = n.shop_id AND m.member_key = n.member_key JOIN shops s ON s.id = n.shop_id WHERE m.user_id = ? AND n.seen_at IS NULL AND n.deliver_after <= ? ORDER BY n.created_at DESC LIMIT 20')
+    .bind(c.get('user').id, nowIso()).all();
+  return c.json({ notices: results || [] });
+});
+app.post('/api/notices/seen', needUser, async (c) => {
+  const { ids } = await c.req.json().catch(() => ({}));
+  for (const id of (Array.isArray(ids) ? ids : []).slice(0, 50)) {
+    await c.env.DB.prepare('UPDATE notices SET seen_at = ? WHERE id = ? AND seen_at IS NULL AND EXISTS (SELECT 1 FROM members m WHERE m.shop_id = notices.shop_id AND m.member_key = notices.member_key AND m.user_id = ?)').bind(nowIso(), String(id), c.get('user').id).run();
+  }
+  return c.json({ ok: true });
+});
+
 app.all('/api/*', (c) => c.json({ error: 'not-found' }, 404));
 
 // 나머지는 정적 앱 (Workers Assets)
@@ -281,4 +319,9 @@ app.onError((e, c) => {
   return c.json({ error: 'server' }, 500);
 });
 
-export default app;
+export { app };
+export default {
+  fetch: app.fetch,
+  // 10분마다: 피크가 끝나 보낼 때가 된 알림을 깨운다
+  async scheduled(event, env, ctx) { ctx.waitUntil(deliverDue(env, env.DB)); },
+};

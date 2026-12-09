@@ -49,7 +49,7 @@ import { CITIES, onlyCity } from '../rules/places.js';
 import { cleanRuleUpdates } from '../rules/updates.js';
 import { emptyState, normalize, DEPARTMENTS, sourceStats, newId, upsertMenu } from '../store/schema.js';
 import { localRepo, memoryRepo, dbRepo, createSaver, demoSafe, photoStore, hasContent } from '../store/repo.js';
-import { apiFetch, probe, apiRepo, serverSample } from '../store/api.js';
+import { apiFetch, probe, apiRepo, serverSample, pushSupport, pushState, pushOn, pushOff } from '../store/api.js';
 import { authView, AUTH_ERR } from './views/auth.js';
 import { marketingView, marketingHomeTile } from './views/marketing.js';
 import { aiButton, aiSheetHtml, navHtml, nowView, approveView, recordsView, shopView, meView, dutyView, approvalCount, tabOf, isOwner as v6Owner, OWNER_TABS, STAFF_TABS, PARENT } from './views/v6.js';
@@ -862,6 +862,16 @@ document.body.addEventListener('click', async (e) => {
       })();
       return;
     }
+    case 'push-on': case 'push-off': {
+      if (!ui.web) return;
+      ui.push = { ...(ui.push || {}), busy: true }; render();
+      (t.dataset.act === 'push-on' ? pushOn(ui.web.shopId) : pushOff(ui.web.shopId)).then((st) => {
+        const msg = { on: '알림을 켰어요. 피크 시간엔 급한 것만 바로 와요.', off: '알림을 껐어요.', denied: '휴대폰에서 알림을 막아 두었어요. 브라우저 설정에서 허용해 주세요.', 'server-off': '알림 서버 준비 중이에요. 곧 켤 수 있어요.', error: '켜지 못했어요. 잠시 뒤 다시 해 주세요.' }[st];
+        ui.push = { ...ui.push, busy: false, state: st === 'on' ? 'on' : st === 'off' ? 'off' : ui.push.state };
+        render(); if (msg) toast(msg);
+      }).catch(() => { ui.push = { ...ui.push, busy: false }; render(); toast('켜지 못했어요.'); });
+      return;
+    }
     case 'invite-pick': {
       ui.invKey = t.dataset.key;
       const n = document.getElementById('inv-name');
@@ -1666,6 +1676,8 @@ async function openShop(shop, me) {
   ui.web = { shopId: shop.id, role: r.json.role, email: me.user.email, shops: me.shops };
   ui.auth = null;
   loadWebMembers();
+  ui.push = { support: pushSupport(), state: 'off' };
+  if (ui.push.support === 'yes') pushState().then((st) => { ui.push.state = st; if (route() === 'shop') render(); });
   ui.inStart = r.json.role === 'owner' && !hasContent(state) && !state.profile.ownerName;
   saver = makeSaver(ar, { onStatus });
   ui.ready = true;

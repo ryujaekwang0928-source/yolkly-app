@@ -1,6 +1,6 @@
 // 소스를 한 장짜리 HTML로 묶는다: node build.mjs → dist/index.html
 import { build } from 'esbuild';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, cpSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
 // 원칙 테스트가 하나라도 깨지면 dist를 만들지 않는다 (규칙 한 줄 대신 자동으로 막는다)
@@ -30,4 +30,6 @@ const html = readFileSync('src/index.template.html', 'utf8')
   .replace('/*JS*/', () => code);
 mkdirSync('dist', { recursive: true });
 writeFileSync('dist/index.html', html);
+// 웹앱 파일 (PWA 아이콘·manifest·서비스 워커)
+if (existsSync('public')) cpSync('public', 'dist', { recursive: true });
 console.log(`dist/index.html ${(html.length / 1024).toFixed(1)} KB`);

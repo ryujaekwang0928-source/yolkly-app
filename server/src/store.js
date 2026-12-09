@@ -51,7 +51,7 @@ export async function saveFull(db, shopId, userId, baseVersion, incoming) {
   }
   const version = cur.version + 1;
   await write(db, shopId, version, next, userId, version, cur.version);
-  return { ok: true, version, rebased: baseVersion < cur.version };
+  return { ok: true, version, rebased: baseVersion < cur.version, before: cur.state, after: next };
 }
 
 // 동작 하나 저장 (직원·사장 모두). 충돌하면 한 번 다시 읽고 재시도

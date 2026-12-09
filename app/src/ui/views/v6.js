@@ -418,8 +418,19 @@ export const SOON = [
   { id: 'push', ic: 'approve', t: '알림에서 바로 승인', what: '근무 바꾸기·휴가·발주가 휴대폰 알림으로 와서 [승인]만 누르면 끝나요. 피크엔 급한 것만, 밤엔 아침 브리핑에 모아서 (P10).', now: '지금은 앱을 열어야 보여요.', when: '베타 전' },
   { id: 'mail', ic: 'mail', t: '가게 우편함', what: '가게 전용 주소로 인보이스·POS 리포트·배달 정산 메일을 전달만 하면 장부에 들어가요.', now: '지금은 사진을 찍거나 붙여 넣어요.', when: '베타 2주차' },
 ];
+function pushBlock(ctx) {
+  const p = ctx.ui.push || {};
+  const why = '근무 바꾸기·휴가 요청과 그 결과만 알려요. 피크 시간엔 아파서 빠지는 것처럼 급한 것만 바로, 나머지는 피크가 끝난 뒤에 모아서 와요.';
+  let body;
+  if (p.support === 'ios-install') body = '<p class="small">아이폰은 Safari에서 <b>공유 → 홈 화면에 추가</b>로 앱을 설치한 뒤, 홈 화면의 Yolkly로 열면 알림을 켤 수 있어요.</p>';
+  else if (p.support === 'blocked') body = '<p class="small">이 기기에서 알림이 막혀 있어요. 브라우저 설정 → 사이트 설정에서 알림을 허용해 주세요.</p>';
+  else if (p.support !== 'yes') body = '<p class="small muted">이 브라우저는 알림을 지원하지 않아요.</p>';
+  else body = `<div class="pref"><div><p class="ob-t">이 기기로 알림 받기</p><p class="ob-sub">${p.state === 'on' ? '켜짐' : '꺼짐'}</p></div><button class="btn${p.state === 'on' ? '' : ' primary'}" data-act="${p.state === 'on' ? 'push-off' : 'push-on'}" ${p.busy ? 'disabled' : ''} aria-pressed="${p.state === 'on'}">${p.state === 'on' ? '끄기' : '켜기'}</button></div>`;
+  return `<section class="band"><h2 class="tb-h">알림</h2>${body}<p class="muted small">${why}</p></section>`;
+}
+
 function soonBlock(web) {
-  const list = web ? SOON.filter((x) => x.id !== 'account' && x.id !== 'perm') : SOON;
+  const list = web ? SOON.filter((x) => x.id !== 'account' && x.id !== 'perm' && x.id !== 'push') : SOON;
   return `<section class="band soon"><h2 class="tb-h">곧 열려요 <span class="muted small">${web ? '로그인과 서버 권한 검사는 열렸어요' : '자체 웹앱으로 옮기며'}</span></h2>
     <ul class="soon-l bento2">${list.map((x) => `<li><span class="ar-ic">${fi(x.ic)}</span><b class="sn-t">${esc(x.t)}</b><span class="stag st-idle">${esc(x.when)}</span><p class="small sn-w">${esc(x.what)}</p><details class="sn-d"><summary class="small muted">지금은?</summary><p class="small muted">${esc(x.now)}</p></details></li>`).join('')}</ul></section>`;
 }
@@ -448,6 +459,7 @@ export function shopView(ctx) {
     : '<p class="muted small">지금은 이름을 골라 쓰는 방식이라 화면에서 숨기는 것까지만 돼요. 자체 웹앱으로 옮기면 사람마다 로그인하고, 권한은 서버가 검사해요.</p>'}</section>
     ${s.profile.kind === 'home' ? '' : hoursBlock(ctx)}
     ${s.profile.kind === 'home' ? '' : `<section class="band"><h2 class="tb-h">쓰는 영역</h2><div class="pref"><div><p class="ob-t">마케팅</p><p class="ob-sub">사진→게시물, 리뷰 답글, 인스타 올리기</p></div><button class="btn" data-act="mk-on" aria-pressed="${mk}">${mk ? '켜짐' : '꺼짐'}</button></div></section>`}
+    ${ctx.ui.web ? pushBlock(ctx) : ''}
     ${soonBlock(ctx.ui.web)}
     <section class="band"><h2 class="tb-h">더 보기</h2><ul class="areas">
       <li><a class="area" href="#verify"><span class="ar-ic">${fi('verify')}</span><span class="ar-n">숫자 검증</span><span class="ar-why">원가 계산이 맞는지 스스로 검산</span><span class="ar-go">›</span></a></li>
@@ -461,6 +473,7 @@ export function meView(ctx) {
   const mine = (s.ideas || []).filter((x) => x.by === me.name).slice(-3).reverse();
   return `<section class="band"><h2 class="tb-h">${esc(me.name)} 님</h2>${whoChips(ctx)}
     <p class="small">이 기록은 직원 평가에 쓰지 않아요. 결근 사유와 휴가 메모는 사장님만 봐요.</p></section>
+    ${ctx.ui.web ? pushBlock(ctx) : ''}
     ${mine.length ? `<section class="band"><h2 class="tb-h">내 아이디어</h2><ul class="idl">${mine.map((x) => `<li><p>${esc(x.text)}</p><p class="muted small"><span class="stag st-idle">${esc(IDEA_STATUS[x.status])}</span>${x.reply ? ` · 사장님: "${esc(x.reply)}"` : ''}</p></li>`).join('')}</ul></section>` : ''}
     <section class="band"><p class="muted small">언어: 한국어 · 독일어 화면은 자체 웹앱에서 열어요. ${esc(APP_VERSION)}</p></section>`;
 }

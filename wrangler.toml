@@ -21,6 +21,13 @@ migrations_dir = "server/migrations"
 DEV = "1"
 DEV_KEY_HASH = "11a5dd50875e99797821bda88e7071f7d685b8dff21a40a3a88e073d205d1874"
 MAIL_FROM = "Gage <onboarding@resend.dev>"
+# 웹 푸시 공개 키 (비밀 키 VAPID_PRIVATE_JWK 는 Cloudflare 비밀값)
+VAPID_PUBLIC = "BF9nFXRc6h3UejkDoC9hyFBuSUfbKiVbSvCTlmtc4m_L22fVNNb_PnCPBGR1MX-6E2tUsSx3at25SGxIVZcJz8o"
+VAPID_SUBJECT = "mailto:ryujaekwang0928@gmail.com"
 
 # 비밀 값은 파일에 적지 않는다:  npx wrangler secret put RESEND_API_KEY
 # 로컬 개발: .dev.vars 에  DEV=1  (메일 대신 화면에 로그인 링크)
+
+[triggers]
+# 피크가 끝나면 모아 둔 알림을 보낸다 (P10)
+crons = ["*/10 * * * *"]
