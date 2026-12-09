@@ -71,8 +71,20 @@ export async function saveNotices(db, shopId, state, list, at = nowIso()) {
 const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const enc = (o) => b64u(new TextEncoder().encode(JSON.stringify(o)));
 
-async function vapidJwt(env, endpoint) {
-  const jwk = JSON.parse(env.VAPID_PRIVATE_JWK);
+// VAPID 열쇠: 비밀값(VAPID_PRIVATE_JWK·VAPID_PUBLIC)이 있으면 그것, 없으면 처음 쓸 때 만들어 DB에 둔다
+export async function getVapid(env, db) {
+  if (env.VAPID_PRIVATE_JWK && env.VAPID_PUBLIC) return { pub: env.VAPID_PUBLIC, jwk: env.VAPID_PRIVATE_JWK };
+  const row = await db.prepare("SELECT value FROM app_keys WHERE name = 'vapid'").first();
+  if (row) return JSON.parse(row.value);
+  const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const v = { pub: b64u(await crypto.subtle.exportKey('raw', k.publicKey)), jwk: JSON.stringify(await crypto.subtle.exportKey('jwk', k.privateKey)) };
+  await db.prepare("INSERT OR IGNORE INTO app_keys (name, value, created_at) VALUES ('vapid', ?, ?)").bind(JSON.stringify(v), nowIso()).run();
+  const again = await db.prepare("SELECT value FROM app_keys WHERE name = 'vapid'").first(); // 동시에 만들었으면 먼저 들어간 것
+  return JSON.parse(again.value);
+}
+
+async function vapidJwt(env, endpoint, keys) {
+  const jwk = JSON.parse(keys.jwk);
   const key = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
   const head = enc({ typ: 'JWT', alg: 'ES256' });
   const body = enc({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: env.VAPID_SUBJECT || 'mailto:hello@yolkly.app' });
@@ -80,22 +92,22 @@ async function vapidJwt(env, endpoint) {
   return `${head}.${body}.${b64u(sig)}`;
 }
 
-export async function pushTo(env, endpoint, fetcher = fetch) {
-  const jwt = await vapidJwt(env, endpoint);
-  const r = await fetcher(endpoint, { method: 'POST', headers: { TTL: '86400', Urgency: 'normal', Authorization: `vapid t=${jwt}, k=${env.VAPID_PUBLIC}`, 'Content-Length': '0' } });
+export async function pushTo(env, endpoint, fetcher = fetch, keys = { pub: env.VAPID_PUBLIC, jwk: env.VAPID_PRIVATE_JWK }) {
+  const jwt = await vapidJwt(env, endpoint, keys);
+  const r = await fetcher(endpoint, { method: 'POST', headers: { TTL: '86400', Urgency: 'normal', Authorization: `vapid t=${jwt}, k=${keys.pub}`, 'Content-Length': '0' } });
   return r.status;
 }
 
 // 보낼 때가 된 알림을 받는 사람의 기기마다 깨운다 (예약 실행·저장 직후)
 export async function deliverDue(env, db, fetcher = fetch, at = nowIso()) {
-  if (!env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC) return { sent: 0, skipped: 'no-vapid' };
+  const keys = await getVapid(env, db);
   const { results } = await db.prepare('SELECT DISTINCT n.shop_id, n.member_key FROM notices n WHERE n.pushed_at IS NULL AND n.deliver_after <= ? LIMIT 200').bind(at).all();
   let sent = 0;
   for (const r of results || []) {
     const subs = await db.prepare('SELECT p.id, p.endpoint FROM push_subs p JOIN members m ON m.user_id = p.user_id AND m.shop_id = p.shop_id WHERE p.shop_id = ? AND m.member_key = ?').bind(r.shop_id, r.member_key).all();
     for (const s of subs.results || []) {
       try {
-        const st = await pushTo(env, s.endpoint, fetcher);
+        const st = await pushTo(env, s.endpoint, fetcher, keys);
         if (st === 404 || st === 410) await db.prepare('DELETE FROM push_subs WHERE id = ?').bind(s.id).run(); // 기기가 구독을 끊음
         else if (st < 300) sent += 1;
       } catch { /* 다음에 */ }

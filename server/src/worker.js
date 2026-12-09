@@ -8,7 +8,7 @@ import { sendMail, loginMail } from './mail.js';
 import { loadState, saveFull, saveOp, backups, Conflict } from './store.js';
 import { staffProjection, resolveOp, can, OpError } from './perm.js';
 import { runAi, DAILY } from './ai.js';
-import { noticesFromOp, noticesFromSave, saveNotices, deliverDue } from './notify.js';
+import { noticesFromOp, noticesFromSave, saveNotices, deliverDue, getVapid } from './notify.js';
 
 const SESSION_DAYS = 30;
 // 응답을 먼저 보내고 뒤에서 마저 하기 (Workers 의 waitUntil, 테스트에서는 그냥 기다림)
@@ -282,7 +282,7 @@ app.delete('/api/shops/:shop', needUser, needMember, only('shop.delete'), async 
 });
 
 // ── 알림 (P10) ──
-app.get('/api/push/key', (c) => c.json({ key: c.env.VAPID_PUBLIC || '', on: Boolean(c.env.VAPID_PUBLIC && c.env.VAPID_PRIVATE_JWK) }));
+app.get('/api/push/key', async (c) => { const v = await getVapid(c.env, c.env.DB); return c.json({ key: v.pub, on: true }); });
 app.post('/api/shops/:shop/push', needUser, needMember, async (c) => {
   const { endpoint } = await c.req.json().catch(() => ({}));
   if (typeof endpoint !== 'string' || !/^https:\/\/[^\s]{10,600}$/.test(endpoint)) return c.json({ error: 'endpoint' }, 400);

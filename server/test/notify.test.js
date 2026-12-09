@@ -50,3 +50,13 @@ test('VAPID: 내용 없는 푸시, 서명이 공개 키로 검증된다', async 
   const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, k.publicKey, Buffer.from(s, 'base64url'), new TextEncoder().encode(`${h}.${b}`));
   assert.ok(ok);
 });
+
+test('VAPID 열쇠는 비밀값이 없으면 서버가 한 번 만들어 DB에 둔다', async () => {
+  const { makeDb } = await import('./d1shim.js');
+  const { getVapid } = await import('../src/notify.js');
+  const db = makeDb();
+  const a = await getVapid({}, db);
+  const b = await getVapid({}, db);
+  assert.equal(a.pub, b.pub);
+  assert.equal(Buffer.from(a.pub, 'base64url').length, 65);
+});
