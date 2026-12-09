@@ -10,6 +10,7 @@ import { staffProjection, resolveOp, can, OpError } from './perm.js';
 import { runAi, DAILY } from './ai.js';
 import { noticesFromOp, noticesFromSave, saveNotices, deliverDue, getVapid } from './notify.js';
 import { housekeep, closeShop, purgeUser } from './housekeep.js';
+import { sealLedger, verifyLedger, readLedger, baselineLedger } from './ledger.js';
 import { PHOTO_ID, okImage, putPhoto, getPhoto, delPhoto, dataBytes } from './photos.js';
 import { IgError, igReady, startLink, takeState, finishLink, saveLink, linkInfo, unlink, tempLink, readTempLink, publish, instaMaintain } from './insta.js';
 
@@ -196,7 +197,9 @@ app.put('/api/shops/:shop/state', needUser, needMember, only('state.put'), async
   const body = await c.req.json().catch(() => null);
   if (!body || !Number.isInteger(body.baseVersion) || !body.state || typeof body.state !== 'object') return c.json({ error: 'body' }, 400);
   try {
-    const r = await saveFull(c.env.DB, c.req.param('shop'), c.get('user').id, body.baseVersion, body.state);
+    const m = c.get('member');
+    const source = ['restore', 'import'].includes(body.source) ? body.source : 'save';
+    const r = await saveFull(c.env.DB, c.req.param('shop'), c.get('user').id, body.baseVersion, body.state, { actor: m.member_key, role: m.role, source });
     if (r.ok) {
       const n = await saveNotices(c.env.DB, c.req.param('shop'), r.after, noticesFromSave(r.before, r.after));
       if (n) later(c, deliverDue(c.env, c.env.DB));
@@ -220,7 +223,7 @@ app.post('/api/shops/:shop/ops', needUser, needMember, async (c) => {
     for (const op of ops) {
       // 보낸 사람은 세션으로 정한다. 입력에 든 by·who·at·id 는 무시
       const rop = resolveOp({ type: op && op.type, args: op && op.args }, m, c.get('user').name || '');
-      last = await saveOp(c.env.DB, shop, c.get('user').id, rop);
+      last = await saveOp(c.env.DB, shop, c.get('user').id, rop, { actor: m.member_key, role: m.role });
       const n = await saveNotices(c.env.DB, shop, last.state, noticesFromOp(last.state, rop));
       if (n) later(c, deliverDue(c.env, c.env.DB));
     }
@@ -294,6 +297,13 @@ app.get('/api/shops/:shop/export', needUser, needMember, only('export'), async (
   await audit(c.env.DB, c.req.param('shop'), c.get('user').id, 'export');
   c.header('Content-Disposition', `attachment; filename="shop-${new Date().toISOString().slice(0, 10)}.json"`);
   return c.json({ exportedAt: nowIso(), version, state });
+});
+
+// 사건 장부: 사장만. 봉인·검사는 누구나 다시 계산해 볼 수 있게 그대로 보여 준다
+app.get('/api/shops/:shop/ledger', needUser, needMember, only('ledger'), async (c) => c.json({ events: await readLedger(c.env.DB, c.req.param('shop'), { entity: c.req.query('entity') || '', since: c.req.query('since') || '', before: Number(c.req.query('before')) || 0, limit: Number(c.req.query('limit')) || 100 }) }));
+app.get('/api/shops/:shop/ledger/verify', needUser, needMember, only('ledger'), async (c) => {
+  await sealLedger(c.env.DB, 2000);
+  return c.json(await verifyLedger(c.env.DB, c.req.param('shop')));
 });
 
 app.get('/api/shops/:shop/backups', needUser, needMember, only('backups'), async (c) => c.json({ backups: await backups(c.env.DB, c.req.param('shop')) }));
@@ -432,5 +442,5 @@ export { app };
 export default {
   fetch: app.fetch,
   // 10분마다: 피크가 끝나 보낼 때가 된 알림을 깨운다
-  async scheduled(event, env, ctx) { ctx.waitUntil(Promise.allSettled([deliverDue(env, env.DB), instaMaintain(env, env.DB), housekeep(env.DB)])); },
+  async scheduled(event, env, ctx) { ctx.waitUntil(Promise.allSettled([deliverDue(env, env.DB), instaMaintain(env, env.DB), (async () => { await baselineLedger(env.DB); await sealLedger(env.DB); await housekeep(env.DB); })()])); },
 };

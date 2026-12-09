@@ -9,7 +9,7 @@ const ds = page('datenschutz.html');
 const imp = page('impressum.html');
 
 test('개인정보처리방침의 보관 기간 = 서버가 실제로 지우는 기간 (KEEP)', () => {
-  const found = [...ds.matchAll(/data-keep="(\w+)">(\d+) Tag(?:e|en)?</g)].map((m) => [m[1], Number(m[2])]);
+  const found = [...ds.matchAll(/data-keep="(\w+)">(\d+) (Tag|Tage|Tagen|Jahr|Jahre|Jahren)</g)].map((m) => [m[1], Number(m[2]) * (m[3].startsWith('Jahr') ? 365 : 1)]);
   assert.ok(found.length >= 8, '보관 기간 표가 비었음');
   for (const [k, n] of found) assert.equal(n, KEEP[k], `${k}: 페이지 ${n}일, 서버 ${KEEP[k]}일`);
   for (const k of Object.keys(KEEP)) assert.ok(found.some(([x]) => x === k), `페이지에 ${k} 기간이 없음`);

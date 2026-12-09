@@ -446,3 +446,82 @@ test('초대: 링크를 연 사람에게 가게 이름만, 잘못된 직원 키�
   assert.deepEqual(r.json, { shop: '서울 식당' });
   assert.equal((await anon.call('GET', '/api/invite?token=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')).status, 404);
 });
+
+// ── 사건 장부 ──
+test('사건 장부: 사장 저장·직원 동작이 누가·무엇을·전후로 남고, 봉인·검사, 고치면 드러남', async () => {
+  const { sealLedger, verifyLedger, diffStates } = await import('../src/ledger.js');
+  const { env, own, mia, shopId } = await setup();
+  const db = env.DB;
+  const st = (await own.call('GET', `/api/shops/${shopId}/state`)).json;
+  const s1 = { ...st.state, menus: [{ id: 'm_k1', name: '김치찌개', priceCents: 1290, taxRate: 0.07, lines: [] }] };
+  assert.equal((await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: st.version, state: s1 })).status, 200);
+  await mia.call('POST', `/api/shops/${shopId}/ops`, { ops: [{ type: 'leave.ask', args: { from: '2026-12-20', to: '2026-12-21', note: '가족' } }] });
+  const rows = (await own.call('GET', `/api/shops/${shopId}/ledger`)).json.events;
+  const menu = rows.find((r) => r.entity === 'menus' && r.action === 'add');
+  assert.ok(menu, '메뉴 추가가 장부에');
+  assert.equal(menu.role, 'owner');
+  assert.equal(menu.chain, 'tax');
+  assert.equal(menu.after.name, '김치찌개');
+  const leave = rows.find((r) => r.entity === 'leaves');
+  assert.equal(leave.source, 'op');
+  assert.equal(leave.op, 'leave.ask');
+  assert.equal(leave.role, 'staff');
+  assert.ok(!JSON.stringify(rows).includes('us_'), '계정 id는 장부에 없음');
+  // 직원은 장부를 못 봄
+  assert.equal((await mia.call('GET', `/api/shops/${shopId}/ledger`)).status, 403);
+  // 봉인 → 검사 통과
+  const v = (await own.call('GET', `/api/shops/${shopId}/ledger/verify`)).json;
+  assert.equal(v.ok, true);
+  assert.ok(v.count >= 2);
+  // 몰래 고치면 드러남
+  await db.prepare("UPDATE ledger SET after = REPLACE(after, '1290', '990') WHERE entity = 'menus'").run();
+  const bad = (await own.call('GET', `/api/shops/${shopId}/ledger/verify`)).json;
+  assert.equal(bad.ok, false);
+  assert.equal(bad.reason, 'content');
+  // 충돌로 저장이 안 되면 장부에도 없음
+  const n0 = (await db.prepare('SELECT COUNT(*) AS n FROM ledger').first()).n;
+  const stale = await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: 0, state: { ...s1, menus: [] } });
+  assert.equal(stale.status, 409);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM ledger').first()).n, n0);
+  // 목록이 꽉 차 밀려난 것은 '삭제'가 아니라 '보관'
+  const many = Array.from({ length: 1000 }, (_, i) => ({ id: `sh_${i}`, start: `2026-01-01T0${i % 9}:00` }));
+  const d = diffStates({ shifts: many }, { shifts: [...many.slice(3), { id: 'x1', start: 'a' }, { id: 'x2', start: 'b' }, { id: 'x3', start: 'c' }] });
+  assert.deepEqual([...new Set(d.filter((x) => !x.after).map((x) => x.action))], ['archive']);
+  assert.equal(typeof sealLedger, 'function');
+  assert.equal(typeof verifyLedger, 'function');
+});
+
+test('사건 장부 보관: 등급별 기간, 가장 오래된 것부터 지워도 남은 사슬은 검사 통과', async () => {
+  const { sealLedger, verifyLedger } = await import('../src/ledger.js');
+  const { housekeep } = await import('../src/housekeep.js');
+  const { env, own, shopId } = await setup();
+  const db = env.DB;
+  let st = (await own.call('GET', `/api/shops/${shopId}/state`)).json;
+  for (let i = 0; i < 3; i += 1) {
+    const r = await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: st.version, state: { ...st.state, notes: [{ id: `n${i}`, text: `메모 ${i}`, at: '2026-12-01T10:00', by: 'a' }] } });
+    st = { ...st, version: r.json.version, state: { ...st.state, notes: [{ id: `n${i}`, text: `메모 ${i}`, at: '2026-12-01T10:00', by: 'a' }] } };
+  }
+  await sealLedger(db);
+  // 'other' 등급 첫 두 줄을 1년보다 오래된 것으로
+  const { results } = await db.prepare("SELECT seq FROM ledger WHERE chain = 'other' ORDER BY seq LIMIT 2").all();
+  for (const r of results) await db.prepare("UPDATE ledger SET at = '2020-01-01T00:00:00.000Z' WHERE seq = ?").bind(r.seq).run();
+  // at을 바꿨으니 그 줄 해시는 깨지지만, 지워지면 남은 사슬은 멀쩡해야 한다
+  await housekeep(db, '2026-12-09T12:00:00.000Z');
+  const left = (await db.prepare("SELECT COUNT(*) AS n FROM ledger WHERE chain = 'other' AND at < '2021-01-01'").first()).n;
+  assert.equal(left, 0);
+  const v = await verifyLedger(db, shopId);
+  assert.equal(v.ok, true, JSON.stringify(v));
+});
+
+test('사건 장부 출발점: 장부 전부터 있던 가게는 그때 상태를 한 번 남긴다', async () => {
+  const { baselineLedger } = await import('../src/ledger.js');
+  const { env, own, shopId } = await setup();
+  const st = (await own.call('GET', `/api/shops/${shopId}/state`)).json;
+  await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: st.version, state: { ...st.state, menus: [{ id: 'm1', name: 'A', priceCents: 100, taxRate: 0.07, lines: [] }] } });
+  await env.DB.prepare('DELETE FROM ledger').run(); // 장부 이전 가게처럼
+  assert.equal(await baselineLedger(env.DB), 1);
+  const rows = (await env.DB.prepare("SELECT source, entity FROM ledger WHERE shop_id = ?").bind(shopId).all()).results;
+  assert.ok(rows.length > 0 && rows.every((r) => r.source === 'baseline'));
+  assert.ok(rows.some((r) => r.entity === 'menus'));
+  assert.equal(await baselineLedger(env.DB), 0, '두 번 하지 않음');
+});

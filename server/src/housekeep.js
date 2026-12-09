@@ -12,13 +12,18 @@ export const KEEP = {
   shopGraceDays: 30,      // 가게 지우기 → 이 기간 뒤 완전 삭제 (실수 복구용)
   photoDays: 30,          // 사진 원본 (화면은 14일에 지우고, 서버는 30일이면 무조건)
   sessionDays: 30,        // 로그인 유지
+  // 사건 장부 (등급별). 세무 관련 기록은 10년, 근무시간·위생은 2년, 나머지는 1년
+  ledgerTaxDays: 3650,
+  ledgerWorkDays: 730,
+  ledgerHygieneDays: 730,
+  ledgerOtherDays: 365,
 };
 
 const ago = (at, days) => new Date(Date.parse(at) - days * 86400e3).toISOString();
 
 // 가게 하나의 모든 기록을 지운다 (가게 지우기 유예가 끝났을 때)
 export async function purgeShop(db, shopId) {
-  const tables = ['shop_state', 'shop_ops', 'shop_backups', 'photos', 'photo_links', 'insta_links', 'oauth_states', 'notices', 'push_subs', 'invites', 'ai_usage', 'audit', 'members'];
+  const tables = ['ledger', 'shop_state', 'shop_ops', 'shop_backups', 'photos', 'photo_links', 'insta_links', 'oauth_states', 'notices', 'push_subs', 'invites', 'ai_usage', 'audit', 'members'];
   await db.batch([
     ...tables.map((t) => db.prepare(`DELETE FROM ${t} WHERE shop_id = ?`).bind(shopId)),
     db.prepare('DELETE FROM shops WHERE id = ?').bind(shopId),
@@ -56,6 +61,8 @@ export async function housekeep(db, at = nowIso()) {
     db.prepare('DELETE FROM ai_usage WHERE day <= ?').bind(ago(at, KEEP.aiUsageDays).slice(0, 10)),
     db.prepare('DELETE FROM photos WHERE created_at <= ?').bind(ago(at, KEEP.photoDays)),
     db.prepare('DELETE FROM audit WHERE at <= ?').bind(ago(at, KEEP.auditDays)),
+    ...[['tax', KEEP.ledgerTaxDays], ['work', KEEP.ledgerWorkDays], ['hygiene', KEEP.ledgerHygieneDays], ['other', KEEP.ledgerOtherDays]]
+      .map(([ch, d]) => db.prepare('DELETE FROM ledger WHERE chain = ? AND at <= ? AND hash IS NOT NULL').bind(ch, ago(at, d))),
     db.prepare('DELETE FROM shop_ops WHERE at <= ? AND version <= (SELECT full_version FROM shop_state s WHERE s.shop_id = shop_ops.shop_id)').bind(ago(at, KEEP.opsDays)),
   ]);
   const { results } = await db.prepare('SELECT id FROM shops WHERE deleted_at IS NOT NULL AND deleted_at <= ? LIMIT 5').bind(ago(at, KEEP.shopGraceDays)).all();

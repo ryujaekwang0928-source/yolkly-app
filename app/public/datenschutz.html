@@ -38,6 +38,7 @@
 <tr><td>Benachrichtigungen</td><td>Push-Adresse Ihres Geräts (vom Browser-Hersteller vergeben). Die Push-Nachricht selbst enthält <b>keinen Inhalt</b>; die App holt den Text nach dem Antippen über eine geschützte Verbindung.</td><td>Nur nach Ihrer Einwilligung (Art. 6 Abs. 1 lit. a DSGVO, § 25 Abs. 1 TDDDG); jederzeit abschaltbar</td></tr>
 <tr><td>Instagram (optional)</td><td>Instagram-Benutzername und Zugangsschlüssel des Betriebskontos (verschlüsselt gespeichert)</td><td>Fotos auf Wunsch veröffentlichen · Einwilligung des Betriebs; jederzeit trennbar</td></tr>
 <tr><td>KI-Assistent (optional)</td><td>Der Text, den Sie dem Assistenten senden, und die Antwort; gespeichert wird nur die Anzahl der Aufrufe und Token</td><td>Antworten erzeugen · Art. 6 Abs. 1 lit. b DSGVO</td></tr>
+<tr><td>Änderungsverlauf</td><td>Jede Änderung im Betrieb als unveränderbarer Eintrag: Zeitpunkt, Kürzel und Rolle der Person im Betrieb, Bereich, vorher/nachher. Einträge werden verkettet versiegelt, damit nachträgliche Änderungen auffallen.</td><td>Nachweis gegenüber Behörden und Steuerberatung, Schutz vor Fehlern · im Auftrag des Betriebs (Art. 28) bzw. Art. 6 Abs. 1 lit. c DSGVO soweit Aufbewahrungspflichten bestehen</td></tr>
 <tr><td>Sicherheit</td><td>Protokoll, welche Art von Änderung wann von welchem Konto ausgelöst wurde (ohne Inhalte); technische Server-Protokolle des Hosters</td><td>Missbrauch erkennen, Fehler beheben · Art. 6 Abs. 1 lit. f DSGVO</td></tr>
 <tr><td>Im Browser</td><td>Lokale Einstellungen (z. B. Anzeigename für Prüfungen) im lokalen Speicher Ihres Geräts</td><td>Technisch notwendig (§ 25 Abs. 2 Nr. 2 TDDDG)</td></tr>
 </table>
@@ -64,6 +65,7 @@
 <tr><td>Team-Aktionen (Zwischenspeicher)</td><td><span data-keep="opsDays">30 Tage</span> nach Übernahme in den Gesamtstand</td></tr>
 <tr><td>KI-Nutzungszähler</td><td><span data-keep="aiUsageDays">90 Tage</span></td></tr>
 <tr><td>Änderungsprotokoll (ohne Inhalte)</td><td><span data-keep="auditDays">365 Tage</span></td></tr>
+<tr><td>Änderungsverlauf (wer hat wann was geändert – nur das Kürzel im Betrieb, keine Konto-ID)</td><td>Kasse, Preise und Einkäufe <span data-keep="ledgerTaxDays">10 Jahre</span>; Arbeitszeiten, Schichten und Urlaub <span data-keep="ledgerWorkDays">2 Jahre</span>; Hygiene-Kontrollen <span data-keep="ledgerHygieneDays">2 Jahre</span>; alles andere <span data-keep="ledgerOtherDays">365 Tage</span>. Diese Fristen orientieren sich an Aufbewahrungspflichten des Betriebs (z. B. § 147 AO, § 17 MiLoG) <span class="todo">[folgt: rechtlich prüfen]</span>.</td></tr>
 <tr><td>Sicherungskopien</td><td>7 Tagesstände, jeweils überschrieben</td></tr>
 <tr><td>Gelöschter Betrieb</td><td>Externe Verbindungen sofort getrennt; alle Daten nach <span data-keep="shopGraceDays">30 Tagen</span> endgültig gelöscht</td></tr>
 <tr><td>Gelöschtes Konto</td><td>sofort; im Änderungsprotokoll wird der Kontobezug entfernt</td></tr>
@@ -86,6 +88,7 @@
 <li>직원·가게에 관한 내용은 각 가게가 책임자이고, Yolkly는 가게를 대신해 보관합니다 (DSGVO 28조).</li>
 <li>함께 쓰는 서비스: Cloudflare(서버·DB), Anthropic(AI 참모를 쓸 때만), 휴대폰 제조사의 알림 서비스(내용 없이 주소만), 인스타그램(연결한 경우만).</li>
 <li>보관 기간은 위 표대로 서버가 자동으로 지웁니다. 사진은 최대 30일, 지운 가게는 30일 뒤 완전히 삭제됩니다.</li>
+<li>모든 변경은 지워지지 않는 변경 기록으로 남습니다(가게 안 별칭만, 계정 정보 없이). 현금·가격 10년, 근무·위생 2년, 나머지 1년.</li>
 <li>언제든 내보내기·계정 삭제·가게 삭제를 할 수 있습니다.</li>
 </ul>
 </section>

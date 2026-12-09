@@ -3,6 +3,7 @@ import { normalize, emptyState } from '../../app/src/store/schema.js';
 import { hasContent } from '../../app/src/store/repo.js';
 import { applyOp } from './perm.js';
 import { nowIso } from './util.js';
+import { diffStates, ledgerStatements } from './ledger.js';
 
 export class Conflict extends Error {
   constructor(version) { super('conflict'); this.version = version; }
@@ -14,18 +15,17 @@ export async function loadState(db, shopId) {
   return { version: row.version, fullVersion: row.full_version, state: normalize(JSON.parse(row.state)) };
 }
 
-async function write(db, shopId, version, state, userId, fullVersion, prevVersion) {
+// 상태 쓰기 + 사건 장부를 한 묶음으로. 장부 줄은 '이 버전으로 실제 저장됐을 때만' 들어간다.
+async function write(db, shopId, version, state, userId, fullVersion, prevVersion, before, meta) {
   const at = nowIso();
   const json = JSON.stringify(state);
-  if (prevVersion === 0) {
-    await db.prepare('INSERT INTO shop_state (shop_id, version, state, saved_at, saved_by, full_version) VALUES (?, ?, ?, ?, ?, ?)')
-      .bind(shopId, version, json, at, userId, fullVersion).run();
-  } else {
+  const head = prevVersion === 0
+    ? db.prepare('INSERT INTO shop_state (shop_id, version, state, saved_at, saved_by, full_version) VALUES (?, ?, ?, ?, ?, ?)').bind(shopId, version, json, at, userId, fullVersion)
     // 다른 저장이 끼어들었으면 0줄이 바뀐다 → 충돌
-    const r = await db.prepare('UPDATE shop_state SET version = ?, state = ?, saved_at = ?, saved_by = ?, full_version = ? WHERE shop_id = ? AND version = ?')
-      .bind(version, json, at, userId, fullVersion, shopId, prevVersion).run();
-    if (!r.meta || r.meta.changes !== 1) throw new Conflict(prevVersion);
-  }
+    : db.prepare('UPDATE shop_state SET version = ?, state = ?, saved_at = ?, saved_by = ?, full_version = ? WHERE shop_id = ? AND version = ?').bind(version, json, at, userId, fullVersion, shopId, prevVersion);
+  const changes = meta ? diffStates(before, state) : [];
+  const res = await db.batch([head, ...ledgerStatements(db, shopId, version, meta || {}, changes)]);
+  if (prevVersion !== 0 && (!res[0].meta || res[0].meta.changes !== 1)) throw new Conflict(prevVersion);
   // 요일별 백업: 하루 한 칸씩 돈다
   if (hasContent(state)) {
     const slot = new Date().getUTCDay();
@@ -38,7 +38,7 @@ async function write(db, shopId, version, state, userId, fullVersion, prevVersio
 //  - 그 사이 다른 '전체 저장'이 있었으면 충돌(409): 화면을 새로 받아야 한다.
 //  - 그 사이 동작(op)만 있었으면 그 동작들을 새 상태 위에 다시 얹는다 (직원 기록이 사라지지 않게).
 //  - 기록이 있던 가게를 빈 상태로 덮지 않는다 ('모두 지우기' wipe 만 예외).
-export async function saveFull(db, shopId, userId, baseVersion, incoming) {
+export async function saveFull(db, shopId, userId, baseVersion, incoming, meta = { source: 'save' }) {
   const cur = await loadState(db, shopId);
   if (baseVersion < cur.fullVersion) throw new Conflict(cur.version);
   let next = normalize(incoming);
@@ -50,18 +50,18 @@ export async function saveFull(db, shopId, userId, baseVersion, incoming) {
     }
   }
   const version = cur.version + 1;
-  await write(db, shopId, version, next, userId, version, cur.version);
+  await write(db, shopId, version, next, userId, version, cur.version, cur.state, meta);
   return { ok: true, version, rebased: baseVersion < cur.version, before: cur.state, after: next };
 }
 
 // 동작 하나 저장 (직원·사장 모두). 충돌하면 한 번 다시 읽고 재시도
-export async function saveOp(db, shopId, userId, rop) {
+export async function saveOp(db, shopId, userId, rop, meta = {}) {
   for (let i = 0; i < 3; i += 1) {
     const cur = await loadState(db, shopId);
     const next = applyOp(cur.state, rop); // 실패하면 OpError
     const version = cur.version + 1;
     try {
-      await write(db, shopId, version, next, userId, cur.fullVersion, cur.version);
+      await write(db, shopId, version, next, userId, cur.fullVersion, cur.version, cur.state, { ...meta, source: 'op', op: rop.type });
       await db.prepare('INSERT INTO shop_ops (shop_id, version, op, at) VALUES (?, ?, ?, ?)').bind(shopId, version, JSON.stringify(rop), nowIso()).run();
       return { version, state: next };
     } catch (e) {

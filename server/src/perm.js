@@ -150,5 +150,5 @@ export function applyOp(state, rop) {
 }
 
 // 사장만 하는 일 (직원이 부르면 403)
-export const OWNER_ONLY = new Set(['state.put', 'invite', 'member.update', 'member.remove', 'export', 'shop.delete', 'backups', 'insta.link']);
+export const OWNER_ONLY = new Set(['state.put', 'invite', 'member.update', 'member.remove', 'export', 'shop.delete', 'backups', 'insta.link', 'ledger', 'reports.owner']);
 export const can = (member, action) => Boolean(member) && (member.role === 'owner' || !OWNER_ONLY.has(action));
