@@ -1,5 +1,5 @@
-# 가게 운영 대시보드 — Cloudflare Worker (API) + 정적 앱
-name = "gage"
+# Yolkly — 가게 운영 대시보드: Cloudflare Worker (API) + 정적 앱
+name = "yolkly"
 main = "server/src/worker.js"
 compatibility_date = "2026-11-01"
 
