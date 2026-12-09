@@ -51,6 +51,7 @@ import { emptyState, normalize, DEPARTMENTS, sourceStats, newId, upsertMenu } fr
 import { localRepo, memoryRepo, dbRepo, createSaver, demoSafe, photoStore, hasContent } from '../store/repo.js';
 import { apiFetch, probe, apiRepo, serverSample, pushSupport, pushState, pushOn, pushOff, apiPhotoStore, instaInfo, instaConnect, instaUnlink, instaPost, INSTA_BACK, INSTA_ERR } from '../store/api.js';
 import { authView, AUTH_ERR } from './views/auth.js';
+import { initLang, setLang, T } from './i18n.js';
 import { marketingView, marketingHomeTile } from './views/marketing.js';
 import { aiButton, aiSheetHtml, navHtml, nowView, approveView, recordsView, shopView, meView, dutyView, approvalCount, tabOf, isOwner as v6Owner, OWNER_TABS, STAFF_TABS, PARENT } from './views/v6.js';
 import * as PP from '../advisor/photos.js';
@@ -846,9 +847,9 @@ document.body.addEventListener('click', async (e) => {
       if (dk) { devKey = dk.trim(); try { localStorage.setItem('gage-devkey', devKey); } catch { /* */ } }
       ui.auth = { step: 'busy', text: '메일 보내는 중…' }; render();
       apiFetch('/api/auth/request', { method: 'POST', body: { email, ...(inv ? { invite: inv } : {}), ...(devKey ? { devKey } : {}) } }).then((r) => {
-        ui.auth = r.status === 200 ? { step: 'sent', email, devLink: r.json.devLink || '' } : { step: 'email', email, invite: inv, err: AUTH_ERR[(r.json || {}).error] || '보내지 못했어요. 잠시 뒤 다시 해 주세요.' };
+        ui.auth = r.status === 200 ? { step: 'sent', email, devLink: r.json.devLink || '' } : { step: 'email', email, invite: inv, inviteShop: ui.auth && ui.auth.inviteShop, err: AUTH_ERR[(r.json || {}).error] || T('보내지 못했어요. 잠시 뒤 다시 해 주세요.', 'Senden hat nicht geklappt. Bitte gleich nochmal.') };
         render();
-      }).catch(() => { ui.auth = { step: 'email', email, invite: inv, err: '인터넷 연결을 확인해 주세요.' }; render(); });
+      }).catch(() => { ui.auth = { step: 'email', email, invite: inv, inviteShop: ui.auth && ui.auth.inviteShop, err: T('인터넷 연결을 확인해 주세요.', 'Bitte prüfe die Internetverbindung.') }; render(); });
       return;
     }
     case 'auth-back': ui.auth = { step: 'email' }; return render();
@@ -901,6 +902,7 @@ document.body.addEventListener('click', async (e) => {
       ctx.commit({ ...state, tasks: { ...state.tasks, ...Object.fromEntries(ids.map((id) => [id, 'done'])) } });
       return toast(`${ids.length}건을 끝낸 것으로 정리했어요. 기록에서 언제든 되돌릴 수 있어요.`);
     }
+    case 'lang': setLang(t.dataset.v); return render();
     case 'del-ask': ui.del = t.dataset.kind === 'shop' ? 'shop' : 'acct'; return render();
     case 'del-no': ui.del = ''; return render();
     case 'del-go': {
@@ -1679,14 +1681,20 @@ async function bootWeb() {
   if (token || invite || igBack) history.replaceState(null, '', '/' + location.hash);
   if (igBack && INSTA_BACK[igBack]) setTimeout(() => toast(INSTA_BACK[igBack]), 600);
   if (token) {
-    ui.auth = { step: 'busy', text: '들어가는 중…' };
+    ui.auth = { step: 'busy', text: T('들어가는 중…', 'Wird geöffnet …') };
     render();
     const v = await apiFetch('/api/auth/verify', { method: 'POST', body: { token } }).catch(() => null);
     if (!v || v.status !== 200) { ui.auth = { step: 'email', err: AUTH_ERR.expired }; render(); return true; }
   }
   const p = await probe();
   if (p.mode === 'none') return false;
-  if (p.mode === 'login') { ui.auth = { step: 'email', invite: invite || '' }; render(); return true; }
+  if (p.mode === 'login') {
+    ui.auth = { step: 'email', invite: invite || '' };
+    render();
+    // 초대 링크면 어느 가게가 불렀는지 먼저 보여 준다 (가게 이름만, 이메일은 안 받음)
+    if (invite) apiFetch(`/api/invite?token=${encodeURIComponent(invite)}`).then((r) => { if (r && r.status === 200 && ui.auth && ui.auth.invite) { ui.auth.inviteShop = r.json.shop; render(); } }).catch(() => {});
+    return true;
+  }
   const shops = p.me.shops || [];
   if (!shops.length) { ui.auth = { step: 'shop', name: p.me.user.name || '' }; render(); return true; }
   let pick = shops[0];
@@ -1707,7 +1715,7 @@ function stampJoined(owner) {
 }
 
 async function openShop(shop, me) {
-  ui.auth = { step: 'busy', text: `${shop.name} 여는 중…` };
+  ui.auth = { step: 'busy', text: T(`${shop.name} 여는 중…`, `${shop.name} wird geöffnet …`) };
   render();
   const r = await apiFetch(`/api/shops/${encodeURIComponent(shop.id)}/state`);
   if (r.status !== 200) { ui.auth = { step: 'email', err: '가게를 열지 못했어요. 다시 들어와 주세요.' }; render(); return true; }
@@ -1743,6 +1751,7 @@ async function openShop(shop, me) {
 }
 
 async function boot() {
+  initLang();
   if (!(window.claude && typeof window.claude.use === 'function') && /^https?:$/.test(location.protocol)) {
     if (await bootWeb()) return;
   }

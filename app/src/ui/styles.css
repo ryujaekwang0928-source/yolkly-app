@@ -1283,3 +1283,32 @@ ul.hol{list-style:none;margin:0;padding:0}ul.hol li{padding:4px 0;font-size:14px
 .sh-dh.hol b{color:var(--warn-ink,#9a5b00)}
 
 .pre-card{margin-bottom:14px}.pre-l{list-style:none;margin:8px 0 12px;padding:0}.pre-l li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+
+/* ── 첫 화면 (시안 A '노른자 아침') ── */
+.au-yolk{min-height:100dvh;max-width:480px;margin:0 auto;padding:12px 22px 20px;display:flex;flex-direction:column;background:linear-gradient(180deg,light-dark(#FFF8E6,#1d1709) 0%,light-dark(#FFFDF7,#0e1116) 60%)}
+.au-top{display:flex;align-items:center;justify-content:flex-end;gap:10px;min-height:40px}
+.au-mark{display:flex;align-items:center;gap:8px;margin-right:auto;font-size:18px}
+.lang-sw{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:var(--card)}
+.lang-sw button{border:0;background:transparent;font:inherit;font-size:13px;padding:6px 11px;color:var(--soft);min-height:32px}
+.lang-sw button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:700}
+.au-brand{display:flex;flex-direction:column;align-items:center;text-align:center;margin-top:18px}
+.au-name{font-size:34px;font-weight:800;letter-spacing:-.5px;margin:12px 0 0}
+.au-h{font-size:20px;font-weight:800;line-height:1.3;margin:6px 0 0}
+.au-sub{font-size:13px;color:var(--soft);margin:2px 0 0}
+.au-k{font-size:13px;font-weight:700;color:var(--soft);margin:12px 0 0}
+.au-p{color:var(--soft);margin:8px 0 0}
+.au-p.center{text-align:center}
+.au-does{list-style:none;padding:0;margin:22px 0 18px;display:grid;gap:9px}
+.au-does li{background:var(--card);border-radius:14px;padding:11px 14px 11px 34px;position:relative;box-shadow:0 1px 0 light-dark(#F1E6C8,#2a2412);display:flex;flex-direction:column}
+.au-does li::before{content:"";position:absolute;left:14px;top:18px;width:10px;height:10px;border-radius:50%;background:#F5B301}
+.au-does span{font-size:13px;color:var(--soft)}
+.au-form{margin-top:4px}
+.au-card{margin-top:28px;background:var(--card);border-radius:20px;padding:22px 18px}
+.au-busy{display:flex;align-items:center;gap:12px}
+.au-spin{width:22px;height:22px;border-radius:50%;border:3px solid #F5B301;border-top-color:transparent;animation:au-r 1s linear infinite;flex:none}
+@keyframes au-r{to{transform:rotate(360deg)}}
+.au-err{color:var(--st-late);font-weight:600;margin:10px 0 0}
+.au-legal{margin-top:auto;padding-top:18px;text-align:center;font-size:13px;color:var(--soft)}
+.au-legal a{color:inherit}
+.au-hero .au-top{justify-content:flex-end}
+.btn.wide{width:100%}

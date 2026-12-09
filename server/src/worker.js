@@ -147,6 +147,15 @@ app.post('/api/me', needUser, async (c) => {
   return c.json({ ok: true });
 });
 
+// 초대 링크를 연 사람에게 '어느 가게가 불렀는지'만 알려 준다 (이메일·이름은 주지 않음)
+app.get('/api/invite', async (c) => {
+  const tok = c.req.query('token');
+  if (typeof tok !== 'string' || tok.length < 20) return c.json({ error: 'not-found' }, 404);
+  const row = await c.env.DB.prepare('SELECT s.name, i.expires_at, i.used_at FROM invites i JOIN shops s ON s.id = i.shop_id WHERE i.token_hash = ? AND s.deleted_at IS NULL').bind(await sha256(tok)).first();
+  if (!row || row.used_at || row.expires_at < nowIso()) return c.json({ error: 'not-found' }, 404);
+  return c.json({ shop: row.name });
+});
+
 // 계정 지우기 (본인만, 이메일을 다시 적어야). 사장으로 있는 가게가 남아 있으면 먼저 가게를 지워야 한다.
 app.delete('/api/me', needUser, async (c) => {
   const u = c.get('user');
