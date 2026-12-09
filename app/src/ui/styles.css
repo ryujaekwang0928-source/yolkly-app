@@ -1282,7 +1282,7 @@ ul.hol{list-style:none;margin:0;padding:0}ul.hol li{padding:4px 0;font-size:14px
 .rc-d{display:block;font-size:12px;color:var(--soft);line-height:1.35;margin:2px 0 4px}
 .sh-dh.hol b{color:var(--warn-ink,#9a5b00)}
 
-.pre-card{margin-bottom:14px}.pre-l{list-style:none;margin:8px 0 12px;padding:0}.pre-l li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+.pre-card{margin-bottom:14px}.pre-l{list-style:none;margin:8px 0 12px;padding:0}.pre-l li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}.pre-l .btn{white-space:nowrap;flex:none}
 
 /* ── 첫 화면 (시안 A '노른자 아침') ── */
 .au-yolk{min-height:100dvh;max-width:480px;margin:0 auto;padding:12px 22px 20px;display:flex;flex-direction:column;background:linear-gradient(180deg,light-dark(#FFF8E6,#1d1709) 0%,light-dark(#FFFDF7,#0e1116) 60%)}

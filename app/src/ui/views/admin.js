@@ -121,7 +121,7 @@ export function adminView(ctx) {
   const pre = plan.filter((x) => x.task === 'prejoin');
   const preCard = pre.length ? `<div class="calm-card pre-card"><p class="k">Yolkly를 쓰기 전에 기한이 있던 일 ${pre.length}건</p>
     <p class="small">이미 영업 중이시면 대부분 끝내셨을 거예요. 맞으면 한 번에 정리하고, 아직 안 한 것만 골라 주세요.</p>
-    <ul class="pre-l">${pre.map((x) => `<li><span>${esc(x.rule.title)}</span><button type="button" class="btn small ghost" data-task="${esc(x.rule.id)}" data-v="notyet">아직 안 했어요</button></li>`).join('')}</ul>
+    <ul class="pre-l">${pre.map((x) => `<li><span>${esc(x.rule.title)}</span><button type="button" class="btn small ghost" data-task="${esc(x.rule.id)}" data-v="notyet">안 했어요</button></li>`).join('')}</ul>
     <button class="btn primary" data-act="prejoin-all">나머지는 다 했어요</button></div>` : '';
   let benefit = '';
   if (ask) {
