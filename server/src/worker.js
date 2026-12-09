@@ -9,10 +9,11 @@ import { loadState, saveFull, saveOp, backups, Conflict } from './store.js';
 import { staffProjection, resolveOp, can, OpError } from './perm.js';
 import { runAi, DAILY } from './ai.js';
 import { noticesFromOp, noticesFromSave, saveNotices, deliverDue, getVapid } from './notify.js';
+import { housekeep, closeShop, purgeUser } from './housekeep.js';
 import { PHOTO_ID, okImage, putPhoto, getPhoto, delPhoto, dataBytes } from './photos.js';
 import { IgError, igReady, startLink, takeState, finishLink, saveLink, linkInfo, unlink, tempLink, readTempLink, publish, instaMaintain } from './insta.js';
 
-const SESSION_DAYS = 30;
+const SESSION_DAYS = 30; // = KEEP.sessionDays (housekeep.js, /datenschutz)
 // 응답을 먼저 보내고 뒤에서 마저 하기 (Workers 의 waitUntil, 테스트에서는 그냥 기다림)
 const later = (c, p) => { try { c.executionCtx.waitUntil(p); } catch { return p; } return null; };
 
@@ -143,6 +144,18 @@ app.post('/api/me', needUser, async (c) => {
   const n = cleanName(name);
   if (!n) return c.json({ error: 'name' }, 400);
   await c.env.DB.prepare('UPDATE users SET name = ? WHERE id = ?').bind(n, c.get('user').id).run();
+  return c.json({ ok: true });
+});
+
+// 계정 지우기 (본인만, 이메일을 다시 적어야). 사장으로 있는 가게가 남아 있으면 먼저 가게를 지워야 한다.
+app.delete('/api/me', needUser, async (c) => {
+  const u = c.get('user');
+  const { confirm } = await c.req.json().catch(() => ({}));
+  if (String(confirm || '').trim().toLowerCase() !== u.email) return c.json({ error: 'confirm-email' }, 400);
+  const own = await c.env.DB.prepare("SELECT s.name FROM members m JOIN shops s ON s.id = m.shop_id WHERE m.user_id = ? AND m.role = 'owner' AND s.deleted_at IS NULL").bind(u.id).all();
+  if ((own.results || []).length) return c.json({ error: 'owns-shop', shops: own.results.map((r) => r.name) }, 409);
+  await purgeUser(c.env.DB, u.id);
+  setCookie(c, 'sid', '', { httpOnly: true, secure: true, sameSite: 'Lax', path: '/', maxAge: 0 });
   return c.json({ ok: true });
 });
 
@@ -279,6 +292,7 @@ app.delete('/api/shops/:shop', needUser, needMember, only('shop.delete'), async 
   const body = await c.req.json().catch(() => ({}));
   if (body.confirm !== c.get('member').shop_name) return c.json({ error: 'confirm-name' }, 400);
   await c.env.DB.prepare('UPDATE shops SET deleted_at = ? WHERE id = ?').bind(nowIso(), c.req.param('shop')).run();
+  await closeShop(c.env.DB, c.req.param('shop')); // 바깥 연결·알림·초대는 바로 끊고, 기록은 30일 뒤 완전 삭제
   await audit(c.env.DB, c.req.param('shop'), c.get('user').id, 'shop.delete');
   return c.json({ ok: true });
 });
@@ -408,5 +422,5 @@ export { app };
 export default {
   fetch: app.fetch,
   // 10분마다: 피크가 끝나 보낼 때가 된 알림을 깨운다
-  async scheduled(event, env, ctx) { ctx.waitUntil(Promise.allSettled([deliverDue(env, env.DB), instaMaintain(env, env.DB)])); },
+  async scheduled(event, env, ctx) { ctx.waitUntil(Promise.allSettled([deliverDue(env, env.DB), instaMaintain(env, env.DB), housekeep(env.DB)])); },
 };

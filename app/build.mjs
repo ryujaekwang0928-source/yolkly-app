@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 
 // 원칙 테스트가 하나라도 깨지면 dist를 만들지 않는다 (규칙 한 줄 대신 자동으로 막는다)
 if (!process.argv.includes('--skip-principles')) {
-  const r = spawnSync(process.execPath, ['--test', '../server/test/api.test.js', 'test/principles.test.js', 'test/v6.test.js', 'test/audit.test.js', 'test/rules-sources.test.js', 'test/regions.test.js'], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, ['--test', '../server/test/api.test.js', '../server/test/legal.test.js', 'test/principles.test.js', 'test/v6.test.js', 'test/audit.test.js', 'test/rules-sources.test.js', 'test/regions.test.js'], { encoding: 'utf8' });
   if (r.status !== 0) {
     console.error((r.stdout || '').split('\n').filter((l) => /^not ok|error:|actual|expected/.test(l.trim())).join('\n'));
     console.error('✗ 원칙 테스트 실패: 빌드를 멈춥니다 (test/principles.test.js)');

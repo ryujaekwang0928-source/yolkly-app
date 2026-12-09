@@ -13,5 +13,9 @@ export function makeDb() {
     all: async () => ({ results: raw.prepare(sql).all(...args).map((r) => ({ ...r })) }),
     run: async () => { const r = raw.prepare(sql).run(...args); return { meta: { changes: Number(r.changes) } }; },
   });
-  return { prepare: (sql) => stmt(sql), raw };
+  const batch = async (list) => {
+    raw.exec('BEGIN');
+    try { const out = []; for (const st of list) out.push(await st.run()); raw.exec('COMMIT'); return out; } catch (e) { raw.exec('ROLLBACK'); throw e; }
+  };
+  return { prepare: (sql) => stmt(sql), batch, raw };
 }

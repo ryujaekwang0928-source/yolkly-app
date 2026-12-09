@@ -894,6 +894,20 @@ document.body.addEventListener('click', async (e) => {
       if (e) e.focus();
       return;
     }
+    case 'del-ask': ui.del = t.dataset.kind === 'shop' ? 'shop' : 'acct'; return render();
+    case 'del-no': ui.del = ''; return render();
+    case 'del-go': {
+      if (!ui.web) return;
+      const confirm = ((document.getElementById('del-confirm') || {}).value || '').trim();
+      if (!confirm) return toast('확인을 위해 적어 주세요.');
+      t.disabled = true;
+      const shop = t.dataset.kind === 'shop';
+      const r = await apiFetch(shop ? `/api/shops/${encodeURIComponent(ui.web.shopId)}` : '/api/me', { method: 'DELETE', body: { confirm } }).catch(() => ({ status: 0 }));
+      t.disabled = false;
+      if (r.status === 200) { ui.del = ''; toast(shop ? '가게를 지웠어요. 30일 뒤 모든 기록이 완전히 사라져요.' : '계정을 지웠어요.'); setTimeout(() => { location.href = '/'; }, 1200); return; }
+      if (r.status === 409 && r.json && r.json.error === 'owns-shop') return toast(`사장으로 있는 가게(${r.json.shops.join(', ')})를 먼저 지워 주세요.`);
+      return toast(shop ? '가게 이름이 정확히 맞아야 해요.' : '이메일이 정확히 맞아야 해요.');
+    }
     case 'logout': apiFetch('/api/auth/logout', { method: 'POST' }).finally(() => { location.href = '/'; }); return;
     case 'invite-send': {
       const email = (document.getElementById('inv-email') || {}).value || '';

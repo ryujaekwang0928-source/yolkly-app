@@ -393,3 +393,43 @@ test('인스타: 토큰 자동 연장과 지난 공개 주소 정리', async () 
   assert.equal(row.expires_at.slice(0, 10), '2027-02-07');
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM photo_links').first()).n, 0);
 });
+
+// ── 보관 기간 자동 삭제 · 계정/가게 지우기 ──
+test('계정 지우기: 이메일 확인, 사장이면 가게부터, 직원은 흔적 없이 (기록 이름표만 뗌)', async () => {
+  const { env, own, mia, shopId } = await setup();
+  assert.equal((await mia.call('DELETE', '/api/me', { confirm: 'wrong@x.de' })).status, 400);
+  const o = await own.call('DELETE', '/api/me', { confirm: 'luke@example.de' });
+  assert.equal(o.status, 409);
+  assert.deepEqual(o.json.shops, ['서울 식당']);
+  const uid = (await env.DB.prepare("SELECT id FROM users WHERE email = 'mia@example.de'").first()).id;
+  const r = await mia.call('DELETE', '/api/me', { confirm: 'Mia@Example.de ' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  for (const [t, col] of [['users', 'id'], ['members', 'user_id'], ['sessions', 'user_id'], ['audit', 'user_id']]) {
+    assert.equal((await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE ${col} = ?`).bind(uid).first()).n, 0, t);
+  }
+  assert.equal((await mia.call('GET', '/api/me')).status, 401);
+  assert.equal((await own.call('GET', `/api/shops/${shopId}/state`)).status, 200);
+});
+
+test('가게 지우기: 인스타·알림 구독은 바로 끊고, 30일 뒤 모든 기록 완전 삭제. 오래된 기록도 기간대로 지움', async () => {
+  const { housekeep } = await import('../src/housekeep.js');
+  const { env, own, shopId } = await setup();
+  const db = env.DB;
+  await db.prepare("INSERT INTO insta_links VALUES (?, '1', 'a', 'x', '2099-01-01', '2026-01-01', 'u', '2026-01-01')").bind(shopId).run();
+  await own.call('PUT', `/api/shops/${shopId}/photos/pp_owner123`, { data: JPG });
+  const del = await own.call('DELETE', `/api/shops/${shopId}`, { confirm: '서울 식당' });
+  assert.equal(del.status, 200);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM insta_links').first()).n, 0);
+  // 유예 안: 남아 있음
+  await housekeep(db, new Date(Date.now() + 10 * 86400e3).toISOString());
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM shops WHERE id = ?').bind(shopId).first()).n, 1);
+  // 30일 뒤: 전부 사라짐
+  const n = await housekeep(db, new Date(Date.now() + 31 * 86400e3).toISOString());
+  assert.equal(n, 1);
+  for (const t of ['shops', 'shop_state', 'shop_backups', 'photos', 'members', 'notices', 'audit']) {
+    const col = t === 'shops' ? 'id' : 'shop_id';
+    assert.equal((await db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE ${col} = ?`).bind(shopId).first()).n, 0, t);
+  }
+  // 로그인 링크 기록·만료 세션도 정리됨
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM login_tokens').first()).n, 0);
+});

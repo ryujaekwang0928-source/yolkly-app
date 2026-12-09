@@ -23,7 +23,8 @@ export function authView(ui) {
     ${/[?&]dev\b/.test(location.search) || hasDevKey() ? `<label class="field"><span>개발 키 <span class="muted small">(테스트 기간에만)</span></span><input class="in" id="auth-devkey" type="password" autocomplete="off" placeholder="${hasDevKey() ? '이 기기에 저장됨' : ''}"></label>` : ''}
     <button class="btn primary" data-act="auth-send">링크 받기</button>
     ${a.err ? `<p class="small" role="alert">${esc(a.err)}</p>` : ''}
-    <p class="muted small">기록은 직원 평가에 쓰지 않아요. 언제든 내보내고 지울 수 있어요.</p></div></section></main>`;
+    <p class="muted small">기록은 직원 평가에 쓰지 않아요. 언제든 내보내고 지울 수 있어요.</p>
+    <p class="muted small"><a href="/datenschutz">개인정보 처리방침 · Datenschutz</a> · <a href="/impressum">Impressum</a></p></div></section></main>`;
 }
 
 function hasDevKey() { try { return Boolean(localStorage.getItem('gage-devkey')); } catch { return false; } }

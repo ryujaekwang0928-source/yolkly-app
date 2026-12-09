@@ -1,0 +1,20 @@
+:root { color-scheme: light dark; --ink: #1d1b16; --muted: #6b665c; --bg: #fffdf7; --line: #e8e2d4; --yolk: #f2b705; }
+@media (prefers-color-scheme: dark) { :root { --ink: #f3efe6; --muted: #b3ad9f; --bg: #17150f; --line: #34302a; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 24px 18px 64px; }
+header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+header img { width: 32px; height: 32px; }
+header a { color: inherit; text-decoration: none; font-weight: 700; }
+h1 { font-size: 1.6rem; margin: 0.6em 0 0.2em; }
+h2 { font-size: 1.15rem; margin: 1.8em 0 0.4em; padding-top: 0.6em; border-top: 1px solid var(--line); }
+h3 { font-size: 1rem; margin: 1.2em 0 0.3em; }
+p, li { margin: 0.35em 0; }
+.muted { color: var(--muted); font-size: 0.92rem; }
+.draft { border: 2px dashed var(--yolk); border-radius: 10px; padding: 10px 14px; margin: 12px 0 18px; font-size: 0.95rem; }
+.ko { background: color-mix(in srgb, var(--yolk) 10%, transparent); border-radius: 10px; padding: 4px 16px 10px; margin-top: 28px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+td, th { border-bottom: 1px solid var(--line); padding: 6px 8px 6px 0; text-align: left; vertical-align: top; }
+nav.legal { margin-top: 36px; display: flex; gap: 16px; flex-wrap: wrap; }
+a { color: inherit; }
+.todo { background: var(--yolk); color: #1d1b16; padding: 0 4px; border-radius: 3px; }

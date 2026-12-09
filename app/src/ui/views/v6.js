@@ -418,6 +418,21 @@ export const SOON = [
   { id: 'push', ic: 'approve', t: '알림에서 바로 승인', what: '근무 바꾸기·휴가·발주가 휴대폰 알림으로 와서 [승인]만 누르면 끝나요. 피크엔 급한 것만, 밤엔 아침 브리핑에 모아서 (P10).', now: '지금은 앱을 열어야 보여요.', when: '베타 전' },
   { id: 'mail', ic: 'mail', t: '가게 우편함', what: '가게 전용 주소로 인보이스·POS 리포트·배달 정산 메일을 전달만 하면 장부에 들어가요.', now: '지금은 사진을 찍거나 붙여 넣어요.', when: '베타 2주차' },
 ];
+// 계정·가게 지우기와 법적 안내 (웹앱). 지우기는 이름이나 이메일을 다시 적어야 눌린다.
+function accountBlock(ctx, owner) {
+  const w = ctx.ui.web; const d = ctx.ui.del || '';
+  const shop = (w.shops || []).find((x) => x.id === w.shopId) || {};
+  const box = (kind, label, ph, warn) => `<div class="inv"><p class="small">${warn}</p>
+    <input class="in" id="del-confirm" autocomplete="off" placeholder="${esc(ph)}">
+    <div class="row-actions"><button class="btn small" data-act="del-go" data-kind="${kind}">${esc(label)}</button><button class="btn small ghost" data-act="del-no">취소</button></div></div>`;
+  return `<section class="band"><h2 class="tb-h">내 데이터</h2>
+    ${owner ? (d === 'shop' ? box('shop', '가게 지우기', shop.name || '가게 이름', `정말 지울까요? 인스타 연결·알림·초대는 바로 끊기고, 모든 기록은 <b>30일 뒤 완전히</b> 사라져요. 먼저 [설정 → 내보내기]로 받아 두세요. 확인을 위해 가게 이름 <b>${esc(shop.name || '')}</b>을 그대로 적어 주세요.`)
+      : '<button class="btn small ghost" data-act="del-ask" data-kind="shop">가게 지우기</button>') : ''}
+    ${d === 'acct' ? box('acct', '계정 지우기', w.email, `이 계정(${esc(w.email)})과 로그인·알림 기록이 바로 지워져요.${owner ? ' 사장으로 있는 가게가 있으면 가게부터 지워야 해요.' : ' 가게 기록에 적힌 내 이름은 사장님 가게에 남아요.'} 확인을 위해 이메일을 적어 주세요.`)
+      : '<button class="btn small ghost" data-act="del-ask" data-kind="acct">계정 지우기</button>'}
+    <p class="muted small"><a href="/datenschutz" target="_blank" rel="noopener">개인정보 처리방침</a> · <a href="/impressum" target="_blank" rel="noopener">Impressum</a></p></section>`;
+}
+
 function pushBlock(ctx) {
   const p = ctx.ui.push || {};
   const why = '근무 바꾸기·휴가 요청과 그 결과만 알려요. 피크 시간엔 아파서 빠지는 것처럼 급한 것만 바로, 나머지는 피크가 끝난 뒤에 모아서 와요.';
@@ -460,6 +475,7 @@ export function shopView(ctx) {
     ${s.profile.kind === 'home' ? '' : hoursBlock(ctx)}
     ${s.profile.kind === 'home' ? '' : `<section class="band"><h2 class="tb-h">쓰는 영역</h2><div class="pref"><div><p class="ob-t">마케팅</p><p class="ob-sub">사진→게시물, 리뷰 답글, 인스타 올리기</p></div><button class="btn" data-act="mk-on" aria-pressed="${mk}">${mk ? '켜짐' : '꺼짐'}</button></div></section>`}
     ${ctx.ui.web ? pushBlock(ctx) : ''}
+    ${ctx.ui.web ? accountBlock(ctx, true) : ''}
     ${soonBlock(ctx.ui.web)}
     <section class="band"><h2 class="tb-h">더 보기</h2><ul class="areas">
       <li><a class="area" href="#verify"><span class="ar-ic">${fi('verify')}</span><span class="ar-n">숫자 검증</span><span class="ar-why">원가 계산이 맞는지 스스로 검산</span><span class="ar-go">›</span></a></li>
@@ -474,6 +490,7 @@ export function meView(ctx) {
   return `<section class="band"><h2 class="tb-h">${esc(me.name)} 님</h2>${whoChips(ctx)}
     <p class="small">이 기록은 직원 평가에 쓰지 않아요. 결근 사유와 휴가 메모는 사장님만 봐요.</p></section>
     ${ctx.ui.web ? pushBlock(ctx) : ''}
+    ${ctx.ui.web ? accountBlock(ctx, false) : ''}
     ${mine.length ? `<section class="band"><h2 class="tb-h">내 아이디어</h2><ul class="idl">${mine.map((x) => `<li><p>${esc(x.text)}</p><p class="muted small"><span class="stag st-idle">${esc(IDEA_STATUS[x.status])}</span>${x.reply ? ` · 사장님: "${esc(x.reply)}"` : ''}</p></li>`).join('')}</ul></section>` : ''}
     <section class="band"><p class="muted small">언어: 한국어 · 독일어 화면은 자체 웹앱에서 열어요. ${esc(APP_VERSION)}</p></section>`;
 }
