@@ -27,6 +27,22 @@ function journeyLine(ctx) {
   return `<p class="small muted">기록: 올린 게시물 ${j.n}개 · 바로 올림 ${j.direct} · 사진부터 게시까지 보통 ${j.minutes}분 · 캡션 고친 정도 ${Math.round(j.edit * 100)}%${j.fails ? ` · 실패 ${j.fails}번` : ''}</p>`;
 }
 
+// 웹앱: 가게 인스타 계정을 우리 서버에 직접 연결 (Windsor·Cloudinary 없이)
+function igLink(ctx, owner) {
+  const ig = ctx.ui.insta || {};
+  if (!ig.ready) return '<p class="small"><span class="stag st-idle">준비 중</span> 인스타 앱 등록(Meta)이 끝나면 여기서 [인스타 연결하기]가 켜져요.</p>';
+  if (ig.linked) {
+    const until = String(ig.expiresAt || '').slice(0, 10);
+    const off = !owner ? '' : ctx.ui.igUnlink
+      ? `<div class="row-actions"><span class="small">정말 끊을까요? 바로 올리기가 멈춰요.</span><button class="btn small" data-act="insta-unlink" data-go="1">끊기</button><button class="btn small ghost" data-act="insta-unlink-no">취소</button></div>`
+      : '<button class="btn small ghost" data-act="insta-unlink">연결 끊기</button>';
+    return `<p class="small"><span class="stag st-done">연결됨</span> <b>@${esc(ig.username)}</b> · 사진 카드의 [인스타에 올리기]로 바로 게시${until ? ` <span class="muted">· 연결 유지 ${esc(until)}까지 (자동 연장)</span>` : ''}</p>${off}`;
+  }
+  if (!owner) return '<p class="small"><span class="stag st-idle">대기</span> 사장님이 인스타 계정을 연결하면 바로 올릴 수 있어요.</p>';
+  return `<p class="small">가게 인스타(비즈니스·크리에이터 계정)를 한 번 연결하면, 사진 카드에서 두 번 눌러 바로 올라가요. 비밀번호는 인스타 화면에만 넣고, 우리는 보지 않아요.</p>
+    <button class="btn primary" data-act="insta-connect">인스타 연결하기</button>`;
+}
+
 function channels(ctx) {
   const st = ctx.state.settings;
   const owner = activeMember(ctx.state).role === 'owner';
@@ -34,7 +50,7 @@ function channels(ctx) {
     <div class="mk-ch"><p><b>인스타그램</b> ${st.insta ? `<span class="muted">@${esc(st.insta)}</span>` : ''}</p>
       ${owner ? `<label class="field"><span>가게 계정 이름</span><input class="in" data-mk="insta" value="${esc(st.insta)}" placeholder="예: hana.kitchen.leipzig" maxlength="31" autocomplete="off"></label>
       <label class="chk"><input type="checkbox" data-mk="instaPro" ${st.instaPro ? 'checked' : ''}> 비즈니스(프로페셔널) 계정으로 바꿨어요 <span class="muted small">· 인스타 설정 → 계정 유형, 무료</span></label>` : ''}
-      <p class="small"><span class="stag st-doing">시험 중</span> [인스타에 올리기] 한 번으로 바로 게시. claude.ai에 <b>Windsor.ai for Social Media</b>(게시)와 <b>Cloudinary</b>(사진을 몇 초만 공개 주소로)가 연결돼 있어야 해요.</p>
+      ${ctx.ui.web ? igLink(ctx, owner) : `<p class="small"><span class="stag st-doing">시험 중</span> [인스타에 올리기] 한 번으로 바로 게시. claude.ai에 <b>Windsor.ai for Social Media</b>(게시)와 <b>Cloudinary</b>(사진을 몇 초만 공개 주소로)가 연결돼 있어야 해요.</p>`}
       <p class="small"><span class="stag st-idle">대신</span> 연결이 없으면 [내보내기] → 캡션 복사 + 사진 저장 → 인스타에서 붙여 넣기</p>
       ${journeyLine(ctx)}</div>
     <div class="mk-ch"><p><b>구글 리뷰 · 배달앱 리뷰</b></p>

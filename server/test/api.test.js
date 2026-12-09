@@ -284,3 +284,112 @@ test('알림 흐름: 직원 휴가 요청 → 사장 알림함, 남의 알림은
   await own.call('POST', '/api/notices/seen', { ids: [id] });
   assert.equal((await own.call('GET', '/api/notices')).json.notices.length, 0);
 });
+
+// ── 사진 원본 · 인스타 직접 연결 ──
+const JPG = 'data:image/jpeg;base64,' + Buffer.from('fake-jpeg-bytes-1234').toString('base64');
+
+test('사진: 직원이 보낸 사진은 사장·본인만 보고, 남이 덮어쓸 수 없다. 사장에게 알림', async () => {
+  const { env, own, mia, shopId } = await setup();
+  const op = await mia.call('POST', `/api/shops/${shopId}/ops`, { ops: [{ type: 'photo.add', args: { pid: 'pp_abc12345', day: '2026-12-09', note: '오늘의 김치전', caption: 'Heute: Kimchijeon', lang: 'de' } }] });
+  assert.equal(op.status, 200, JSON.stringify(op.json));
+  assert.equal((await mia.call('PUT', `/api/shops/${shopId}/photos/pp_abc12345`, { data: JPG })).status, 200);
+  assert.equal((await mia.call('PUT', `/api/shops/${shopId}/photos/pp_abc12345`, { data: 'data:text/html;base64,PHNjcmlwdD4=' })).status, 400);
+  assert.equal((await mia.call('PUT', `/api/shops/${shopId}/photos/../x`, { data: JPG })).status, 404);
+  const g = await own.call('GET', `/api/shops/${shopId}/photos/pp_abc12345`);
+  assert.equal(g.json.data, JPG);
+  const st = await own.call('GET', `/api/shops/${shopId}/state`);
+  const pp = st.json.state.photoPosts.find((p) => p.id === 'pp_abc12345');
+  assert.equal(pp.by, 'Mia');
+  // 사장 사진은 직원이 못 보고 못 덮어씀
+  await own.call('PUT', `/api/shops/${shopId}/photos/pp_owner123`, { data: JPG });
+  assert.equal((await mia.call('GET', `/api/shops/${shopId}/photos/pp_owner123`)).status, 404);
+  assert.equal((await mia.call('PUT', `/api/shops/${shopId}/photos/pp_owner123`, { data: JPG })).status, 403);
+  assert.equal((await mia.call('DELETE', `/api/shops/${shopId}/photos/pp_owner123`)).status, 403);
+  // 사장 알림함에 '사진이 왔어요'
+  const n = await env.DB.prepare("SELECT title FROM notices WHERE title = '사진이 왔어요'").all();
+  assert.equal(n.results.length, 1);
+  assert.equal((await own.call('DELETE', `/api/shops/${shopId}/photos/pp_abc12345`)).status, 200);
+  assert.equal((await own.call('GET', `/api/shops/${shopId}/photos/pp_abc12345`)).status, 404);
+});
+
+test('인스타: 앱 등록 전엔 준비 중, 연결은 사장만, 토큰은 암호화·화면에 안 감, 게시 후 공개 주소 삭제', async () => {
+  const { env, own, mia, shopId } = await setup();
+  assert.equal((await own.call('GET', `/api/shops/${shopId}/insta`)).json.ready, false);
+  assert.equal((await own.call('POST', `/api/shops/${shopId}/insta/connect`, {})).status, 503);
+  env.IG_APP_ID = '1234567890';
+  env.IG_APP_SECRET = 'ig-app-secret-xyz';
+  assert.equal((await mia.call('POST', `/api/shops/${shopId}/insta/connect`, {})).status, 403);
+  const cn = await own.call('POST', `/api/shops/${shopId}/insta/connect`, {});
+  const u = new URL(cn.json.url);
+  assert.equal(u.host, 'www.instagram.com');
+  assert.equal(u.searchParams.get('redirect_uri'), `${ORIGIN}/api/insta/callback`);
+  assert.ok(!cn.text.includes('ig-app-secret'));
+  const state = u.searchParams.get('state');
+  const calls = [];
+  let fetched = null;
+  env.IG_FETCH = async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    const j = (o) => new Response(JSON.stringify(o), { status: 200 });
+    if (String(url).startsWith('https://api.instagram.com/oauth/access_token')) return j({ data: [{ access_token: 'SHORT-TOKEN', user_id: '1' }] });
+    if (String(url).includes('/access_token?grant_type=ig_exchange_token')) return j({ access_token: 'LONG-TOKEN-SECRET', expires_in: 5183944 });
+    if (String(url).includes('/me?fields')) return j({ user_id: '17841400000000001', username: 'seoul.sikdang' });
+    if (String(url).endsWith('/media')) {
+      const img = JSON.parse(init.body).image_url;
+      const path = new URL(img).pathname;
+      const r = await app.request(`${ORIGIN}${path}`, {}, env); // 인스타가 사진을 가져감
+      fetched = { status: r.status, type: r.headers.get('content-type') };
+      return j({ id: 'CONTAINER1' });
+    }
+    if (String(url).includes('CONTAINER1?fields=status_code')) return j({ status_code: 'FINISHED' });
+    if (String(url).endsWith('/media_publish')) return j({ id: 'MEDIA99' });
+    return new Response('{}', { status: 404 });
+  };
+  // 다른 사람(직원)이 state를 들고 와도 안 됨
+  const bad = await mia.call('GET', `/api/insta/callback?code=AQCodeXYZ123&state=${state}`);
+  assert.match(bad.headers.get('location'), /insta=expired/);
+  // state는 한 번뿐 → 새로 시작
+  const cn2 = await own.call('POST', `/api/shops/${shopId}/insta/connect`, {});
+  const st2 = new URL(cn2.json.url).searchParams.get('state');
+  const cb = await own.call('GET', `/api/insta/callback?code=AQCodeXYZ123%23_&state=${st2}`);
+  assert.equal(cb.status, 302);
+  assert.match(cb.headers.get('location'), /insta=ok/);
+  const row = await env.DB.prepare('SELECT * FROM insta_links').first();
+  assert.ok(!row.token_enc.includes('LONG-TOKEN'));
+  const info = await own.call('GET', `/api/shops/${shopId}/insta`);
+  assert.equal(info.json.linked, true);
+  assert.equal(info.json.username, 'seoul.sikdang');
+  assert.ok(!info.text.includes('TOKEN'));
+  // 직원은 '직접 올림'이 꺼져 있으면 게시 불가
+  assert.equal((await mia.call('POST', `/api/shops/${shopId}/insta/post`, { data: JPG, caption: 'x' })).status, 403);
+  const post = await own.call('POST', `/api/shops/${shopId}/insta/post`, { data: JPG, caption: 'Heute frisch: Kimchijeon' });
+  assert.equal(post.status, 200, JSON.stringify(post.json));
+  assert.equal(post.json.mediaId, 'MEDIA99');
+  assert.deepEqual(fetched, { status: 200, type: 'image/jpeg' });
+  const pubCall = calls.find((x) => x.url.endsWith('/media_publish'));
+  assert.equal(pubCall.init.headers.Authorization, 'Bearer LONG-TOKEN-SECRET');
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM photo_links').first()).n, 0);
+  // 끊기
+  assert.equal((await mia.call('DELETE', `/api/shops/${shopId}/insta`)).status, 403);
+  assert.equal((await own.call('DELETE', `/api/shops/${shopId}/insta`)).status, 200);
+  assert.equal((await own.call('POST', `/api/shops/${shopId}/insta/post`, { data: JPG, caption: 'x' })).json.error, 'not-linked');
+});
+
+test('인스타: 토큰 자동 연장과 지난 공개 주소 정리', async () => {
+  const { instaMaintain, seal, unseal } = await import('../src/insta.js');
+  const env = { DB: makeDb(), IG_APP_ID: '1', IG_APP_SECRET: 's3cret' };
+  const db = env.DB;
+  await db.prepare("INSERT INTO users (id, email, name, created_at) VALUES ('us_1','a@b.de','', '2026-01-01')").run();
+  await db.prepare("INSERT INTO shops (id, name, created_at) VALUES ('sh_1','A','2026-01-01')").run().catch(async () => db.prepare("INSERT INTO shops (id, name, owner_id, created_at) VALUES ('sh_1','A','us_1','2026-01-01')").run());
+  const at = '2026-12-09T12:00:00.000Z';
+  await db.prepare('INSERT INTO insta_links VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind('sh_1', '178', 'a', await seal(env, 'OLD'), '2026-12-15T00:00:00.000Z', '2026-12-01T00:00:00.000Z', 'us_1', '2026-10-01').run();
+  await db.prepare('INSERT INTO photo_links VALUES (?, ?, ?, ?)').bind('h1', 'sh_1', 'x', '2026-12-09T11:00:00.000Z').run();
+  const n = await instaMaintain(env, db, async (url) => {
+    assert.match(String(url), /refresh_access_token\?grant_type=ig_refresh_token&access_token=OLD/);
+    return new Response(JSON.stringify({ access_token: 'NEW', expires_in: 5184000 }), { status: 200 });
+  }, at);
+  assert.equal(n, 1);
+  const row = await db.prepare('SELECT token_enc, expires_at FROM insta_links').first();
+  assert.equal(await unseal(env, row.token_enc), 'NEW');
+  assert.equal(row.expires_at.slice(0, 10), '2027-02-07');
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM photo_links').first()).n, 0);
+});

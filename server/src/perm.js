@@ -115,6 +115,13 @@ export const OPS = {
     if (!slot || slot.memberId !== who.key) throw opError('not-my-slot');
     s.swaps.push({ id: a.id, slotId: slot.id, kind: ['swap', 'give', 'sick'].includes(a.kind) ? a.kind : 'give', from: who.key, to: typeof a.to === 'string' ? a.to.slice(0, 40) : null, taker: null, status: 'asked', reason: ['', 'sick', 'personal'].includes(a.reason) ? a.reason : '', at: who.at, by: who.name, note: str(a.note, 200), decidedAt: '' });
   },
+  'photo.add'(s, a, who) {
+    // 직원이 찍어 보낸 사진 → 사장(마케팅 담당) 화면의 '올릴 사진'. 사진 원본은 /photos/<id>로 따로 올린다
+    if (typeof a.pid !== 'string' || !/^[a-z]{2}_[A-Za-z0-9_-]{6,40}$/.test(a.pid) || s.photoPosts.some((p) => p.id === a.pid)) throw opError('photo');
+    if (!isDay(a.day)) throw opError('dates');
+    const cap = str(a.caption, 1000);
+    s.photoPosts.push({ id: a.pid, at: who.at, day: a.day, by: who.name, role: who.role, note: str(a.note, 120), caption: cap, draft: cap, lang: a.lang === 'ko' ? 'ko' : 'de', status: 'new', postedAt: '', ai: false, photo: true });
+  },
   'swap.take'(s, a, who) {
     const w = s.swaps.find((x) => x.id === a.ref);
     if (!w || w.status !== 'asked' || w.from === who.key || (w.to && w.to !== who.key)) throw opError('cannot-take');
@@ -143,5 +150,5 @@ export function applyOp(state, rop) {
 }
 
 // 사장만 하는 일 (직원이 부르면 403)
-export const OWNER_ONLY = new Set(['state.put', 'invite', 'member.update', 'member.remove', 'export', 'shop.delete', 'backups']);
+export const OWNER_ONLY = new Set(['state.put', 'invite', 'member.update', 'member.remove', 'export', 'shop.delete', 'backups', 'insta.link']);
 export const can = (member, action) => Boolean(member) && (member.role === 'owner' || !OWNER_ONLY.has(action));

@@ -57,6 +57,7 @@ export function diffToOps(prev, next, me) {
   for (const w of added(prev.swaps, next.swaps)) if (w.from === me) ops.push({ type: 'swap.ask', args: { slotId: w.slotId, kind: w.kind, to: w.to, reason: w.reason, note: w.note } });
   const pw = byId(prev.swaps);
   for (const w of next.swaps || []) { const p = pw.get(w.id); if (p && p.status === 'asked' && w.status === 'accepted' && w.taker === me) ops.push({ type: 'swap.take', args: { ref: w.id } }); }
+  for (const p of added(prev.photoPosts, next.photoPosts)) ops.push({ type: 'photo.add', args: { pid: p.id, day: p.day, note: p.note, caption: p.caption, lang: p.lang } });
   // 그 밖의 변화(설정·메뉴 등)는 직원이 서버에 저장할 수 없다
   for (const k of ['menus', 'ingredients', 'fixedCosts', 'team', 'shiftPlan', 'profile']) if (JSON.stringify(prev[k]) !== JSON.stringify(next[k])) unsupported += 1;
   return { ops, unsupported };
@@ -158,3 +159,55 @@ export async function pushOff(shopId) {
   if (sub) { await apiFetch(`/api/shops/${encodeURIComponent(shopId)}/push`, { method: 'DELETE', body: { endpoint: sub.endpoint } }); await sub.unsubscribe(); }
   return 'off';
 }
+
+// ── 사진 원본: 서버(가게 안에서만). 이 기기 메모리에도 잠깐 둔다 ──
+export function apiPhotoStore(shopId) {
+  const mem = new Map();
+  const base = `/api/shops/${encodeURIComponent(shopId)}/photos/`;
+  const okData = (d) => typeof d === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(d);
+  return {
+    async put(id, data) {
+      if (!okData(data)) throw new Error('bad image');
+      const r = await apiFetch(base + encodeURIComponent(id), { method: 'PUT', body: { data } });
+      if (r.status !== 200) throw new Error(`photo-${r.status}`);
+      mem.set(id, data);
+      return 'server';
+    },
+    async get(id) {
+      if (mem.has(id)) return mem.get(id);
+      const r = await apiFetch(base + encodeURIComponent(id));
+      const d = r.status === 200 && r.json && okData(r.json.data) ? r.json.data : null;
+      if (d) mem.set(id, d);
+      return d;
+    },
+    async del(id) {
+      mem.delete(id);
+      const r = await apiFetch(base + encodeURIComponent(id), { method: 'DELETE' });
+      if (r.status !== 200) throw new Error(`photo-${r.status}`);
+    },
+    has: (id) => mem.has(id),
+  };
+}
+
+// ── 인스타 직접 연결 ──
+const igBase = (shopId) => `/api/shops/${encodeURIComponent(shopId)}/insta`;
+export async function instaInfo(shopId) {
+  const r = await apiFetch(igBase(shopId)).catch(() => null);
+  return r && r.status === 200 ? r.json : { ready: false, linked: false, username: '' };
+}
+export async function instaConnect(shopId) {
+  const r = await apiFetch(`${igBase(shopId)}/connect`, { method: 'POST', body: {} });
+  if (r.status === 200 && r.json && /^https:\/\/www\.instagram\.com\//.test(r.json.url)) return r.json.url;
+  throw Object.assign(new Error('connect'), { code: (r.json && r.json.error) || `http-${r.status}` });
+}
+export async function instaUnlink(shopId) {
+  const r = await apiFetch(igBase(shopId), { method: 'DELETE' });
+  return r.status === 200;
+}
+export async function instaPost(shopId, data, caption) {
+  const r = await apiFetch(`${igBase(shopId)}/post`, { method: 'POST', body: { data, caption } });
+  if (r.status === 200) return r.json.mediaId || '';
+  throw Object.assign(new Error('post'), { code: (r.json && r.json.error) || `http-${r.status}` });
+}
+export const INSTA_BACK = { ok: '인스타 계정을 연결했어요. 이제 사진 카드에서 바로 올릴 수 있어요.', denied: '인스타 연결을 취소했어요.', expired: '연결 시간이 지났어요. 다시 눌러 주세요.', owner: '인스타 연결은 사장님만 할 수 있어요.', login: '로그인한 뒤 다시 연결해 주세요.', fail: '인스타 연결에 실패했어요. 비즈니스(프로페셔널) 계정인지 확인하고 다시 해 주세요.' };
+export const INSTA_ERR = { 'not-linked': '인스타가 아직 연결되지 않았어요. 마케팅 → 채널에서 연결해 주세요.', 'token-expired': '인스타 연결이 만료됐어요. 마케팅 → 채널에서 다시 연결해 주세요.', 'ig-slow': '인스타가 사진을 아직 처리 중이에요. 몇 분 뒤 인스타 앱에서 올라갔는지 먼저 확인해 주세요.', 'ig-error': '인스타가 게시를 거절했어요. 사진 비율이나 캡션을 확인해 주세요.', 'owner-only': '올리기 권한이 없어요.', image: '사진 형식이 맞지 않아요.', caption: '캡션이 너무 길어요 (2,200자까지).' };

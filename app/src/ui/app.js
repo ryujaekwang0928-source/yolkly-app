@@ -49,7 +49,7 @@ import { CITIES, onlyCity } from '../rules/places.js';
 import { cleanRuleUpdates } from '../rules/updates.js';
 import { emptyState, normalize, DEPARTMENTS, sourceStats, newId, upsertMenu } from '../store/schema.js';
 import { localRepo, memoryRepo, dbRepo, createSaver, demoSafe, photoStore, hasContent } from '../store/repo.js';
-import { apiFetch, probe, apiRepo, serverSample, pushSupport, pushState, pushOn, pushOff } from '../store/api.js';
+import { apiFetch, probe, apiRepo, serverSample, pushSupport, pushState, pushOn, pushOff, apiPhotoStore, instaInfo, instaConnect, instaUnlink, instaPost, INSTA_BACK, INSTA_ERR } from '../store/api.js';
 import { authView, AUTH_ERR } from './views/auth.js';
 import { marketingView, marketingHomeTile } from './views/marketing.js';
 import { aiButton, aiSheetHtml, navHtml, nowView, approveView, recordsView, shopView, meView, dutyView, approvalCount, tabOf, isOwner as v6Owner, OWNER_TABS, STAFF_TABS, PARENT } from './views/v6.js';
@@ -75,7 +75,7 @@ let sample = null;
 let dbh = null; // 공유 저장소 손잡이 (사진 원본용)
 let downloads = null; // 파일 내려받기 (사진 저장)
 let mcp = null; // 사장님 claude.ai 커넥터 (Windsor·Cloudinary)
-const photos = photoStore(() => dbh, () => Boolean(ui.demo));
+let photos = photoStore(() => dbh, () => Boolean(ui.demo));
 let aiImages = false;
 const ui = { sheet: null, taxYear: null, startStep: 0, inStart: false, unmount: null, verifyFilter: 'all', reviewer: '', intakeBusy: null, briefBusy: null, chatBusy: null, briefTried: new Set(), guideOpen: false, draftQ: '', resetArmed: 0 };
 try { ui.reviewer = localStorage.getItem('gage-reviewer') || ''; } catch { /* 저장소 없음 */ }
@@ -862,6 +862,20 @@ document.body.addEventListener('click', async (e) => {
       })();
       return;
     }
+    case 'insta-connect': {
+      if (!ui.web || ui.web.role !== 'owner') return;
+      t.disabled = true;
+      try { location.href = await instaConnect(ui.web.shopId); } catch (err) { t.disabled = false; toast(err.code === 'not-configured' ? '인스타 앱 등록이 아직 안 끝났어요 (서버 설정 필요).' : '연결을 시작하지 못했어요. 다시 해 주세요.'); }
+      return;
+    }
+    case 'insta-unlink': {
+      if (!ui.web || ui.web.role !== 'owner') return;
+      if (t.dataset.go !== '1') { ui.igUnlink = true; return render(); }
+      ui.igUnlink = false;
+      if (await instaUnlink(ui.web.shopId).catch(() => false)) { ui.insta = { ...ui.insta, linked: false, username: '' }; toast('인스타 연결을 끊었어요. 인스타 설정 → 웹사이트 권한에서도 지울 수 있어요.'); } else toast('끊지 못했어요. 다시 해 주세요.');
+      return render();
+    }
+    case 'insta-unlink-no': ui.igUnlink = false; return render();
     case 'push-on': case 'push-off': {
       if (!ui.web) return;
       ui.push = { ...(ui.push || {}), busy: true }; render();
@@ -1166,8 +1180,10 @@ document.body.addEventListener('click', async (e) => {
     case 'pp-insta': {
       const me = activeMember(state);
       if (!PP.canPublish(state, me)) return toast('인스타에 올리는 건 사장님(또는 직접 올리기를 맡은 담당)만 할 수 있어요.');
-      if (!state.settings.insta) return toast('마케팅 → 채널에 가게 인스타 계정 이름을 먼저 적어 주세요.');
-      if (!mcp) return toast('이 화면에서는 커넥터를 쓸 수 없어요. claude.ai에서 대시보드를 열어 주세요. 그동안은 [내보내기]를 쓰세요.');
+      if (ui.web) {
+        if (!ui.insta || !ui.insta.linked) return toast(INSTA_ERR['not-linked']);
+      } else if (!state.settings.insta) return toast('마케팅 → 채널에 가게 인스타 계정 이름을 먼저 적어 주세요.');
+      if (!ui.web && !mcp) return toast('이 화면에서는 커넥터를 쓸 수 없어요. claude.ai에서 대시보드를 열어 주세요. 그동안은 [내보내기]를 쓰세요.');
       if (t.dataset.go !== '1') { ui.ppConfirm = t.dataset.id; return render(); }
       if ((ui.ppBusy || {})[t.dataset.id]) return;
       return postToInsta(t.dataset.id);
@@ -1630,7 +1646,9 @@ async function bootWeb() {
   const qs = new URLSearchParams(location.search);
   const token = qs.get('t');
   const invite = qs.get('invite');
-  if (token || invite) history.replaceState(null, '', '/' + location.hash);
+  const igBack = qs.get('insta');
+  if (token || invite || igBack) history.replaceState(null, '', '/' + location.hash);
+  if (igBack && INSTA_BACK[igBack]) setTimeout(() => toast(INSTA_BACK[igBack]), 600);
   if (token) {
     ui.auth = { step: 'busy', text: '들어가는 중…' };
     render();
@@ -1676,6 +1694,9 @@ async function openShop(shop, me) {
   ui.web = { shopId: shop.id, role: r.json.role, email: me.user.email, shops: me.shops };
   ui.auth = null;
   loadWebMembers();
+  photos = apiPhotoStore(shop.id);
+  ui.insta = { ready: false, linked: false, username: '' };
+  instaInfo(shop.id).then((x) => { ui.insta = x; if (['marketing', 'now', 'today'].includes(route())) render(); });
   ui.push = { support: pushSupport(), state: 'off' };
   if (ui.push.support === 'yes') pushState().then((st) => { ui.push.state = st; if (route() === 'shop') render(); });
   ui.inStart = r.json.role === 'owner' && !hasContent(state) && !state.profile.ownerName;
@@ -1811,6 +1832,7 @@ const MCP_HELP = {
 };
 function mcpMsg(err, name, step) {
   const code = (err && err.code) || 'upstream_error';
+  if (code === 'web_msg') return String(err.message || '').slice(0, 160);
   if (MCP_HELP[code]) return MCP_HELP[code](name);
   if (code === 'tool_error') { const m = String(err.message || '').replace(/\s+/g, ' ').slice(0, 140); return `${step === 'post' ? '인스타가 거절했어요' : `${name} 오류`}: ${m}`; }
   if (step === 'post') return '올라갔는지 확실하지 않아요. 인스타 앱에서 확인한 뒤 필요하면 다시 눌러 주세요.';
@@ -1837,6 +1859,20 @@ async function postToInsta(id) {
   busy('사진 맞추는 중…');
   let data;
   try { data = await cropForInsta(await photos.get(id)); } catch { return fail('crop', { code: 'no_photo' }, '사진'); }
+  if (ui.web) {
+    const handle = (ui.insta && ui.insta.username) || state.settings.insta;
+    busy(`@${handle}에 올리는 중…`);
+    let mediaId = '';
+    try { mediaId = await instaPost(ui.web.shopId, data, cap); } catch (err) {
+      if (err.code === 'not-linked' || err.code === 'token-expired') ui.insta = { ...ui.insta, linked: false };
+      return fail('post', { code: 'web_msg', message: INSTA_ERR[err.code] || '인스타에 올리지 못했어요. 잠시 뒤 다시 해 주세요.' }, '인스타');
+    }
+    ui.ppBusy = { ...(ui.ppBusy || {}) }; delete ui.ppBusy[id];
+    const w = who();
+    commitUndoable(withLog(PP.markPhotoPosted(state, id, { at: new Date().toISOString(), by: w.by, caption: cap, via: 'insta', mediaId }), `인스타 게시 @${handle}: ${(p0.note || p0.subject || '사진').slice(0, 30)}`, w), `@${handle}에 올렸어요! 인스타 앱에서 확인해 보세요.`);
+    logAI('insta-post', performance.now(), true, []);
+    return;
+  }
   // 2) 인스타 계정
   busy('인스타 계정 확인 중…');
   let account;
@@ -1878,7 +1914,7 @@ async function postToInsta(id) {
 // 지난 사진 원본 지우기 (사장 화면, 저장소를 다 받은 뒤에만)
 let photoSweep = '';
 function sweepPhotos() {
-  if (ui.demo || !ui.ready || !dbh || photoSweep === ctx.today || activeMember(state).role !== 'owner') return;
+  if (ui.demo || !ui.ready || !(dbh || ui.web) || photoSweep === ctx.today || activeMember(state).role !== 'owner') return;
   photoSweep = ctx.today;
   const old = PP.expiredPhotos(state, ctx.today);
   if (!old.length) return;

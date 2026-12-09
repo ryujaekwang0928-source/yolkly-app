@@ -18,7 +18,9 @@ function newSheet(ctx) {
 
 // 인스타에 바로: 계정이 적혀 있고 올릴 권한이 있을 때. 두 번 눌러야 올라간다 (공개 게시라서)
 function instaRow(ctx, p) {
-  const s = ctx.state; const h = s.settings.insta;
+  const s = ctx.state;
+  const ig = ctx.ui.insta;
+  const h = ctx.ui.web ? (ig && ig.linked ? ig.username : '') : s.settings.insta;
   if (!h) return '';
   const me = activeMember(s);
   if (!canPublish(s, me)) return `<p class="small muted">@${esc(h)} · 준비가 끝나면 사장님이 올려요.</p>`;
@@ -42,7 +44,7 @@ function card(ctx, p) {
     ${warn.length ? `<p class="small">${warn.map((i) => `<span class="stag st-soon">! ${esc(i.msg)}</span>`).join(' ')}</p>` : ''}
     ${instaRow(ctx, p)}
     <div class="row-actions">
-      <button class="btn small ${ctx.state.settings.insta ? 'ghost' : 'primary'}" data-act="pp-share" data-id="${esc(p.id)}">사진·캡션 내보내기</button>
+      <button class="btn small ${(ctx.ui.web ? ctx.ui.insta && ctx.ui.insta.linked : ctx.state.settings.insta) ? 'ghost' : 'primary'}" data-act="pp-share" data-id="${esc(p.id)}">사진·캡션 내보내기</button>
       ${ctx.ai && ctx.aiImages ? `<button class="btn small ghost" data-act="pp-ai" data-id="${esc(p.id)}">AI로 다시 쓰기</button>` : ''}
     </div>
     <div class="row-actions"><button class="btn small" data-act="pp-done" data-id="${esc(p.id)}">올렸음</button><button class="btn small ghost" data-act="pp-skip" data-id="${esc(p.id)}">안 올림</button></div>

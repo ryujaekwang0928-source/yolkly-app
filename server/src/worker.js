@@ -9,6 +9,8 @@ import { loadState, saveFull, saveOp, backups, Conflict } from './store.js';
 import { staffProjection, resolveOp, can, OpError } from './perm.js';
 import { runAi, DAILY } from './ai.js';
 import { noticesFromOp, noticesFromSave, saveNotices, deliverDue, getVapid } from './notify.js';
+import { PHOTO_ID, okImage, putPhoto, getPhoto, delPhoto, dataBytes } from './photos.js';
+import { IgError, igReady, startLink, takeState, finishLink, saveLink, linkInfo, unlink, tempLink, readTempLink, publish, instaMaintain } from './insta.js';
 
 const SESSION_DAYS = 30;
 // 응답을 먼저 보내고 뒤에서 마저 하기 (Workers 의 waitUntil, 테스트에서는 그냥 기다림)
@@ -309,6 +311,89 @@ app.post('/api/notices/seen', needUser, async (c) => {
   return c.json({ ok: true });
 });
 
+// ── 사진 원본 (가게 안에서만) ──
+app.put('/api/shops/:shop/photos/:id', needUser, needMember, async (c) => {
+  const id = c.req.param('id');
+  const { data } = await c.req.json().catch(() => ({}));
+  if (!PHOTO_ID.test(id)) return c.json({ error: 'id' }, 400);
+  if (!okImage(data)) return c.json({ error: 'image' }, 400);
+  const r = await putPhoto(c.env.DB, c.req.param('shop'), c.get('member'), id, data);
+  return r === 'ok' ? c.json({ ok: true }) : c.json({ error: 'forbidden' }, 403);
+});
+app.get('/api/shops/:shop/photos/:id', needUser, needMember, async (c) => {
+  const d = PHOTO_ID.test(c.req.param('id')) ? await getPhoto(c.env.DB, c.req.param('shop'), c.get('member'), c.req.param('id')) : null;
+  return d ? c.json({ data: d }) : c.json({ error: 'not-found' }, 404);
+});
+app.delete('/api/shops/:shop/photos/:id', needUser, needMember, async (c) => {
+  if (!PHOTO_ID.test(c.req.param('id'))) return c.json({ error: 'id' }, 400);
+  const r = await delPhoto(c.env.DB, c.req.param('shop'), c.get('member'), c.req.param('id'));
+  return r === 'ok' ? c.json({ ok: true }) : c.json({ error: 'forbidden' }, 403);
+});
+
+// ── 인스타 직접 연결 ──
+const igMsg = (e) => (e instanceof IgError ? e.code : 'server');
+app.get('/api/shops/:shop/insta', needUser, needMember, async (c) => c.json(await linkInfo(c.env, c.env.DB, c.req.param('shop'))));
+app.post('/api/shops/:shop/insta/connect', needUser, needMember, only('insta.link'), async (c) => {
+  if (!igReady(c.env)) return c.json({ error: 'not-configured' }, 503);
+  return c.json({ url: await startLink(c.env, c.env.DB, new URL(c.req.url).origin, c.req.param('shop'), c.get('user').id) });
+});
+app.delete('/api/shops/:shop/insta', needUser, needMember, only('insta.link'), async (c) => {
+  await unlink(c.env.DB, c.req.param('shop'));
+  await audit(c.env.DB, c.req.param('shop'), c.get('user').id, 'insta.unlink');
+  return c.json({ ok: true });
+});
+// 인스타 로그인에서 돌아오는 곳 (브라우저가 직접 여는 GET, 같은 사람의 세션 쿠키가 있어야 한다)
+app.get('/api/insta/callback', async (c) => {
+  const back = (r) => c.redirect(`/?insta=${r}#marketing`, 302);
+  const user = c.get('user');
+  if (!user) return back('login');
+  if (c.req.query('error')) return back('denied');
+  const shopId = await takeState(c.env.DB, c.req.query('state'), user.id);
+  if (!shopId) return back('expired');
+  const m = await c.env.DB.prepare('SELECT role FROM members WHERE shop_id = ? AND user_id = ?').bind(shopId, user.id).first();
+  if (!m || m.role !== 'owner') return back('owner');
+  try {
+    const l = await finishLink(c.env, new URL(c.req.url).origin, c.req.query('code'), c.env.IG_FETCH || fetch);
+    await saveLink(c.env, c.env.DB, shopId, user.id, l);
+    await audit(c.env.DB, shopId, user.id, 'insta.link');
+    return back('ok');
+  } catch (e) {
+    console.error('insta link', e.code, e.detail);
+    return back('fail');
+  }
+});
+// 게시: 사장, 또는 사장이 '담당이 직접 올림'을 켠 마케팅 담당. 화면에서 두 번 눌러야 여기로 온다.
+app.post('/api/shops/:shop/insta/post', needUser, needMember, async (c) => {
+  const shopId = c.req.param('shop');
+  const member = c.get('member');
+  const { data, caption } = await c.req.json().catch(() => ({}));
+  if (member.role !== 'owner') {
+    const { state } = await loadState(c.env.DB, shopId);
+    const mine = (state.team || []).find((t) => t.id === member.member_key);
+    if (!(state.settings.mkPost === 'delegate' && (member.delegated || []).includes('marketing') && mine && mine.marketing)) return c.json({ error: 'owner-only' }, 403);
+  }
+  if (!okImage(data) || !data.startsWith('data:image/jpeg')) return c.json({ error: 'image' }, 400);
+  if (typeof caption !== 'string' || caption.length > 2200) return c.json({ error: 'caption' }, 400);
+  const link = await tempLink(c.env.DB, new URL(c.req.url).origin, shopId, data);
+  try {
+    const mediaId = await publish(c.env, c.env.DB, shopId, link.url, caption, c.env.IG_FETCH ? { fetcher: c.env.IG_FETCH, sleep: async () => {} } : {});
+    await audit(c.env.DB, shopId, c.get('user').id, 'insta.post');
+    return c.json({ ok: true, mediaId });
+  } catch (e) {
+    console.error('insta post', e.code, e.detail);
+    return c.json({ error: igMsg(e) }, e instanceof IgError && ['not-linked', 'token-expired'].includes(e.code) ? 409 : 502);
+  } finally {
+    await link.drop();
+  }
+});
+// 인스타가 사진을 가져가는 몇 분짜리 공개 주소 (로그인 없이, 추측할 수 없는 토큰)
+app.get('/api/p/:file', async (c) => {
+  const d = await readTempLink(c.env.DB, c.req.param('file').replace(/\.jpg$/, ''));
+  if (!d) return c.text('gone', 404);
+  const { type, bytes } = dataBytes(d);
+  return new Response(bytes, { headers: { 'Content-Type': type, 'Content-Length': String(bytes.length), 'Cache-Control': 'no-store' } });
+});
+
 app.all('/api/*', (c) => c.json({ error: 'not-found' }, 404));
 
 // 나머지는 정적 앱 (Workers Assets)
@@ -323,5 +408,5 @@ export { app };
 export default {
   fetch: app.fetch,
   // 10분마다: 피크가 끝나 보낼 때가 된 알림을 깨운다
-  async scheduled(event, env, ctx) { ctx.waitUntil(deliverDue(env, env.DB)); },
+  async scheduled(event, env, ctx) { ctx.waitUntil(Promise.allSettled([deliverDue(env, env.DB), instaMaintain(env, env.DB)])); },
 };

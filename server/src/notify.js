@@ -37,6 +37,10 @@ export function noticesFromOp(state, rop) {
     const sick = rop.args.kind === 'sick';
     out.push(...ownerKeys(state).map((k) => ({ to: k, title: sick ? '아파서 빠져요' : '근무 바꾸기 요청', body: `${who}${sick ? ' · 대신할 사람이 필요해요' : ''}`, link: '#approve', urgent: sick })));
   }
+  if (rop.type === 'photo.add') {
+    const to = [...new Set([...ownerKeys(state), ...(state.team || []).filter((m) => m.marketing && m.id !== rop.who.key).map((m) => m.id)])];
+    out.push(...to.map((k) => ({ to: k, title: '사진이 왔어요', body: `${who}${rop.args.note ? ` · ${String(rop.args.note).slice(0, 40)}` : ''}`, link: '#marketing', urgent: false })));
+  }
   if (rop.type === 'swap.take') out.push(...ownerKeys(state).map((k) => ({ to: k, title: '근무 대신하기', body: `${who} 님이 맡겠다고 했어요 · 승인만 남음`, link: '#approve', urgent: false })));
   return out;
 }
