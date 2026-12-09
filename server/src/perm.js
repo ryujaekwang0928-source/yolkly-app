@@ -26,7 +26,7 @@ export function staffProjection(state, member) {
       activeMember: me,
       ...(marketing ? pick(s.settings, ['insta', 'instaPro', 'mkPost']) : {}),
     },
-    team: s.team.map((m) => pick(m, ['id', 'name', 'role', 'marketing'])),
+    team: [...s.team.map((m) => pick(m, ['id', 'name', 'role', 'marketing'])), ...(s.team.some((m) => m.id === me) ? [] : [{ id: me, name: myName || '나', role: 'staff', marketing }])],
     shiftPlan: s.shiftPlan,
     availability: s.availability[me] ? { [me]: s.availability[me] } : {},
     // 다른 사람의 근무 바꾸기는 보이되, 사유와 메모는 본인 것만

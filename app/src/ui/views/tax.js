@@ -41,11 +41,13 @@ function certTag(c) {
 
 // 세무 처리의 반복 순서. 누가 하느냐에 따라 사장님이 할 단계의 이름이 달라진다.
 // 상태 5단계. 색은 상태에만 쓴다(세목은 줄 이름으로만 구분). 흐리게 하는 기준은 '시간'이 아니라 '끝남'.
-export const STATUS = { done: '끝', doing: '진행 중', soon: '임박', late: '지남', idle: '아직' };
-const RANK = { late: 5, soon: 4, doing: 3, idle: 2, done: 1 };
+export const STATUS = { done: '끝', doing: '진행 중', soon: '임박', late: '지남', idle: '아직', pre: '쓰기 전' };
+const RANK = { late: 5, soon: 4, doing: 3, idle: 2, done: 1, pre: 0 };
 export function statusOf(state, ev, today) {
   const n = stepOf(state, ev);
   if (n >= stepsOf(ev).length) return 'done';
+  const joined = state.profile && state.profile.joinedOn;
+  if (joined && ev.date < joined) return 'pre'; // Yolkly를 쓰기 전 기한: 빨갛게 몰지 않는다
   if (ev.date < today) return 'late';
   if (daysBetween(today, ev.date) <= SOON_DAYS) return 'soon';
   if (n > 0) return 'doing';
@@ -57,7 +59,7 @@ export function worstStatus(state, evs, today) {
   return w;
 }
 const TL_SHORT = { vat: '부가세', income: '소득·법인세', trade: '영업세', payroll: '근로소득세', social: '사회보험', annual: '연간 신고' };
-const MARK = { done: '✓', doing: '●', soon: '!', late: '!', idle: '' };
+const MARK = { done: '✓', doing: '●', soon: '!', late: '!', idle: '', pre: '' };
 
 export function stepsOf(ev) {
   if (ev.kind === 'pay' && ev.who !== 'both') return ['금액 확인 (통지서)', '계좌 잔액 확인', '납부'];
@@ -98,7 +100,7 @@ export function eventCard(ev, state, today) {
   const est = state ? estimate(state.profile, ev) : null;
   return `<li class="evc st-${st}">
     <div class="evc-d"><b>${d}</b><span>${wd ? wd[1] : ''}</span></div>
-    <div class="evc-m has-tip"><p class="ev-t">${esc(ev.title)}${st !== 'idle' ? ` <span class="stag st-${st}">${MARK[st]} ${STATUS[st]}</span>` : ''}</p>${bang(factHtml(ev.facts, ev), '근거 보기')}
+    <div class="evc-m has-tip"><p class="ev-t">${esc(ev.title)}${st !== 'idle' ? ` <span class="stag st-${st === 'pre' ? 'idle' : st}">${MARK[st]} ${STATUS[st]}</span>` : ''}</p>${bang(factHtml(ev.facts, ev), '근거 보기')}
       <p class="ev-sub"><span class="who">${esc(whoText(ev))}</span>${certTag(ev.certainty)}${est ? ` <span class="est">대략 ${formatEuro(est.cents)}</span>` : ''}</p>
       <p class="ev-de">${esc(GROUP[ev.group].name)} · ${esc(ev.de)}${ev.note ? ` · ${esc(ev.note)}` : ''}</p>
       ${state ? stepper(state, ev) : ''}</div>
@@ -186,7 +188,7 @@ export function taxView(ctx) {
   const monthCard = carousel('tax-car', slides, { start: startI, sync: 'tax', label: `${year}년 달별 할 일` });
   // 히어로: 오늘 기준 가장 가까운 '아직 안 끝난' 일
   const up = upcomingEvents(p, today).filter((e) => stepOf(s, e) < stepsOf(e).length);
-  const lateOnes = generateTaxLoop(p, thisYear).events.filter((e) => e.date < today && stepOf(s, e) < stepsOf(e).length && e.date >= `${thisYear}-${today.slice(5, 7) === '01' ? '01' : String(Number(today.slice(5, 7)) - 1).padStart(2, '0')}-01`);
+  const lateOnes = generateTaxLoop(p, thisYear).events.filter((e) => e.date < today && !(p.joinedOn && e.date < p.joinedOn) && stepOf(s, e) < stepsOf(e).length && e.date >= `${thisYear}-${today.slice(5, 7) === '01' ? '01' : String(Number(today.slice(5, 7)) - 1).padStart(2, '0')}-01`);
   const focus = lateOnes[0] || up[0];
   let hero = '';
   if (focus) {
@@ -194,7 +196,7 @@ export function taxView(ctx) {
     const est = estimate(p, focus);
     const fst = statusOf(s, focus, today);
     hero = `<div class="txh st-${fst}">
-      <div class="txh-top"><span class="txh-k"><span class="stag st-${fst}">${MARK[fst]} ${STATUS[fst]}</span> ${esc(GROUP[focus.group].name)}</span><span class="txh-dd">${dd === 0 ? "D-Day" : dd > 0 ? `D-${dd}` : `D+${-dd}`}</span></div>
+      <div class="txh-top"><span class="txh-k"><span class="stag st-${fst === 'pre' ? 'idle' : fst}">${MARK[fst]} ${STATUS[fst]}</span> ${esc(GROUP[focus.group].name)}</span><span class="txh-dd">${dd === 0 ? "D-Day" : dd > 0 ? `D-${dd}` : `D+${-dd}`}</span></div>
       <h2 class="txh-t">${esc(focus.title)}</h2>
       <p class="txh-d">${esc(koDate(focus.date))} · ${esc(whoText(focus))}</p>
       <div class="txh-amt"><span class="k">예상 납부액</span>${est ? `<b>대략 ${formatEuro(est.cents)}</b><span class="muted small">${esc(est.how)} · 실제 금액은 세무사·통지서 기준</span>` : `<b class="none">아직 모름</b><span class="muted small">작년 금액을 아래 '내 가게 세금 설정'에 넣으면 대략으로 보여 드립니다. 지어내지 않습니다.</span>`}</div>

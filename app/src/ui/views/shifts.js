@@ -181,13 +181,13 @@ function staffView(ctx) {
           <button class="btn small ghost" data-act="sw-why" data-slot="${x.id}">못 나와요</button>
         </div>
         ${ctx.ui.sickFor === x.id ? `<div class="sh-why"><p class="small">이유를 골라 주세요. <b>사장님만</b> 봅니다. 동료에게는 '자리 비었음'만 보여요.</p><div class="row-actions"><button class="btn small primary" data-act="sw-sick" data-slot="${x.id}" data-reason="sick">병가</button><button class="btn small primary" data-act="sw-sick" data-slot="${x.id}" data-reason="personal">개인 사정</button><button class="btn small ghost" data-act="sw-why" data-slot="">닫기</button></div></div>` : ''}
-        <div class="sh-ask"><select class="in sh-m" id="swto-${x.id}" aria-label="부탁할 사람">${others.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select>
+        <div class="sh-ask"><select class="in sh-m" id="swto-${x.id}" aria-label="부탁할 사람"><option value="">동료 고르기</option>${others.filter((m) => m.role !== 'owner').map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select>
           <button class="btn small ghost" data-act="sw-swap" data-slot="${x.id}">에게 부탁</button></div>`}
     </div>`;
   };
   // 결근으로 비어 있고 내가 들어갈 수 있는 근무 (요청 목록에 이미 있으면 거기서 받는다)
   return `${incHtml}
-    <section class="band"><h2 class="tb-h">내 근무 ${mine.length ? `· ${h1(mine.reduce((a, x) => a + slotHours(x), 0))}` : ''}</h2>
+    <section class="band"><h2 class="tb-h">이번 주·다음 주 내 근무 ${mine.length ? `<span class="muted small">${mine.length}번 · ${h1(mine.reduce((a, x) => a + slotHours(x), 0))}</span>` : ''}</h2>
       ${mine.length ? mine.map(row).join('') : '<p class="muted small">이번 주·다음 주에 잡힌 근무가 없어요.</p>'}</section>
     ${leaveSection(ctx, me)}
     <section class="band"><h2 class="tb-h">안 되는 요일</h2><div class="ex">${DOW_KO.map((d, i) => `<button type="button" class="chip" data-act="av-toggle" data-d="${i}" aria-pressed="${no.includes(i)}">${d}</button>`).join('')}</div>

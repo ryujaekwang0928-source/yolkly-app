@@ -4,6 +4,9 @@
 import { vatModeOf, menuEconomics, indexById } from '../core/cost.js';
 import { fence, UNTRUSTED_RULE } from '../guard/guard.js';
 
+// 해시태그는 글자·숫자·밑줄만 (괄호 메모 '(체험)'·띄어쓰기·기호는 뺀다)
+export const hashTag = (t) => String(t || '').replace(/\s*[(（][^)）]*[)）]/g, '').replace(/[^\p{L}\p{N}_]/gu, '');
+
 export function weekKey(iso) {
   const d = new Date(`${iso}T00:00:00Z`);
   const day = (d.getUTCDay() + 6) % 7; // 월=0
@@ -62,8 +65,10 @@ export function postCandidates(state, today) {
 export function captionDraft(c, state, lang = 'de') {
   const c0 = state.profile.city ? String(state.profile.city).replace(/[\s-]+/g, '') : '';
   const city = c0 ? c0[0].toUpperCase() + c0.slice(1) : '';
-  const shop = state.profile.shopName ? state.profile.shopName.replace(/\s+/g, '') : '';
+  const shop = hashTag(state.profile.shopName);
   const tags = [shop && `#${shop}`, city && `#${city}`, city && `#${city}food`].filter(Boolean).join(' ');
+  // 독일어 글에는 메뉴의 독일어 이름을 쓴다 (없으면 원래 이름)
+  if (lang === 'de') { const m = (state.menus || []).find((x) => x.name === c.title); if (m && m.de) c = { ...c, title: m.de }; }
   const T = {
     de: {
       'use-up': `Heute frisch für euch: ${c.title}. Solange der Vorrat reicht!`,

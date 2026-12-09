@@ -62,25 +62,25 @@ export function signals(state, today, { checkPass = true } = {}) {
   const be = breakEven(state);
   const props = priceProposals(state);
   const money = !state.menus.length
-    ? { level: 'warn', text: '메뉴 원가가 아직 없습니다' }
+    ? { level: 'warn', text: '메뉴 원가가 아직 없습니다', short: '메뉴 넣기 전' }
     : be.status === 'loss-per-plate'
-      ? { level: 'bad', text: '팔수록 손해인 상태입니다' }
+      ? { level: 'bad', text: '팔수록 손해인 상태입니다', short: '팔수록 손해' }
       : props.length
-        ? { level: 'warn', text: `${props[0].menu.name} 원가율 ${formatPct(props[0].costRatio)} · 경고선 넘은 메뉴 ${props.length}개` }
+        ? { level: 'warn', text: `${props[0].menu.name} 원가율 ${formatPct(props[0].costRatio)} · 경고선 넘은 메뉴 ${props.length}개`, short: `경고선 넘은 메뉴 ${props.length}개` }
         : be.status === 'ok'
-          ? { level: 'ok', text: `본전까지 하루 ${be.platesPerDayRounded}그릇 · 하루 매출 ${formatEuro(be.revenueGrossDayCents)}` }
-          : { level: 'warn', text: be.status === 'no-fixed-costs' ? '고정비를 넣으면 본전이 보입니다' : '원가가 완성된 메뉴가 없습니다' };
+          ? { level: 'ok', text: `본전까지 하루 ${be.platesPerDayRounded}그릇 · 하루 매출 ${formatEuro(be.revenueGrossDayCents)}`, short: `본전 하루 ${be.platesPerDayRounded}그릇` }
+          : { level: 'warn', text: be.status === 'no-fixed-costs' ? '고정비를 넣으면 본전이 보입니다' : '원가가 완성된 메뉴가 없습니다', short: be.status === 'no-fixed-costs' ? '고정비 넣기 전' : '원가 채우는 중' };
 
   const dl = deadlines(state, today, 45);
   const late = dl.filter((x) => x.late);
   const soon = dl.filter((x) => !x.late && x.days <= SOON_DAYS);
   const due = late.length
-    ? { level: 'bad', text: `기한 지난 일 ${late.length}건 · ${late[0].title}` }
+    ? { level: 'bad', text: `기한 지난 일 ${late.length}건 · ${late[0].title}`, short: `지난 일 ${late.length}건` }
     : soon.length
-      ? { level: 'warn', text: `${SOON_DAYS}일 안 ${soon.length}건 · ${short(soon[0].date)} ${soon[0].title}` }
+      ? { level: 'warn', text: `${SOON_DAYS}일 안 ${soon.length}건 · ${short(soon[0].date)} ${soon[0].title}`, short: `${SOON_DAYS}일 안 ${soon.length}건` }
       : dl.length
-        ? { level: 'ok', text: `다음 기한 ${short(dl[0].date)} ${dl[0].title}` }
-        : { level: 'ok', text: '45일 안에 기한 있는 일이 없습니다' };
+        ? { level: 'ok', text: `다음 기한 ${short(dl[0].date)} ${dl[0].title}`, short: `다음 ${short(dl[0].date)}` }
+        : { level: 'ok', text: '45일 안에 기한 있는 일이 없습니다', short: '45일 안 없음' };
 
   const st = sourceStats(state);
   const q = state.intake.queue.length;

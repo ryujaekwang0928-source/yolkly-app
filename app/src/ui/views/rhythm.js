@@ -8,6 +8,7 @@ import { rail } from '../../advisor/basket.js';
 import { IDEA_STATUS, IDEA_TAG, similarIdeas, enrich, needsResult } from '../../advisor/ideas.js';
 import { formatEuro, formatNum } from '../../core/money.js';
 import { teamOf, activeMember } from './inbox.js';
+import { windowOf } from '../../rhythm/rituals.js';
 
 export const devicesOf = (s) => (s.settings.devices && s.settings.devices.length ? s.settings.devices : DEFAULT_DEVICES);
 
@@ -19,7 +20,7 @@ export function ritualTile(ctx) {
   const manual = ritualsFor(s).filter(([, r]) => r.manual);
   const missed = missedRituals(s, ctx.today, hour);
   const btns = manual.map(([id, r]) => `<button type="button" class="rt-quick" data-act="rt-start" data-id="${id}">${icon(r.icon)}<span>${esc(r.label)}</span></button>`).join('');
-  const missLine = missed.length ? `<p class="rt-miss">${missed.map((m) => `${esc(m.label)} 건너뜀`).join(' · ')} <button type="button" class="link-btn" data-act="rt-start" data-id="${missed[0].id}">지금 하기</button></p>` : '';
+  const missLine = missed.length ? `<p class="rt-miss">${missed.map((m) => `${esc(m.label)} 아직`).join(' · ')} <button type="button" class="link-btn" data-act="rt-start" data-id="${missed[0].id}">지금 하기</button></p>` : '';
   if (cur) {
     const r = RITUALS[cur];
     return { id: 'ritual', size: 'wide', urgency: 99, html: `<div class="rt-hero">
@@ -31,7 +32,7 @@ export function ritualTile(ctx) {
       <div class="rt-quicks">${btns}</div></div>` };
   }
   return { id: 'ritual', size: 'wide', urgency: missed.length ? 75 : 40, html: `<h2 class="tb-h">하루 리듬</h2>${missLine}<div class="rt-quicks">${btns}</div>
-    <p class="muted small">${ritualsFor(s).filter(([, r]) => r.when).map(([id, r]) => `${esc(r.label)} ${isDone(s, ctx.today, id) ? '✓' : `${r.when[0]}시~`}`).join(' · ')}</p>` };
+    <p class="muted small">${ritualsFor(s).filter(([, r]) => r.when).map(([id, r]) => `${esc(r.label)} ${isDone(s, ctx.today, id) ? '✓' : `${windowOf(s, id)[0]}시~`}`).join(' · ')}</p>` };
 }
 
 // ---------- 루틴 시트 ----------

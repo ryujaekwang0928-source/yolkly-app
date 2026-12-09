@@ -267,6 +267,7 @@ function render() {
   const owner = v6Owner(state);
   if (!owner && (r === 'approve' || r === 'records' || r === 'shop')) r = 'now';
   if (owner && (r === 'duty' || r === 'me')) r = 'now';
+  if (ui.web && r === 'trends' && !(ui.trends && ui.trends.month)) r = 'records'; // 웹앱엔 아직 신문 지면이 없다: 빈 화면 대신 기록으로
   if (r === 'now') body = nowView(ctx);
   else if (r === 'approve') body = approveView(ctx);
   else if (r === 'records') body = recordsView(ctx);
@@ -894,6 +895,12 @@ document.body.addEventListener('click', async (e) => {
       if (e) e.focus();
       return;
     }
+    case 'prejoin-all': {
+      const ids = obligationPlan(state, ctx.today).filter((x) => x.task === 'prejoin').map((x) => x.rule.id);
+      if (!ids.length) return;
+      ctx.commit({ ...state, tasks: { ...state.tasks, ...Object.fromEntries(ids.map((id) => [id, 'done'])) } });
+      return toast(`${ids.length}건을 끝낸 것으로 정리했어요. 기록에서 언제든 되돌릴 수 있어요.`);
+    }
     case 'del-ask': ui.del = t.dataset.kind === 'shop' ? 'shop' : 'acct'; return render();
     case 'del-no': ui.del = ''; return render();
     case 'del-go': {
@@ -933,7 +940,7 @@ document.body.addEventListener('click', async (e) => {
     }
     case 'start-home': {
       const el = document.getElementById('st-name');
-      ui.inStart = false; ui.startStep = 0; location.hash = 'home';
+      ui.inStart = false; ui.startStep = 0; stampJoined(true); location.hash = 'home';
       return ctx.commit({ ...state, profile: { ...state.profile, kind: 'home', ownerName: (el && el.value.trim()) || state.profile.ownerName, shopName: state.profile.shopName || '우리 집 부엌' } });
     }
     case 'rt-start': ui.sheet = { kind: 'ritual', id: t.dataset.id, step: 0, data: { temps: {}, actions: {} }, filled: [] }; return renderSheet();
@@ -1100,7 +1107,7 @@ document.body.addEventListener('click', async (e) => {
       const sc = SCENES[i];
       state = demoStateAt(ctx.today, i);
       ui.demo = { ...ui.demo, fold: false, i, recs: state.events.filter((e) => e.at && e.at.slice(0, 10) >= ctx.today).length };
-      ui.inStart = false; ui.packet = null; ui.sheet = null;
+      ui.inStart = false; ui.packet = null; ui.sheet = null; stampJoined(true);
       Object.assign(ui, sc.ui || {});
       if (location.hash.replace('#', '') !== sc.route) location.hash = sc.route;
       render(); window.scrollTo(0, 0);
@@ -1117,6 +1124,7 @@ document.body.addEventListener('click', async (e) => {
       const me = activeMember(state);
       const kind = t.dataset.act === 'sw-give' ? 'give' : t.dataset.act === 'sw-swap' ? 'swap' : 'sick';
       const to = kind === 'swap' ? (document.getElementById(`swto-${t.dataset.slot}`) || {}).value ?? null : null;
+      if (kind === 'swap' && !to) return toast('부탁할 동료를 먼저 골라 주세요.');
       ui.sickFor = null;
       const next = SH.requestSwap(state, { slotId: t.dataset.slot, kind, from: me.id, to: kind === 'swap' ? to : null, by: me.name, at: new Date().toISOString(), reason: t.dataset.reason || '' });
       if (next === state) return;
@@ -1368,6 +1376,7 @@ document.body.addEventListener('click', async (e) => {
       return commitUndoable(withLog({ ...state, orders }, `${home ? '장보기' : '주문'}: ${on.map((x) => `${x.name}${x.qty !== null ? ` ${x.qty}${x.unit === 'pc' ? '개' : x.unit}` : ''}`).join(', ')}`, who()), home ? '샀다고 기록했습니다.' : '주문했다고 기록했습니다.');
     }
     case 'who': {
+      if (ui.web) return;
       const el = document.getElementById('cap-text');
       if (el && ui.sheet) ui.sheet.text = el.value;
       ctx.commit({ ...state, settings: { ...state.settings, activeMember: t.dataset.id } });
@@ -1428,7 +1437,7 @@ document.body.addEventListener('click', async (e) => {
       if (ui.startStep === 0 && !s.profile.ownerName.trim()) return toast('부를 이름을 넣어 주세요.');
       ui.startStep += 1; return render();
     case 'start-back': ui.startStep = Math.max(0, ui.startStep - 1); return render();
-    case 'start-done': ui.inStart = false; ui.startStep = 0; location.hash = 'home'; return render();
+    case 'start-done': ui.inStart = false; ui.startStep = 0; stampJoined(true); location.hash = 'home'; return render();
     case 'copy-json':
       try { await navigator.clipboard.writeText(JSON.stringify(state, null, 2)); toast('복사했습니다.'); } catch { toast('이 화면에서는 복사가 막혀 있습니다.'); }
       return;
@@ -1497,6 +1506,12 @@ function onField(e, isChange) {
         .catch(() => toast('이 사진은 열 수 없어요. JPEG·PNG로 해 주세요.'));
     }
     return;
+  }
+  // 재료·메뉴의 독일어 이름 (거래처 주문·손님 캡션용)
+  if ((t.dataset.ingDe || t.dataset.menuDe) && isChange) {
+    const v = t.value.trim().slice(0, 60);
+    if (t.dataset.ingDe) return ctx.commit({ ...state, ingredients: state.ingredients.map((x) => (x.id === t.dataset.ingDe ? { ...x, de: v } : x)) });
+    return ctx.commit({ ...state, menus: state.menus.map((x) => (x.id === t.dataset.menuDe ? { ...x, de: v } : x)) });
   }
   if (t.dataset.hr && isChange) { const v = Number(t.value); if (Number.isInteger(v)) ctx.commit({ ...state, settings: { ...state.settings, [t.dataset.hr]: v } }); return; }
   if (t.dataset.mk && isChange) {
@@ -1685,6 +1700,12 @@ async function loadWebMembers() {
   if (r && r.status === 200) { ui.webMembers = r.json; if (route() === 'shop') render(); }
 }
 
+// Yolkly를 쓰기 시작한 날을 한 번 남긴다 (그 전 기한은 '지남'이 아니라 '확인할 일')
+function stampJoined(owner) {
+  if (!owner || !state || !state.profile || state.profile.joinedOn) return;
+  ctx.commit({ ...state, profile: { ...state.profile, joinedOn: ctx.today } });
+}
+
 async function openShop(shop, me) {
   ui.auth = { step: 'busy', text: `${shop.name} 여는 중…` };
   render();
@@ -1716,6 +1737,7 @@ async function openShop(shop, me) {
   ui.inStart = r.json.role === 'owner' && !hasContent(state) && !state.profile.ownerName;
   saver = makeSaver(ar, { onStatus });
   ui.ready = true;
+  stampJoined(r.json.role === 'owner');
   render();
   return true;
 }
@@ -1728,6 +1750,7 @@ async function boot() {
   state = await repo.load();
   ui.inStart = !state.profile.ownerName && !state.sample && !hasContent(state);
   saver = makeSaver(repo, { onStatus });
+  stampJoined(!ui.inStart && !state.sample);
   render();
 
   const use = window.claude && typeof window.claude.use === 'function' ? window.claude.use.bind(window.claude) : null;

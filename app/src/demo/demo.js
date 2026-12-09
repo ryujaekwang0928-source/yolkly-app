@@ -34,8 +34,14 @@ function say(s, text, who, iso, day) {
 export function buildDemo(today) {
   let s = normalize(sampleData({ ...emptyState(), profile: { ...emptyState().profile, country: 'DE', state: 'SN', city: 'leipzig', category: 'asian', ownerName: OWNER.name, shopName: '하나 키친 (체험)', legalForm: 'einzel', foundedOn: '2025-03-01', alcohol: true, employees: true } }));
   s.team = TEAM.map((m) => ({ ...m }));
+  s.profile.joinedOn = addDays(today, -21); // 3주 전부터 Yolkly 사용
+  // 거래처·손님용 독일어 이름 (주문 메시지·캡션)
+  const DE = { 쌀: 'Reis', '소고기(불고기용)': 'Rindfleisch (dünn geschnitten)', '돼지고기 앞다리': 'Schweineschulter', 김치: 'Kimchi', 고추장: 'Gochujang (Chilipaste)', 두부: 'Tofu', 계란: 'Eier', 양파: 'Zwiebeln', 콩나물: 'Sojasprossen', 떡볶이떡: 'Reiskuchen (Tteok)', 참기름: 'Sesamöl', '콜라 0,33 L': 'Cola 0,33 l', 당면: 'Glasnudeln',
+    '불고기 덮밥': 'Bulgogi-Reisschale', 비빔밥: 'Bibimbap', 김치찌개: 'Kimchi-Eintopf', 떡볶이: 'Tteokbokki (scharfe Reiskuchen)', 콜라: 'Cola', 잡채: 'Japchae (Glasnudeln mit Gemüse)' };
+  s.ingredients = s.ingredients.map((i) => ({ ...i, de: DE[i.name] || '' }));
+  s.menus = s.menus.map((m) => ({ ...m, de: DE[m.name] || '' }));
   s.sample = false;
-  s.settings = { ...s.settings, activeMember: '' };
+  s.settings = { ...s.settings, activeMember: '', placeSeen: true };
   s.profile.biz = { street: 'Karl-Liebknecht-Straße 10', zip: '04107', city: 'Leipzig', activity: '', email: 'hallo@hana-kitchen.example', phone: '0341 000000' };
   // 이미 끝낸 행정
   s.tasks = { 'sn-gast-anzeige': 'done', 'de-gewerbe': 'done', 'de-bgn': 'done', 'de-fragebogen': 'done', 'de-kasse': 'done', 'de-lm-reg': 'done', 'de-ifsg': 'done' };

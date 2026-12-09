@@ -41,7 +41,7 @@ export function orderSuggestions(state, today, { leadDays = 2 } = {}) {
     }
     const supplier = [...hist].reverse().find((h) => h.supplier)?.supplier || '';
     if (st.qty === 0) {
-      out.push({ ingredientId: ing.id, name: ing.name, qty: typical, unit: st.unit, urgency: 'out', supplier,
+      out.push({ ingredientId: ing.id, name: ing.name, de: ing.de || '', qty: typical, unit: st.unit, urgency: 'out', supplier,
         reason: `다 떨어짐 · ${reportDay.slice(5).replace('-', '.')} ${st.by || ''}`.trim(),
         how: typical !== null ? `평소 한 번에 ${fmt(typical)}${unitWord(st.unit)} 샀음` : '평소 사는 양을 아직 모릅니다' });
       continue;
@@ -51,7 +51,7 @@ export function orderSuggestions(state, today, { leadDays = 2 } = {}) {
       const left = st.qty - rate * sinceReport;
       const daysLeft = left / rate;
       if (daysLeft <= leadDays) {
-        out.push({ ingredientId: ing.id, name: ing.name, qty: typical, unit: st.unit, urgency: 'low', supplier,
+        out.push({ ingredientId: ing.id, name: ing.name, de: ing.de || '', qty: typical, unit: st.unit, urgency: 'low', supplier,
           reason: `약 ${Math.max(0, Math.round(daysLeft * 10) / 10)}일분 남음`,
           how: `${reportDay.slice(5).replace('-', '.')}에 ${fmt(st.qty)}${unitWord(st.unit)} · 하루 약 ${fmt(rate)}${unitWord(st.unit)} 씀 (산 간격으로 추정)` });
       }
@@ -65,6 +65,11 @@ const KO_UNIT = { pc: '개' };
 export const unitWord = (u) => KO_UNIT[u] || u || '';
 const DE_UNIT = { 팩: 'Packung', 망: 'Netz', 병: 'Flasche', 캔: 'Dose', 상자: 'Kiste', 봉지: 'Beutel', pc: 'Stück', 판: 'Lage', 단: 'Bund', 통: 'Becher', 모: 'Block', 근: '× 600 g' };
 
+// 가게 이름에서 괄호 안 메모(예: '(체험)')는 손님·거래처에게 보내지 않는다
+export const shopTitle = (n) => String(n || '').replace(/\s*[(（][^)）]*[)）]\s*/g, ' ').trim();
+// 독일어 글에 한글 이름이 그대로 들어갔는지
+export const hasHangul = (t) => /[\u3131-\uD79D]/.test(String(t || ''));
+
 // 공급업체에 보낼 문장. 가게는 독일어(공급업체가 독일 업체), 집은 한국어 장보기 목록.
 export function orderMessage(items, lang = 'de', shopName = '') {
   const groups = {};
@@ -75,9 +80,10 @@ export function orderMessage(items, lang = 'de', shopName = '') {
       parts.push([
         `Hallo${sup ? ` ${sup}` : ''},`,
         'wir möchten bitte bestellen:',
-        ...list.map((it) => `- ${it.qty !== null ? `${fmt(it.qty)} ${DE_UNIT[it.unit] || it.unit}` : '? '} ${it.name}`.replace(/\s+/g, ' ')),
+        // 거래처는 독일 업체: 독일어 이름을 쓰고, 양을 모르면 물음표 대신 '평소만큼'
+        ...list.map((it) => (it.qty !== null ? `- ${fmt(it.qty)} ${DE_UNIT[it.unit] || it.unit} ${it.de || it.name}` : `- ${it.de || it.name} (Menge wie üblich)`).replace(/\s+/g, ' ')),
         'Vielen Dank!',
-        shopName || '',
+        shopTitle(shopName),
       ].filter(Boolean).join('\n'));
     } else {
       parts.push([`${sup ? `[${sup}] ` : ''}장보기 목록`, ...list.map((it) => `- ${it.name} ${it.qty !== null ? `${fmt(it.qty)}${unitWord(it.unit)}` : '(얼마나?)'}`)].join('\n'));

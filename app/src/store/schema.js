@@ -99,6 +99,8 @@ export function normalize(raw) {
     posOn: typeof p.posOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.posOn) ? p.posOn : null,
     legalForm: oneOf(p.legalForm, ['klein', 'einzel', 'gbr', 'gmbh'], null),
     foundedOn: typeof p.foundedOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.foundedOn) ? p.foundedOn : null,
+    // Yolkly를 쓰기 시작한 날. 이보다 앞선 한 번짜리 기한은 '지남'이 아니라 '쓰기 전 일'로 본다
+    joinedOn: typeof p.joinedOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.joinedOn) ? p.joinedOn : null,
     advisor: p.advisor !== false,
     vatPeriod: oneOf(p.vatPeriod, ['auto', 'monthly', 'quarterly'], 'auto'),
     priorYearVatCents: num(p.priorYearVatCents),
@@ -220,6 +222,7 @@ export function normalize(raw) {
   s.ingredients = (Array.isArray(raw.ingredients) ? raw.ingredients : []).map((i) => ({
     id: str(i.id, 40) || newId('ing'),
     name: str(i.name, 60),
+    de: str(i.de, 60).trim(), // 독일어 이름 (거래처 주문 메시지용)
     baseUnit: oneOf(i.baseUnit, ['g', 'ml', 'pc'], 'g'),
     shopUnits: Object.fromEntries(
       Object.entries(i.shopUnits || {})
@@ -241,6 +244,7 @@ export function normalize(raw) {
   s.menus = (Array.isArray(raw.menus) ? raw.menus : []).map((m) => ({
     id: str(m.id, 40) || newId('menu'),
     name: str(m.name, 60),
+    de: str(m.de, 60).trim(), // 독일어 이름 (손님용 캡션·메뉴판)
     priceCents: num(m.priceCents),
     taxRate: oneOf(m.taxRate, [0.07, 0.19], 0.07),
     mix: num(m.mix),

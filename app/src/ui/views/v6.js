@@ -13,7 +13,7 @@ import { ideasTile, ritualTile } from './rhythm.js';
 import { photoTile } from './photos.js';
 import { signals, basket, rail } from '../../advisor/basket.js';
 import { staffing, pendingApprovals, pendingLeaves, slotsOf, memberName } from '../../shifts/plan.js';
-import { RITUALS, currentRitual, isDone } from '../../rhythm/rituals.js';
+import { RITUALS, currentRitual, isDone, windowOf } from '../../rhythm/rituals.js';
 import { freshPhotoPosts, canMarketing, marketingLeads } from '../../advisor/photos.js';
 import { reviewStats } from '../../advisor/reviews.js';
 import { IDEA_STATUS } from '../../advisor/ideas.js';
@@ -60,7 +60,7 @@ function pills(ctx) {
   const ppl = !f || f.closed ? { level: 'ok', text: f && f.closed ? '오늘 휴무' : '팀 없음', href: '#shifts' }
     : { level: f.st === 'ok' ? 'ok' : f.st === 'wait' ? 'warn' : 'bad', text: f.st === 'ok' ? '오늘 인원 다 참' : f.st === 'wait' ? '승인만 남음' : `${f.short}명 모자람`, href: '#shifts' };
   const open = ctx.ui.pill;
-  const p = (id, name, x) => `<button type="button" class="pill pl-${x.level}${open === id ? ' open' : ''}" data-act="pill" data-v="${id}" aria-expanded="${open === id}"><span class="pl-ic">${fi(id)}</span><span class="pl-n">${name} <b aria-hidden="true">${MARK[x.level]}</b></span><span class="pl-t">${esc(x.text)}</span></button>`;
+  const p = (id, name, x) => `<button type="button" class="pill pl-${x.level}${open === id ? ' open' : ''}" data-act="pill" data-v="${id}" aria-expanded="${open === id}"><span class="pl-ic">${fi(id)}</span><span class="pl-n">${name} <b aria-hidden="true">${MARK[x.level]}</b></span><span class="pl-t" title="${esc(x.text)}">${esc(x.short || x.text)}</span></button>`;
   return `<div class="pills" role="group" aria-label="가게 상태 · 누르면 펼쳐져요">${p('money', '돈', money)}${p('due', '기한', due)}${p('people', '사람', ppl)}</div>${open ? pillPanel(ctx, open) : ''}`;
 }
 
@@ -172,7 +172,7 @@ function todayFlow(ctx) {
   const openWho = slots.filter((x) => x.label === '오픈' || x.start < '12:00').map((x) => memberName(s, x.memberId));
   const closeWho = slots.filter((x) => x.label === '마감' || x.end >= '20:00').map((x) => memberName(s, x.memberId));
   return `<section class="band"><h2 class="tb-h">오늘 흐름</h2><ul class="flow4">
-    ${row('open', '오픈', openWho.length ? `${openWho.slice(0, 2).join(', ')} 근무` : `${RITUALS.open.when[0]}시부터`)}
+    ${row('open', '오픈', openWho.length ? `${openWho.slice(0, 2).join(', ')} 근무` : `${windowOf(s, 'open')[0]}시부터`)}
     ${row('delivery', '납품', '오면 사진 한 장')}
     ${row('shift', '교대', '한마디 인수인계')}
     ${row('close', '마감', closeWho.length ? `${closeWho.slice(0, 2).join(', ')} 근무` : '영업 끝')}</ul></section>`;
@@ -358,7 +358,6 @@ export function recordAreas(ctx) {
     }
     if (ctx.ui.trends && ctx.ui.trends.month) add('trends', '#trends', '가게 신문', 'ok', ctx.ui.trends.month, '매달 1일 업종별 트렌드 · 지난 호 보관');
   }
-  if (s.profile.kind !== 'home') add('mail', '#shop', '가게 우편함', 'idle', '곧 열려요', '인보이스·POS 리포트 메일을 전달만 하면 장부로 · 웹앱 공사 후');
   if (s.intake.queue.length) add('intake', '#intake', '확인할 영수증', 'warn', `! ${s.intake.queue.length}장`, '확인해야 재료 가격에 들어가요');
   return rows;
 }
@@ -475,12 +474,11 @@ export function shopView(ctx) {
     ${s.profile.kind === 'home' ? '' : hoursBlock(ctx)}
     ${s.profile.kind === 'home' ? '' : `<section class="band"><h2 class="tb-h">쓰는 영역</h2><div class="pref"><div><p class="ob-t">마케팅</p><p class="ob-sub">사진→게시물, 리뷰 답글, 인스타 올리기</p></div><button class="btn" data-act="mk-on" aria-pressed="${mk}">${mk ? '켜짐' : '꺼짐'}</button></div></section>`}
     ${ctx.ui.web ? pushBlock(ctx) : ''}
-    ${ctx.ui.web ? accountBlock(ctx, true) : ''}
-    ${soonBlock(ctx.ui.web)}
+    ${ctx.ui.web ? accountBlock(ctx, true) : soonBlock(false)}
     <section class="band"><h2 class="tb-h">더 보기</h2><ul class="areas">
       <li><a class="area" href="#verify"><span class="ar-ic">${fi('verify')}</span><span class="ar-n">숫자 검증</span><span class="ar-why">원가 계산이 맞는지 스스로 검산</span><span class="ar-go">›</span></a></li>
       <li><a class="area" href="#prefs"><span class="ar-ic">${fi('prefs')}</span><span class="ar-n">설정</span><span class="ar-why">가게 정보 · 백업 · 내보내기 · AI 일지</span><span class="ar-go">›</span></a></li></ul>
-      <p class="muted small">${esc(APP_VERSION)}</p></section>`;
+      <p class="muted small">Yolkly ${esc(APP_VERSION.split(' · ')[0])}</p></section>`;
 }
 
 export function meView(ctx) {
@@ -492,7 +490,7 @@ export function meView(ctx) {
     ${ctx.ui.web ? pushBlock(ctx) : ''}
     ${ctx.ui.web ? accountBlock(ctx, false) : ''}
     ${mine.length ? `<section class="band"><h2 class="tb-h">내 아이디어</h2><ul class="idl">${mine.map((x) => `<li><p>${esc(x.text)}</p><p class="muted small"><span class="stag st-idle">${esc(IDEA_STATUS[x.status])}</span>${x.reply ? ` · 사장님: "${esc(x.reply)}"` : ''}</p></li>`).join('')}</ul></section>` : ''}
-    <section class="band"><p class="muted small">언어: 한국어 · 독일어 화면은 자체 웹앱에서 열어요. ${esc(APP_VERSION)}</p></section>`;
+    ${ctx.ui.web ? '' : `<section class="band"><p class="muted small">Yolkly ${esc(APP_VERSION.split(' · ')[0])}</p></section>`}`;
 }
 
 export function dutyView(ctx, marketingHtml) {

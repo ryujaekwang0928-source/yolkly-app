@@ -70,17 +70,17 @@ export function verifyView(ctx) {
     ${acc('checks', '검사 목록', `<ul class="checks">${check.results.map((r) => `<li class="${r.pass ? 'ok' : 'no'}"><b>${r.pass ? '통과' : '실패'}</b> ${esc(r.id)} · ${esc(r.name)}${r.error ? ` <span class="miss">${esc(r.error)}</span>` : ''}</li>`).join('')}</ul>`, { cls: 'flat' })}</div>
   </section>
   <section class="band">
-    <h2 class="has-tip">숫자 레지스트리 ${bang('화면에 쓰이는 모든 입력 숫자와 그 출처입니다. "추정"과 "사장님 말"이 30%를 넘으면 결과를 조심해서 읽어야 합니다.')}</h2>
+    <h2 class="has-tip">${ctx.ui.web ? '숫자는 어디서 왔나' : '숫자 레지스트리'} ${bang('화면에 쓰이는 모든 입력 숫자와 그 출처입니다. "추정"과 "사장님 말"이 30%를 넘으면 결과를 조심해서 읽어야 합니다.')}</h2>
     <ul class="bars">${bars}</ul>
     <p class="lead">추정 비율 <b>${st.estimateRatio === null ? '—' : formatPct(st.estimateRatio)}</b> <span class="muted">(목표 30% 이하)</span> · 대략으로 넣은 재료 ${st.rough}/${st.lines}줄</p>
     <div class="seg" role="group" aria-label="보기"><button type="button" data-act="vfilter" data-v="all" aria-pressed="${!onlySoft}">전체 ${numberRegistry(s).length}</button><button type="button" data-act="vfilter" data-v="soft" aria-pressed="${onlySoft}">추정·출처 없음만</button></div>
     ${acc('registry', '숫자 목록', regTable, { open: onlySoft })}
   </section>
-  <section class="band">
+  ${ctx.ui.web ? '' : `  <section class="band">
     <h2 class="has-tip">사실 확인 대기열 <span class="muted">${pending.length}건</span> ${bang('관청 의무·벌금·혜택 규칙입니다. 출처 링크를 직접 열어 내용이 맞으면 "출처 읽고 맞음"을 누르세요. 누가 언제 확인했는지 남습니다. 출처가 없는 규칙은 사장님 화면에 나오지 않습니다.')}</h2>
     <label class="field"><span>확인하는 사람</span><input class="in" id="rv-by" data-reviewer value="${esc(ui.reviewer || '')}" placeholder="예: 루크"></label>
     ${reviewRows}
-  </section>
+  </section>`}
   <section class="band more">
     ${acc('ai-acc', `영수증 AI 읽기 정확도 <span class="muted">${acc1 === null ? '아직 없음' : formatPct(acc1)}</span>`, `<p>확인한 영수증 ${is.receipts}장 · 줄 ${is.lines}개 · AI가 읽은 칸 ${is.fields}개 중 사람이 고친 칸 ${is.changed}개.</p><p class="note">10장을 넘기 전에는 자동 저장을 켜지 않습니다.</p>`)}
     ${acc('srcs', `세금 일정의 근거 <span class="muted">확인일 ${TAX_CHECKED}</span>`, `<ul class="srcs">${SOURCE_LIST.map((x) => `<li><b>${esc(x.title)}</b><br><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.source)}</a></li>`).join('')}</ul>`)}

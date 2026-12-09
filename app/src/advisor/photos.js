@@ -13,6 +13,9 @@ export const PP_STATUS = { new: '올릴 사진', posted: '올렸음', skipped: '
 
 const days = (a, b) => (Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b.slice(0, 10)}T00:00:00Z`)) / 86400000;
 
+// 해시태그는 글자·숫자·밑줄만 (괄호 메모 '(체험)'·띄어쓰기·기호는 뺀다)
+export const hashTag = (t) => String(t || '').replace(/\s*[(（][^)）]*[)）]/g, '').replace(/[^\p{L}\p{N}_]/gu, '');
+
 export function addPhotoPost(state, { by, role, at, day, note = '', caption = '', lang = 'de' }) {
   const p = { id: newId('pp'), at, day, by, role, note: String(note).slice(0, 120), caption: String(caption).slice(0, 1000), draft: String(caption).slice(0, 1000), lang, status: 'new', postedAt: '', ai: false, photo: true };
   return { state: { ...state, photoPosts: [...(state.photoPosts || []), p].slice(-60) }, post: p };
@@ -39,7 +42,7 @@ export const dropPhotos = (state, ids) => { const set = new Set(ids); return { .
 export function photoCaptionDraft(note, state, lang = 'de') {
   const c0 = state.profile.city ? String(state.profile.city).replace(/[\s-]+/g, '') : '';
   const city = c0 ? c0[0].toUpperCase() + c0.slice(1) : '';
-  const shop = state.profile.shopName ? state.profile.shopName.replace(/\s+/g, '') : '';
+  const shop = hashTag(state.profile.shopName);
   const tags = [shop && `#${shop}`, city && `#${city}`, city && `#${city}food`].filter(Boolean).join(' ');
   const n = String(note || '').trim();
   const line = lang === 'ko' ? (n ? `오늘 준비했어요: ${n}` : '오늘 가게 풍경이에요.') : (n ? `Heute bei uns: ${n}` : 'Ein Blick in unsere Küche heute.');

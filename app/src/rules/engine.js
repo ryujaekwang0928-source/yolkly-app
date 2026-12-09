@@ -97,12 +97,16 @@ export function phaseOf(rule) {
 export function obligationPlan(state, today) {
   const key = placeKey(state.profile);
   const tasks = state.tasks || {};
+  const joined = state.profile.joinedOn || null;
   return applicableRules(state, today)
     .filter((x) => x.rule.kind === 'obligation' && x.cond === 'yes')
     .map(({ rule, status }) => {
       const due = dueOf(rule, state.profile, today);
       let task = tasks[rule.id] || 'todo';
       if (task === 'todo' && rule.coveredBy && tasks[rule.coveredBy] === 'done') task = 'covered';
+      if (task === 'notyet') task = 'todo'; // 사장님이 '아직 안 했어요'라고 한 쓰기 전 일
+      // 쓰기 시작한 날보다 앞선 한 번짜리 기한: 이미 하셨을 가능성이 크다 → 묻기만 하고 '지남'으로 몰지 않는다
+      else if (task === 'todo' && due && joined && due < joined && phaseOf(rule) !== 'ongoing') task = 'prejoin';
       const open = task === 'todo' || task === 'doing';
       return {
         rule,

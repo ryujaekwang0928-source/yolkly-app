@@ -52,6 +52,18 @@ export const tempOk = (kind, t) => (Number.isFinite(t) ? (kind === 'freezer' ? t
 
 export const ritualsFor = (state) => Object.entries(RITUALS).filter(([, r]) => r.mode === (state.profile.kind === 'home' ? 'home' : 'shop'));
 
+// 루틴 시간 창은 가게 영업시간에 맞춘다: 오픈 = 여는 시각 2시간 전 ~ 1시간 뒤, 마감 = 닫기 1시간 전 ~ 3시간 뒤
+export function windowOf(state, id) {
+  const r = RITUALS[id];
+  if (!r || !r.when) return null;
+  const st = state.settings || {};
+  const o = Number.isInteger(st.openHour) ? st.openHour : null;
+  const c = Number.isInteger(st.closeHour) ? st.closeHour : null;
+  if (id === 'open' && o !== null) return [Math.max(0, o - 2), o + 1];
+  if (id === 'close' && c !== null) return [Math.max(o !== null ? o + 1 : 0, c - 1), c + 3];
+  return r.when;
+}
+
 const dayRec = (state, day) => ((state.rhythm || {})[day] || {});
 export const isDone = (state, day, id) => Boolean(dayRec(state, day)[id] && dayRec(state, day)[id].done);
 
@@ -59,7 +71,7 @@ export const isDone = (state, day, id) => Boolean(dayRec(state, day)[id] && dayR
 export function currentRitual(state, today, hour) {
   for (const [id, r] of ritualsFor(state)) {
     if (!r.when) continue;
-    const [a, b] = r.when;
+    const [a, b] = windowOf(state, id);
     const h = hour < a && b > 24 && hour + 24 < b ? hour + 24 : hour;
     if (h >= a && h < b && !isDone(state, today, id)) return id;
   }
@@ -68,7 +80,7 @@ export function currentRitual(state, today, hour) {
 
 // 놓친 루틴: 시간 창이 지났는데 오늘 안 한 것 (벌주지 않고 한 줄로만 알린다)
 export function missedRituals(state, today, hour) {
-  return ritualsFor(state).filter(([id, r]) => r.when && hour >= r.when[1] && r.when[1] <= 24 && !isDone(state, today, id)).map(([id, r]) => ({ id, label: r.label }));
+  return ritualsFor(state).filter(([id, r]) => { const w = r.when && windowOf(state, id); return w && hour >= w[1] && w[1] <= 24 && !isDone(state, today, id); }).map(([id, r]) => ({ id, label: r.label }));
 }
 
 // 근무 기록 (최저임금법상 시작·끝·길이 기록의 '초안')

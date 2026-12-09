@@ -8,7 +8,7 @@ import { preview, needsUnitDef, wasteSummary, purchaseSummary } from '../../inbo
 import { signals, LEVEL } from '../../advisor/basket.js';
 import { formatEuro, formatNum } from '../../core/money.js';
 import { unitLabel } from '../../core/units.js';
-import { orderSuggestions, orderMessage, unitWord } from '../../advisor/order.js';
+import { hasHangul, orderSuggestions, orderMessage, unitWord } from '../../advisor/order.js';
 
 const UNIT_CHOICES = ['개', '팩', '망', '봉지', '병', '캔', '상자', 'kg', 'g', 'l', 'ml', '단', '통'];
 const showUnit = (u) => (u === 'pc' ? '개' : unitLabel(u));
@@ -86,7 +86,8 @@ export function orderBlock(ctx) {
   const list = items.map((it) => `<li class="ord ${off[it.ingredientId] ? 'is-off' : ''} u-${it.urgency}">
       <button type="button" class="ord-chk" data-act="ord-toggle" data-id="${esc(it.ingredientId)}" aria-pressed="${!off[it.ingredientId]}" aria-label="${esc(it.name)} 목록에 넣기">${off[it.ingredientId] ? '' : '✓'}</button>
       <div class="ord-m"><p class="ord-t"><b>${esc(it.name)}</b> ${it.qty !== null ? `${esc(formatNum(it.qty, 2))}${esc(unitWord(it.unit))}` : '<span class="stag st-soon">얼마나?</span>'}${it.supplier ? ` <span class="muted small">· ${esc(it.supplier)}</span>` : ''}</p>
-      <p class="muted small">${it.urgency === 'out' ? '<span class="stag st-late">! 없음</span> ' : '<span class="stag st-soon">! 곧 떨어짐</span> '}${esc(it.reason)} · ${esc(it.how)}</p></div>
+      <p class="muted small">${it.urgency === 'out' ? '<span class="stag st-late">! 없음</span> ' : '<span class="stag st-soon">! 곧 떨어짐</span> '}${esc(it.reason)} · ${esc(it.how)}</p>
+      ${lang === 'de' && !it.de && hasHangul(it.name) ? `<label class="ord-de"><span class="small">거래처용 독일어 이름</span><input class="in" data-ing-de="${esc(it.ingredientId)}" placeholder="예: Eier, Zwiebeln" maxlength="60" autocomplete="off" lang="de"></label>` : ''}</div>
       <button type="button" class="btn small ghost" data-act="ord-skip" data-id="${esc(it.ingredientId)}">내일</button>
     </li>`).join('');
   const html = `<div class="sec-head"><h2>${home ? '장보기 목록' : '발주 제안'}</h2><span class="car-count">${on.length}/${items.length}</span></div>
@@ -157,14 +158,19 @@ export function inboxView(ctx, { basketHtml = '', basketN = 0, basketLate = fals
 }
 
 // 누가 기록하나: 이름 칩. 고른 사람은 다음에도 그대로(가게 공용 폰·태블릿).
+// 팀에 사장이 이미 있으면(웹앱) 자리표시 '사장님'을 덧붙이지 않는다 (사장이 두 번 보이던 문제)
 export function teamOf(s) {
-  return [{ id: '', name: s.profile.ownerName || '사장님', role: 'owner' }, ...(s.team || [])];
+  const team = s.team || [];
+  return team.some((m) => m.role === 'owner') ? team : [{ id: '', name: s.profile.ownerName || '사장님', role: 'owner' }, ...team];
 }
+// 모르는 사람이면 사장이 아니라 직원으로 본다 (안전한 쪽으로)
 export function activeMember(s) {
   const t = teamOf(s);
-  return t.find((m) => m.id === (s.settings.activeMember || '')) || t[0];
+  const key = s.settings.activeMember || '';
+  return t.find((m) => m.id === key) || (key ? { id: key, name: '나', role: 'staff' } : t[0]);
 }
 export function whoChips(ctx) {
+  if (ctx.ui && ctx.ui.web) return ''; // 웹앱: '누가'는 로그인한 사람. 남의 이름을 고를 수 없다
   const s = ctx.state;
   const t = teamOf(s);
   const cur = activeMember(s);

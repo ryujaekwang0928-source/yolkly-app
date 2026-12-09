@@ -243,7 +243,8 @@ app.post('/api/shops/:shop/invites', needUser, needMember, only('invite'), async
   const db = c.env.DB;
   const shop = c.req.param('shop');
   const token = randomToken();
-  const key = typeof body.memberKey === 'string' && /^[A-Za-z0-9_-]{3,40}$/.test(body.memberKey) ? body.memberKey : newId('mb');
+  if (body.memberKey !== undefined && !(typeof body.memberKey === 'string' && /^[A-Za-z0-9_-]{2,40}$/.test(body.memberKey))) return c.json({ error: 'member-key' }, 400);
+  const key = body.memberKey || newId('mb');
   await db.prepare('INSERT INTO invites (token_hash, shop_id, email, name, member_key, invited_by, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(await sha256(token), shop, email, name, key, c.get('user').id, addMin(7 * 1440)).run();
   const link = `${new URL(c.req.url).origin}/login?invite=${token}`;

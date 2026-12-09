@@ -48,15 +48,13 @@ function channels(ctx) {
   const owner = activeMember(ctx.state).role === 'owner';
   return `<section class="band mk-sec"><h2 class="tb-h">채널 · 맡기기</h2>${delegation(ctx)}
     <div class="mk-ch"><p><b>인스타그램</b> ${st.insta ? `<span class="muted">@${esc(st.insta)}</span>` : ''}</p>
-      ${owner ? `<label class="field"><span>가게 계정 이름</span><input class="in" data-mk="insta" value="${esc(st.insta)}" placeholder="예: hana.kitchen.leipzig" maxlength="31" autocomplete="off"></label>
+      ${owner && !ctx.ui.web ? `<label class="field"><span>가게 계정 이름</span><input class="in" data-mk="insta" value="${esc(st.insta)}" placeholder="예: hana.kitchen.leipzig" maxlength="31" autocomplete="off"></label>
       <label class="chk"><input type="checkbox" data-mk="instaPro" ${st.instaPro ? 'checked' : ''}> 비즈니스(프로페셔널) 계정으로 바꿨어요 <span class="muted small">· 인스타 설정 → 계정 유형, 무료</span></label>` : ''}
       ${ctx.ui.web ? igLink(ctx, owner) : `<p class="small"><span class="stag st-doing">시험 중</span> [인스타에 올리기] 한 번으로 바로 게시. claude.ai에 <b>Windsor.ai for Social Media</b>(게시)와 <b>Cloudinary</b>(사진을 몇 초만 공개 주소로)가 연결돼 있어야 해요.</p>`}
-      <p class="small"><span class="stag st-idle">대신</span> 연결이 없으면 [내보내기] → 캡션 복사 + 사진 저장 → 인스타에서 붙여 넣기</p>
+      <p class="small muted">연결하지 않아도 사진 카드의 [내보내기]로 캡션을 복사하고 사진을 저장해 인스타에 바로 올릴 수 있어요.</p>
       ${journeyLine(ctx)}</div>
     <div class="mk-ch"><p><b>구글 리뷰 · 배달앱 리뷰</b></p>
       <p class="small"><span class="stag st-doing">지금</span> 리뷰를 복사해 기록창에 <b>리뷰:</b> 로 붙여 넣으면 답글 초안이 생겨요.</p></div>
-    <div class="mk-ch"><p><b>메신저 (WhatsApp · 인스타 DM)</b></p>
-      <p class="small"><span class="stag st-idle">계획</span> 예약·문의 메시지 답장 초안. 손님 개인 정보가 오가서 인스타 연결 뒤에 설계합니다.</p></div>
   </section>`;
 }
 

@@ -117,6 +117,12 @@ export function adminView(ctx) {
           .map((x) => `<li class="nxcard${x.overdue ? ' late' : ''}"><div class="has-tip"><p class="nx-t">${esc(x.rule.title)}</p>${bang(ruleDetail(x, s), '자세히')}</div><p class="nx-d">${dueText(x, today)}</p><p class="nx-w">${esc(x.where || whoText(x.rule, p))}</p><div class="nx-a">${hasPacket(x.rule.id) ? `<button class="btn small primary" data-act="pk-open" data-rule="${esc(x.rule.id)}">서류 꾸러미</button>` : ''}<button class="btn small${hasPacket(x.rule.id) ? '' : ' primary'}" data-task="${esc(x.rule.id)}" data-v="done">끝냈어요</button>${x.task === 'doing' ? '<span class="tag">진행 중</span>' : `<button class="btn small ghost" data-task="${esc(x.rule.id)}" data-v="doing">진행 중</button>`}</div></li>`), { label: '다음에 할 일' })}</div>`
       : '<div class="hero"><p class="k">다음에 할 일</p><p class="big">기한 있는 일이 없습니다</p><p class="lead">아래 "계속 지킬 것"만 챙기면 됩니다.</p></div>';
 
+  // Yolkly를 쓰기 전에 기한이 있던 한 번짜리 일: 몰아세우지 않고 한 번에 확인
+  const pre = plan.filter((x) => x.task === 'prejoin');
+  const preCard = pre.length ? `<div class="calm-card pre-card"><p class="k">Yolkly를 쓰기 전에 기한이 있던 일 ${pre.length}건</p>
+    <p class="small">이미 영업 중이시면 대부분 끝내셨을 거예요. 맞으면 한 번에 정리하고, 아직 안 한 것만 골라 주세요.</p>
+    <ul class="pre-l">${pre.map((x) => `<li><span>${esc(x.rule.title)}</span><button type="button" class="btn small ghost" data-task="${esc(x.rule.id)}" data-v="notyet">아직 안 했어요</button></li>`).join('')}</ul>
+    <button class="btn primary" data-act="prejoin-all">나머지는 다 했어요</button></div>` : '';
   let benefit = '';
   if (ask) {
     const q = ask.rule.ask;
@@ -148,7 +154,7 @@ export function adminView(ctx) {
   <section class="band">
     <div class="form-chip"><span>${esc(placeName(p))}${p.foundedOn ? ` · 오픈 ${koDate(p.foundedOn, false)}` : ''}</span><button class="link" data-act="open-acc" data-key="ad-place">바꾸기</button></div>
     ${cov === 'federal' ? '<div class="banner">주를 고르면 그 주의 음식점 법과 공휴일까지 맞춰 드립니다.</div>' : ''}
-    ${top}
+    ${preCard}${top}
     ${benefit}
   </section>
   ${ups.length ? `<section class="band"><h2 class="tb-h">이번 분기 바뀐 것 <span class="muted small">${esc(ctx.ui.ruleUpdates.period || '')} · ${esc(ctx.ui.ruleUpdates.checkedAt || '')} 점검</span></h2><ul class="obs">${ups.map((u) => `<li class="ob"><div class="ob-main has-tip"><p class="ob-t">${esc(u.title)} <span class="tag">${{ changed: '바뀜', new: '새 의무', watch: '예고', gone: '없어짐' }[u.kind]}</span></p>${bang(`<p>${esc(u.plain)}</p>${u.effective ? `<p><b>시행</b> ${esc(u.effective)}</p>` : ''}${sourceList(u.sources)}<p class="muted">자동 점검 결과입니다. 사람 확인 전이에요.</p>`, '자세히')}<p class="ob-sub">${u.effective ? `${esc(u.effective)}부터` : '시행일 확인 중'}</p></div></li>`).join('')}</ul></section>` : ''}

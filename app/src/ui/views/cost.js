@@ -226,6 +226,7 @@ export function newMenuDraft(ctx, menuId) {
     id: m ? m.id : newId('menu'),
     isNew: !m,
     name: m ? m.name : '',
+    de: m ? m.de || '' : '',
     price: m && m.priceCents !== null ? formatNum(m.priceCents / 100, 2) : '',
     taxRate: m ? m.taxRate : 0.07,
     mix: m && m.mix ? String(m.mix) : '',
@@ -303,7 +304,8 @@ export function menuEditorHtml(ctx, d) {
     <div class="sheet-in">
       <header class="sheet-h"><h2 id="ed-title">${d.isNew ? '메뉴 추가' : '메뉴 고치기'}</h2><button class="icon-btn" data-act="close-sheet" aria-label="닫기">${icon('x')}</button></header>
       <div class="sheet-b">
-        <label class="field"><span>메뉴 이름</span><input class="in" data-d="name" value="${esc(d.name)}" placeholder="예: 비빔밥"></label>
+        <div class="two"><label class="field"><span>메뉴 이름</span><input class="in" data-d="name" value="${esc(d.name)}" placeholder="예: 비빔밥"></label>
+        <label class="field"><span>손님용 독일어 이름 <span class="muted">(캡션·메뉴판)</span></span><input class="in" data-d="de" lang="de" value="${esc(d.de || '')}" placeholder="z. B. Bibimbap mit Gemüse" maxlength="60"></label></div>
         <div class="two">
           <label class="field"><span>판매가 (€, 세금 포함)</span><input class="in num" data-d="price" inputmode="decimal" value="${esc(d.price)}" placeholder="13,50"></label>
           <div class="field has-tip"><span>세율 ${bang('매장에서 먹는 음식과 포장 음식은 7%, 음료는 19%가 기본입니다(2026년부터). 메뉴의 세율은 세무사나 POS 설정에 맞추세요. 이 앱은 판정하지 않습니다.')}</span>
@@ -354,7 +356,7 @@ export function saveMenuDraft(ctx, d) {
   }
   const mix = parseNumber(d.mix);
   const prev = s.menus.find((m) => m.id === d.id);
-  const menu = { id: d.id, name, priceCents: price, taxRate: d.taxRate, mix: mix && mix > 0 ? mix : null, hidden: prev ? prev.hidden : false, lines };
+  const menu = { id: d.id, name, de: String(d.de || '').trim().slice(0, 60), priceCents: price, taxRate: d.taxRate, mix: mix && mix > 0 ? mix : null, hidden: prev ? prev.hidden : false, lines };
   ctx.commit(upsertMenu(s, menu, new Date().toISOString()));
   return null;
 }
@@ -367,6 +369,7 @@ export function newIngDraft(ctx, id) {
     kind: 'ing',
     id,
     name: i.name,
+    de: i.de || '',
     shop: Object.entries(i.shopUnits).map(([k, v]) => ({ name: k, amount: formatNum(v.amount, 3), unit: v.unit })),
     price: { gross: '', qty: p ? formatNum(p.packQty, 3) : '', unit: p && isStdUnit(p.packUnit) ? p.packUnit : 'kg', vat: p ? p.vatRate : 0.07, source: 'receipt', date: todayIso() },
     error: '',
@@ -381,7 +384,8 @@ export function ingEditorHtml(ctx, d) {
     <div class="sheet-in">
       <header class="sheet-h"><h2 id="ing-title">재료 가격</h2><button class="icon-btn" data-act="close-sheet" aria-label="닫기">${icon('x')}</button></header>
       <div class="sheet-b">
-        <label class="field"><span>재료 이름</span><input class="in" data-g="name" value="${esc(d.name)}"></label>
+        <div class="two"><label class="field"><span>재료 이름</span><input class="in" data-g="name" value="${esc(d.name)}"></label>
+        <label class="field"><span>거래처용 독일어 이름</span><input class="in" data-g="de" lang="de" value="${esc(d.de || '')}" placeholder="z. B. Zwiebeln" maxlength="60"></label></div>
         <p class="note">기본 단위: ${BASE_LABEL[i.baseUnit]} · ${esc(perUnitText(unitCost(i, vatMode).perBase, i.baseUnit))}</p>
         <div class="sec-head has-tip"><h3>새 가격 넣기</h3>${bang('가격을 바꾸면 이전 가격은 지우지 않고 기록으로 남깁니다. 원가는 가장 최근 날짜의 가격으로 계산합니다.')}</div>
         <div class="ln-price">
@@ -406,6 +410,7 @@ export function saveIngDraft(ctx, d) {
   const i = s.ingredients.find((x) => x.id === d.id);
   if (!d.name.trim()) return '재료 이름을 넣어 주세요.';
   i.name = d.name.trim();
+  i.de = String(d.de || '').trim().slice(0, 60);
   i.shopUnits = {};
   for (const u of d.shop) {
     const a = parseNumber(u.amount);
