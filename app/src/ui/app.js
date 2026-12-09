@@ -1512,6 +1512,7 @@ function onField(e, isChange) {
     }
     return;
   }
+  if (t.dataset.repMonth !== undefined && isChange) { ui.repMonth = /^\d{4}-\d{2}$/.test(t.value) ? t.value : ''; return render(); }
   // 재료·메뉴의 독일어 이름 (거래처 주문·손님 캡션용)
   if ((t.dataset.ingDe || t.dataset.menuDe) && isChange) {
     const v = t.value.trim().slice(0, 60);

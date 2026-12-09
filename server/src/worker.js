@@ -10,7 +10,8 @@ import { staffProjection, resolveOp, can, OpError } from './perm.js';
 import { runAi, DAILY } from './ai.js';
 import { noticesFromOp, noticesFromSave, saveNotices, deliverDue, getVapid } from './notify.js';
 import { housekeep, closeShop, purgeUser } from './housekeep.js';
-import { sealLedger, verifyLedger, readLedger, baselineLedger } from './ledger.js';
+import { sealLedger, verifyLedger, readLedger, baselineLedger, historyOf } from './ledger.js';
+import { hygieneReport, hoursReport, monthReport, toCsv, toHtml, okMonth, lastDay } from './reports.js';
 import { PHOTO_ID, okImage, putPhoto, getPhoto, delPhoto, dataBytes } from './photos.js';
 import { IgError, igReady, startLink, takeState, finishLink, saveLink, linkInfo, unlink, tempLink, readTempLink, publish, instaMaintain } from './insta.js';
 
@@ -304,6 +305,39 @@ app.get('/api/shops/:shop/ledger', needUser, needMember, only('ledger'), async (
 app.get('/api/shops/:shop/ledger/verify', needUser, needMember, only('ledger'), async (c) => {
   await sealLedger(c.env.DB, 2000);
   return c.json(await verifyLedger(c.env.DB, c.req.param('shop')));
+});
+
+// 바깥으로 꺼내는 기록 3종: 인쇄용(→PDF)·CSV. 위생=사장·위생 담당, 근무시간=사장(전체)·직원(자기 것만), 월간 묶음=사장
+app.get('/api/shops/:shop/reports/:kind', needUser, needMember, async (c) => {
+  const shopId = c.req.param('shop'); const kind = c.req.param('kind'); const m = c.get('member');
+  const month = c.req.query('month'); const format = c.req.query('format') === 'csv' ? 'csv' : 'html';
+  if (!okMonth(month)) return c.json({ error: 'month' }, 400);
+  const owner = m.role === 'owner'; const deleg = m.delegated || [];
+  if (kind === 'month' && !owner) return c.json({ error: 'owner-only' }, 403);
+  if (kind === 'hygiene' && !owner && !deleg.includes('hygiene')) return c.json({ error: 'owner-only' }, 403);
+  if (!['hygiene', 'hours', 'month'].includes(kind)) return c.json({ error: 'not-found' }, 404);
+  const { state } = await loadState(c.env.DB, shopId);
+  const range = { from: `${month}-01`, to: lastDay(month) };
+  const hist = async (e) => historyOf(c.env.DB, shopId, e, state[e], range);
+  let rep;
+  if (kind === 'hygiene') rep = hygieneReport(state, month, await hist('hygiene'));
+  else if (kind === 'hours') {
+    const who = owner ? (c.req.query('member') || null) : m.member_key; // 직원은 자기 기록만
+    rep = hoursReport(state, month, await hist('shifts'), who);
+    rep.member = owner ? who : null;
+  } else rep = monthReport(state, month, { shifts: await hist('shifts'), cash: await hist('cash') });
+  rep.monthKey = month;
+  await audit(c.env.DB, shopId, c.get('user').id, `report.${kind}`);
+  const file = `yolkly-${kind}-${month}`;
+  if (format === 'csv') {
+    c.header('Content-Type', 'text/csv; charset=utf-8');
+    c.header('Content-Disposition', `attachment; filename="${file}.csv"`);
+    return c.body(toCsv(rep));
+  }
+  await sealLedger(c.env.DB, 500);
+  const v = await verifyLedger(c.env.DB, shopId);
+  c.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'");
+  return c.html(toHtml(rep, { ledgerOk: v.ok }));
 });
 
 app.get('/api/shops/:shop/backups', needUser, needMember, only('backups'), async (c) => c.json({ backups: await backups(c.env.DB, c.req.param('shop')) }));

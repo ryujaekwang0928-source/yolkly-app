@@ -525,3 +525,54 @@ test('사건 장부 출발점: 장부 전부터 있던 가게는 그때 상태�
   assert.ok(rows.some((r) => r.entity === 'menus'));
   assert.equal(await baselineLedger(env.DB), 0, '두 번 하지 않음');
 });
+
+// ── 꺼내기 3종 ──
+test('꺼내기: 위생·근무시간·월간 묶음 — 독일어, 베를린 시각, 권한, 장부의 옛 기록까지', async () => {
+  const { env, own, mia, shopId } = await setup();
+  const st = (await own.call('GET', `/api/shops/${shopId}/state`)).json;
+  const miaKey = st.state.team.find((t) => t.name === 'Mia').id;
+  const s = { ...st.state,
+    profile: { ...st.state.profile, shopName: '서울 식당 (체험)', biz: { ...(st.state.profile.biz || {}), street: 'Karl-Liebknecht-Str. 1', zip: '04107', city: 'Leipzig' } },
+    hygiene: [{ id: 'tp1', at: '2026-11-03T07:05:00.000Z', by: 'Mia', device: 'Kühlschrank 1', kind: 'fridge', temp: 4.5, ok: true, action: '', context: 'open' },
+      { id: 'tp2', at: '2026-11-04T07:10:00.000Z', by: 'Mia', device: 'Kühlschrank 1', kind: 'fridge', temp: 9, ok: false, action: 'Tür geschlossen, 1 Std. später 6 °C', context: 'open' },
+      { id: 'tp3', at: '2026-12-01T07:00:00.000Z', by: 'Mia', device: 'TK', kind: 'freezer', temp: -20, ok: true, action: '', context: 'open' }],
+    shifts: [{ id: 'sh1', memberId: miaKey, name: 'Mia', role: 'staff', start: '2026-11-03T08:00:00.000Z', end: '2026-11-03T14:30:00.000Z' },
+      { id: 'sh2', memberId: miaKey, name: 'Mia', role: 'staff', start: '2026-11-04T08:00:00.000Z', end: '' },
+      { id: 'sh3', memberId: st.state.team[0].id, name: 'Luke', role: 'owner', start: '2026-11-03T09:00:00.000Z', end: '2026-11-03T17:00:00.000Z' }],
+    cash: [{ id: 'c1', day: '2026-11-03', at: '2026-11-03T21:00:00.000Z', by: 'Luke', countedCents: 41250, zCents: 41200 }],
+    ingredients: [{ id: 'i1', name: '양파', de: 'Zwiebeln', baseUnit: 'g', shopUnits: {}, purchases: [{ id: 'p1', date: '2026-11-02', grossCents: 1070, vatRate: 0.07, packQty: 10, packUnit: 'kg', source: 'receipt', note: 'Metro' }] }],
+  };
+  assert.equal((await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: st.version, state: s })).status, 200);
+  // 위생 (HTML): 베를린 시각 08:05, 이탈과 조치, 괄호 메모 뺀 가게 이름, 주소
+  const h = await own.call('GET', `/api/shops/${shopId}/reports/hygiene?month=2026-11`);
+  assert.equal(h.status, 200);
+  assert.match(h.text, /Temperaturkontrolle/);
+  assert.match(h.text, /03\.11\.2026<\/td><td>08:05/);
+  assert.match(h.text, /Tür geschlossen/);
+  assert.match(h.text, /서울 식당<\/b> · Karl-Liebknecht-Str\. 1, 04107 Leipzig/);
+  assert.doesNotMatch(h.text, /체험|-20/); // 12월 것은 11월에 없음
+  assert.match(h.text, /Änderungsverlauf geprüft: unverändert/);
+  // 근무시간 CSV: 세미콜론, 쉼표 소수, 끝 없는 근무는 'offen'
+  const c = await own.call('GET', `/api/shops/${shopId}/reports/hours?month=2026-11&format=csv`);
+  assert.match(c.text, /^\uFEFF?Arbeitszeitnachweis/);
+  assert.match(c.text, /Di 03\.11\.2026;09:00;15:30;;6,50/);
+  assert.match(c.text, /offen/);
+  // 직원은 자기 근무시간만, 월간 묶음은 못 봄
+  const mine = await mia.call('GET', `/api/shops/${shopId}/reports/hours?month=2026-11&format=csv&member=${st.state.team[0].id}`);
+  assert.match(mine.text, /Mia/);
+  assert.doesNotMatch(mine.text, /루크/);
+  assert.equal((await mia.call('GET', `/api/shops/${shopId}/reports/month?month=2026-11`)).status, 403);
+  assert.equal((await mia.call('GET', `/api/shops/${shopId}/reports/hygiene?month=2026-11`)).status, 403);
+  // 월간 묶음: 독일어 품목명, 순액/세액, 현금 차이
+  const mo = await own.call('GET', `/api/shops/${shopId}/reports/month?month=2026-11&format=csv`);
+  assert.match(mo.text, /02\.11\.2026;Zwiebeln;10 kg;7 %;10,00;0,70;10,70;Metro/);
+  assert.match(mo.text, /03\.11\.2026;412,50;412,00;Luke/);
+  assert.equal((await own.call('GET', `/api/shops/${shopId}/reports/month?month=2026-13`)).status, 400);
+  // 장부의 옛 기록: 지금 상태에서 빠진 근무도 근무시간 기록에 남는다 (archive)
+  const st2 = (await own.call('GET', `/api/shops/${shopId}/state`)).json;
+  const without = { ...st2.state, shifts: st2.state.shifts.filter((x) => x.id !== 'sh1') };
+  await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: st2.version, state: without });
+  await env.DB.prepare("UPDATE ledger SET action = 'archive' WHERE entity = 'shifts' AND ekey = 'sh1' AND action = 'remove'").run();
+  const again = await own.call('GET', `/api/shops/${shopId}/reports/hours?month=2026-11&format=csv`);
+  assert.match(again.text, /09:00;15:30/);
+});

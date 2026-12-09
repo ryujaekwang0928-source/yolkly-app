@@ -122,11 +122,12 @@ export async function readLedger(db, shopId, { entity = '', since = '', before =
 // 지금 상태에서 밀려났어도 장부에 남은 항목까지 합친 목록 (근무·위생·현금처럼 오래 보관해야 하는 것)
 export async function historyOf(db, shopId, entity, current, { from = '', to = '' } = {}) {
   const items = new Map((current || []).map((x, i) => [keyOf(x, i), x]));
-  const { results } = await db.prepare("SELECT ekey, action, after FROM ledger WHERE shop_id = ? AND entity = ? AND at >= ? ORDER BY seq").bind(shopId, entity, from ? new Date(Date.parse(from) - 40 * 86400e3).toISOString() : '').all();
+  const { results } = await db.prepare("SELECT ekey, action, before, after FROM ledger WHERE shop_id = ? AND entity = ? AND at >= ? ORDER BY seq").bind(shopId, entity, from ? new Date(Date.parse(from) - 40 * 86400e3).toISOString() : '').all();
   for (const r of results || []) {
     if (items.has(r.ekey) && r.action !== 'remove') continue; // 지금 것이 더 새것
     if (r.action === 'remove') { items.delete(r.ekey); continue; }
     if ((r.action === 'add' || r.action === 'change') && r.after) items.set(r.ekey, JSON.parse(r.after));
+    else if (r.action === 'archive' && r.before && !items.has(r.ekey)) items.set(r.ekey, JSON.parse(r.before)); // 목록에서 밀려났지만 기록은 살아 있음
   }
   const inRange = (x) => { const d = String(x.day || x.at || x.start || '').slice(0, 10); return (!from || d >= from) && (!to || d <= to); };
   return [...items.values()].filter(inRange);

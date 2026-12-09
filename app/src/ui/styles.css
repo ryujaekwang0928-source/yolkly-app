@@ -1314,3 +1314,8 @@ ul.hol{list-style:none;margin:0;padding:0}ul.hol li{padding:4px 0;font-size:14px
 .btn.wide{width:100%}
 
 .top-logo{display:inline-flex;vertical-align:-5px;margin-right:7px}.top-logo svg{border-radius:6px}
+
+.reps{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:8px}
+.rep{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--card);border-radius:14px;padding:12px 14px}
+.rep-a{display:flex;gap:6px;flex:none}.rep-m{max-width:220px}
+@media (max-width:420px){.rep{flex-direction:column;align-items:flex-start}}

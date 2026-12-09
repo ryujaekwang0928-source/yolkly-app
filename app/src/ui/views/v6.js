@@ -381,7 +381,34 @@ export function recordsView(ctx) {
     ].filter(([id]) => !have.has(id) && s.profile.kind !== 'home');
       const mkOff = s.settings.mkOn === false || !have.has('marketing');
       return more.length || mkOff ? `<h2 class="tb-h more-h">더 쓸 수 있어요</h2><ul class="areas off bento2">${more.map(([id, href, n, w]) => `<li><a class="area" href="${href}"><span class="ar-ic">${fi(id)}</span><span class="ar-n">${esc(n)}</span><span class="stag st-idle">시작하기</span><span class="ar-why">${esc(w)}</span><span class="ar-go">›</span></a></li>`).join('')}${mkOff && s.profile.kind !== 'home' ? `<li><button type="button" class="area" data-act="mk-on-yes"><span class="ar-ic">${fi('marketing')}</span><span class="ar-n">마케팅</span><span class="stag st-idle">켜기</span><span class="ar-why">인스타 · 리뷰 관리</span><span class="ar-go">›</span></button></li>` : ''}</ul>` : ''; })()}
-    <p class="muted small">쓰는 영역만 위에 보여요. 아래에서 시작하면 위로 올라가요.</p></section>`;
+    <p class="muted small">쓰는 영역만 위에 보여요. 아래에서 시작하면 위로 올라가요.</p></section>
+    ${ctx.ui.web ? exportBlock(ctx) : ''}`;
+}
+
+// 바깥으로 꺼내기: 검사관·세무사·직원에게 그대로 건네는 기록 (서버가 독일어 문서로 만든다)
+const monthOpts = (today, n = 13) => Array.from({ length: n }, (_, i) => { const d = new Date(`${today.slice(0, 7)}-15T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() - i); return d.toISOString().slice(0, 7); });
+const monthLabel = (m) => T(`${m.slice(0, 4)}년 ${Number(m.slice(5))}월`, `${['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'][Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`);
+const repLink = (ctx, kind, m, extra = '') => `/api/shops/${encodeURIComponent(ctx.ui.web.shopId)}/reports/${kind}?month=${m}${extra}`;
+function exportBlock(ctx) {
+  const m = ctx.ui.repMonth || monthOpts(ctx.today)[1];
+  const pick = `<label class="field rep-m"><span>달</span><select class="in" data-rep-month>${monthOpts(ctx.today).map((x) => `<option value="${x}"${x === m ? ' selected' : ''}>${monthLabel(x)}</option>`).join('')}</select></label>`;
+  const row = (kind, title, who, why) => `<li class="rep"><div><p class="ob-t">${title}</p><p class="ob-sub">${who} · ${why}</p></div>
+    <div class="rep-a"><a class="btn small" href="${repLink(ctx, kind, m)}" target="_blank" rel="noopener">보기·인쇄</a><a class="btn small ghost" href="${repLink(ctx, kind, m, '&format=csv')}" download>CSV</a></div></li>`;
+  return `<section class="band"><h2 class="tb-h">바깥으로 꺼내기</h2>
+    <p class="muted small">검사·세무사·직원에게 그대로 건넬 수 있는 독일어 문서예요. 인쇄 화면에서 PDF로 저장할 수 있어요. 지금 상태에서 밀려난 옛 기록도 변경 기록에서 찾아 넣어요.</p>
+    ${pick}<ul class="reps">
+    ${row('hygiene', '위생 · 냉장·냉동 온도 기록', '위생 검사 때', 'Temperaturkontrolle')}
+    ${row('hours', '근무시간 기록', '직원별 · 최저임금법 기록', 'Arbeitszeitnachweis')}
+    ${row('month', '세무사 월간 묶음', '매달 세무사에게', '구입·현금·근무시간')}</ul></section>`;
+}
+// 직원: 내 근무시간 기록 (자기 것만)
+export function myHoursBlock(ctx) {
+  if (!ctx.ui.web) return '';
+  const m = ctx.ui.repMonth || monthOpts(ctx.today)[0];
+  return `<section class="band"><h2 class="tb-h">${T('내 근무시간 기록', 'Meine Arbeitszeiten')}</h2>
+    <label class="field rep-m"><span>${T('달', 'Monat')}</span><select class="in" data-rep-month>${monthOpts(ctx.today, 6).map((x) => `<option value="${x}"${x === m ? ' selected' : ''}>${monthLabel(x)}</option>`).join('')}</select></label>
+    <div class="rep-a"><a class="btn small" href="${repLink(ctx, 'hours', m)}" target="_blank" rel="noopener">${T('보기·인쇄', 'Ansehen · Drucken')}</a><a class="btn small ghost" href="${repLink(ctx, 'hours', m, '&format=csv')}" download>CSV</a></div>
+    <p class="muted small">${T('출퇴근을 누른 기록 그대로예요. 문서는 독일어로 나와요.', 'Genau so, wie du ein- und ausgestempelt hast.')}</p></section>`;
 }
 
 // ── 가게 탭(사장) · 나(직원) ──
@@ -500,6 +527,7 @@ export function meView(ctx) {
   return `<section class="band"><div class="sec-head"><h2 class="tb-h">${T(`${esc(me.name)} 님`, esc(me.name))}</h2>${langSwitch()}</div>${whoChips(ctx)}
     <p class="small">${T('이 기록은 직원 평가에 쓰지 않아요. 결근 사유와 휴가 메모는 사장님만 봐요.', 'Diese Einträge dienen nicht deiner Bewertung. Gründe für Ausfälle und Urlaubsnotizen sieht nur die Leitung.')}</p></section>
     ${ctx.ui.web ? pushBlock(ctx) : ''}
+    ${myHoursBlock(ctx)}
     ${ctx.ui.web ? accountBlock(ctx, false) : ''}
     ${mine.length ? `<section class="band"><h2 class="tb-h">${T('내 아이디어', 'Meine Ideen')}</h2><ul class="idl">${mine.map((x) => `<li><p>${esc(x.text)}</p><p class="muted small"><span class="stag st-idle">${esc(T(IDEA_STATUS[x.status], IDEA_DE[x.status] || IDEA_STATUS[x.status]))}</span>${x.reply ? ` · ${T('사장님', 'Leitung')}: "${esc(x.reply)}"` : ''}</p></li>`).join('')}</ul></section>` : ''}
     ${ctx.ui.web ? '' : `<section class="band"><p class="muted small">Yolkly ${esc(APP_VERSION.split(' · ')[0])}</p></section>`}`;
