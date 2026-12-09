@@ -845,8 +845,14 @@ document.body.addEventListener('click', async (e) => {
       try { devKey = localStorage.getItem('gage-devkey') || ''; } catch { /* */ }
       const dk = (document.getElementById('auth-devkey') || {}).value;
       if (dk) { devKey = dk.trim(); try { localStorage.setItem('gage-devkey', devKey); } catch { /* */ } }
-      ui.auth = { step: 'busy', text: '메일 보내는 중…' }; render();
+      ui.auth = { step: 'busy', text: T('메일 보내는 중…', 'Wird gesendet …') }; render();
       apiFetch('/api/auth/request', { method: 'POST', body: { email, ...(inv ? { invite: inv } : {}), ...(devKey ? { devKey } : {}) } }).then((r) => {
+        // 메일이 꺼져 있는데(테스트 기간) 개발 키도 안 맞으면 '보냈어요'라고 하지 않는다 (2026-12-09 링크가 안 오던 문제)
+        if (r.status === 200 && !r.json.sent && !r.json.devLink) {
+          try { if (devKey) localStorage.removeItem('gage-devkey'); } catch { /* */ }
+          ui.auth = { step: 'email', email, invite: inv, inviteShop: ui.auth && ui.auth.inviteShop, needDev: true, err: devKey ? T('개발 키가 맞지 않아요. 다시 넣어 주세요.', 'Der Entwickler-Schlüssel stimmt nicht.') : T('지금은 테스트 기간이라 메일을 보내지 않아요. 아래 개발 키를 넣으면 이 화면에 바로 들어가는 링크가 떠요.', 'In der Testphase werden keine E-Mails verschickt. Mit dem Entwickler-Schlüssel erscheint der Link hier.') };
+          return render();
+        }
         ui.auth = r.status === 200 ? { step: 'sent', email, devLink: r.json.devLink || '' } : { step: 'email', email, invite: inv, inviteShop: ui.auth && ui.auth.inviteShop, err: AUTH_ERR[(r.json || {}).error] || T('보내지 못했어요. 잠시 뒤 다시 해 주세요.', 'Senden hat nicht geklappt. Bitte gleich nochmal.') };
         render();
       }).catch(() => { ui.auth = { step: 'email', email, invite: inv, inviteShop: ui.auth && ui.auth.inviteShop, err: T('인터넷 연결을 확인해 주세요.', 'Bitte prüfe die Internetverbindung.') }; render(); });

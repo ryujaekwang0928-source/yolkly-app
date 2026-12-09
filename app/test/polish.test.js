@@ -80,3 +80,10 @@ test('화면에 약속 문구를 남기지 않는다 (웹앱 경로)', () => {
   assert.doesNotMatch(v6, /'곧 열려요', '인보이스/);
   assert.doesNotMatch(mk, /st-idle">계획</);
 });
+
+test('로그인: 메일이 꺼져 있고 개발 키도 없으면 "보냈어요"가 아니라 개발 키 칸을 연다', async () => {
+  const src = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8');
+  assert.match(src, /!r\.json\.sent && !r\.json\.devLink/);
+  const auth = readFileSync(new URL('../src/ui/views/auth.js', import.meta.url), 'utf8');
+  assert.match(auth, /a\.needDev \|\|/);
+});

@@ -25,7 +25,7 @@ export function authView(ui) {
       <p class="au-p small">${T('직원은 들어온 뒤 가게 → 권한 위임에서 이메일로 초대해요.', 'Mitarbeitende lädst du danach per E-Mail ein.')}</p>${err(a)}</section>`);
   }
   if (a.step === 'busy') return shell(`<section class="au-card au-busy"><span class="au-spin" aria-hidden="true"></span><h1 class="au-h">${esc(a.text || T('들어가는 중…', 'Wird geöffnet …'))}</h1></section>`);
-  const dev = /[?&]dev\b/.test(location.search) || hasDevKey();
+  const dev = a.needDev || /[?&]dev\b/.test(location.search) || hasDevKey();
   const form = `<form class="au-form" onsubmit="return false">
       <label class="field"><span>${T('이메일', 'E-Mail')}</span><input class="in" id="auth-email" type="email" inputmode="email" autocomplete="email" placeholder="name@beispiel.de" value="${esc(a.email || '')}"></label>
       ${dev ? `<label class="field"><span>${T('개발 키', 'Entwickler-Schlüssel')} <span class="muted small">(${T('테스트 기간에만', 'nur im Test')})</span></span><input class="in" id="auth-devkey" type="password" autocomplete="off" placeholder="${hasDevKey() ? T('이 기기에 저장됨', 'auf diesem Gerät gespeichert') : ''}"></label>` : ''}
