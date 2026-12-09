@@ -1,0 +1,23 @@
+# 가게 운영 대시보드 — Cloudflare Worker (API) + 정적 앱
+name = "gage"
+main = "server/src/worker.js"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "app/dist"
+binding = "ASSETS"
+# /api/* 는 Worker가, 나머지는 정적 파일(없으면 index.html)
+run_worker_first = ["/api/*"]
+not_found_handling = "single-page-application"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "gage"
+database_id = "REPLACE_AFTER_wrangler_d1_create"
+migrations_dir = "server/migrations"
+
+[vars]
+MAIL_FROM = "Gage <login@REPLACE-DOMAIN>"
+
+# 비밀 값은 파일에 적지 않는다:  npx wrangler secret put RESEND_API_KEY
+# 로컬 개발: .dev.vars 에  DEV=1  (메일 대신 화면에 로그인 링크)

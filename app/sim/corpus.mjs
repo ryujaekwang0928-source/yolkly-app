@@ -1,0 +1,41 @@
+// 현장 말뭉치: 사장·직원이 실제로 할 법한 말 (정돈된 말 + 거친 말 + 독일어 섞인 말)
+// expect: [kind, name, qty, unit] (qty/unit null = 말에 없음)
+export const CORPUS = [
+  // A. 정돈된 말 (우리가 설계할 때 생각한 말)
+  ['양파 두 망 버림', 'waste', '양파', 2, '망', 'clean'],
+  ['우유 2팩 남음', 'stock', '우유', 2, '팩', 'clean'],
+  ['오트밀크 다 떨어짐', 'stock', '오트밀크', 0, null, 'clean'],
+  ['토마토 1kg 2,49유로에 샀음', 'purchase', '토마토', 1, 'kg', 'clean'],
+  ['감자 3개 버림', 'waste', '감자', 3, 'pc', 'clean'],
+  ['계란 한 판 샀음', 'purchase', '계란', 1, '판', 'clean'],
+  ['두부 4모 남음', 'stock', '두부', 4, '모', 'clean'],
+  ['대파 한 단 버림', 'waste', '대파', 1, '단', 'clean'],
+  ['쌀 10kg 샀음', 'purchase', '쌀', 10, 'kg', 'clean'],
+  ['고추장 반 통 남음', 'stock', '고추장', 0.5, '통', 'clean'],
+  ['원두 1kg 씀', 'use', '원두', 1, 'kg', 'clean'],
+  ['메모: 내일 빵 주문', 'note', null, null, null, 'clean'],
+  ['김치찌개 13유로로 올림', 'menu', '김치찌개', null, null, 'clean'],
+  // B. 거친 말 (바쁠 때: 띄어쓰기 없음, 존댓말, 구어체, 순서 바뀜)
+  ['양파두망버렸어요', 'waste', '양파', 2, '망', 'rough'],
+  ['우유는 2팩 남았어요', 'stock', '우유', 2, '팩', 'rough'],
+  ['버림 양파 2망', 'waste', '양파', 2, '망', 'rough'],
+  ['상추 상해서 버림 한 봉지', 'waste', '상추', 1, '봉지', 'rough'],
+  ['오늘 계란 30개 들어옴', 'purchase', '계란', 30, 'pc', 'rough'],
+  ['우유 다씀', 'stock', '우유', 0, null, 'rough'],
+  ['생크림 없어요', 'stock', '생크림', 0, null, 'rough'],
+  ['닭고기 2키로 버렸음 유통기한 지나서', 'waste', '닭고기', 2, 'kg', 'rough'],
+  ['양배추 1통이랑 당근 2개 버림', 'waste', '양배추', 1, '통', 'rough'],
+  ['밀가루 거의 없음', 'stock', '밀가루', null, null, 'rough'],
+  ['콜라 24캔 납품 받음', 'purchase', '콜라', 24, '캔', 'rough'],
+  ['버터 250g 1,99유로', 'purchase', '버터', 250, 'g', 'rough'],
+  ['물 1.5L 6병 샀어', 'purchase', '물', 6, '병', 'rough'],
+  ['설탕 1/2 봉지 남음', 'stock', '설탕', 0.5, '봉지', 'rough'],
+  ['다음 근무자 커피머신 물 갈아주세요', 'note', null, null, null, 'rough'],
+  ['냉장고 온도 4도 확인함', 'note', null, null, null, 'rough'],
+  // C. 독일 현장: 독일어·영어 섞인 말 (직원이 독일인/외국인일 수 있음)
+  ['Zwiebeln 2 Netze weggeworfen', 'waste', 'Zwiebeln', 2, '망', 'de'],
+  ['Milch 2 Packungen übrig', 'stock', 'Milch', 2, '팩', 'de'],
+  ['Hafermilch ist alle', 'stock', 'Hafermilch', 0, null, 'de'],
+  ['milk 3 cartons left', 'stock', 'milk', 3, '팩', 'de'],
+  ['Brot für morgen bestellen', 'note', null, null, null, 'de'],
+];

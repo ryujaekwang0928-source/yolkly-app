@@ -1,0 +1,253 @@
+// Cloudflare Worker: API + 정적 앱(PWA)
+// 원칙: 비밀번호 없음(이메일 링크), 토큰은 해시만 저장, 쿠키는 HttpOnly·Secure·SameSite=Lax,
+// 바꾸는 요청은 같은 출처 + X-Gage 헤더만, 직원은 허용 목록으로만 보고 정해진 동작으로만 쓴다(P7·P8).
+import { Hono } from 'hono';
+import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
+import { nowIso, addMin, randomToken, newId, sha256, normEmail, isEmail, cleanName } from './util.js';
+import { sendMail, loginMail } from './mail.js';
+import { loadState, saveFull, saveOp, backups, Conflict } from './store.js';
+import { staffProjection, resolveOp, can, OpError } from './perm.js';
+
+const SESSION_DAYS = 30;
+const LOGIN_MIN = 15;
+const app = new Hono();
+
+const audit = (db, shopId, userId, action) => db.prepare('INSERT INTO audit (shop_id, user_id, action, at) VALUES (?, ?, ?, ?)').bind(shopId, userId, action, nowIso()).run();
+
+// ── 공통: 보안 헤더 ──
+app.use('*', async (c, next) => {
+  await next();
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('Referrer-Policy', 'same-origin');
+  c.header('X-Frame-Options', 'DENY');
+  if (c.req.path.startsWith('/api/')) c.header('Cache-Control', 'no-store');
+});
+
+// ── 바꾸는 요청은 같은 출처에서만 (CSRF) ──
+app.use('/api/*', async (c, next) => {
+  if (!['GET', 'HEAD'].includes(c.req.method)) {
+    const origin = c.req.header('Origin');
+    const self = new URL(c.req.url).origin;
+    if (c.req.header('X-Gage') !== '1' || (origin && origin !== self)) return c.json({ error: 'bad-origin' }, 403);
+  }
+  await next();
+});
+
+// ── 세션 ──
+app.use('/api/*', async (c, next) => {
+  const sid = getCookie(c, 'sid');
+  if (sid) {
+    const row = await c.env.DB.prepare('SELECT s.user_id, s.expires_at, u.email, u.name FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id_hash = ?').bind(await sha256(sid)).first();
+    if (row && row.expires_at > nowIso()) c.set('user', { id: row.user_id, email: row.email, name: row.name });
+  }
+  await next();
+});
+const needUser = async (c, next) => (c.get('user') ? next() : c.json({ error: 'login' }, 401));
+
+// 가게 소속 확인 → c.get('member')
+const needMember = async (c, next) => {
+  const m = await c.env.DB.prepare('SELECT m.role, m.member_key, m.delegated, s.name AS shop_name FROM members m JOIN shops s ON s.id = m.shop_id WHERE m.shop_id = ? AND m.user_id = ? AND s.deleted_at IS NULL')
+    .bind(c.req.param('shop'), c.get('user').id).first();
+  if (!m) return c.json({ error: 'not-member' }, 404); // 남의 가게는 있는지조차 알리지 않는다
+  c.set('member', { ...m, delegated: JSON.parse(m.delegated || '[]'), name: c.get('user').name });
+  return next();
+};
+const only = (action) => async (c, next) => (can(c.get('member'), action) ? next() : c.json({ error: 'owner-only' }, 403));
+
+// ── 로그인: 이메일 링크 ──
+app.post('/api/auth/request', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const email = normEmail(body.email);
+  if (!isEmail(email)) return c.json({ error: 'email' }, 400);
+  const db = c.env.DB;
+  // 같은 주소로 15분에 5번까지
+  const recent = await db.prepare('SELECT COUNT(*) AS n FROM login_tokens WHERE email = ? AND created_at > ?').bind(email, addMin(-15)).first();
+  if (recent && recent.n >= 5) return c.json({ error: 'too-many' }, 429);
+  const token = randomToken();
+  const invite = typeof body.invite === 'string' ? await sha256(body.invite) : null;
+  await db.prepare('INSERT INTO login_tokens (token_hash, email, invite_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(await sha256(token), email, invite, addMin(LOGIN_MIN), nowIso()).run();
+  const link = `${new URL(c.req.url).origin}/login?t=${token}`;
+  const mail = await sendMail(c.env, { to: email, ...loginMail(link) });
+  // 주소가 등록돼 있는지는 알려주지 않는다. 개발 모드에서만 링크를 돌려준다
+  return c.json({ ok: true, sent: mail.sent, ...(c.env.DEV === '1' ? { devLink: link } : {}) });
+});
+
+app.post('/api/auth/verify', async (c) => {
+  const { token } = await c.req.json().catch(() => ({}));
+  if (typeof token !== 'string' || token.length < 20) return c.json({ error: 'token' }, 400);
+  const db = c.env.DB;
+  const th = await sha256(token);
+  const row = await db.prepare('SELECT email, invite_hash, expires_at, used_at FROM login_tokens WHERE token_hash = ?').bind(th).first();
+  if (!row || row.used_at || row.expires_at < nowIso()) return c.json({ error: 'expired' }, 400);
+  const used = await db.prepare('UPDATE login_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL').bind(nowIso(), th).run();
+  if (!used.meta || used.meta.changes !== 1) return c.json({ error: 'expired' }, 400);
+  let user = await db.prepare('SELECT id, name FROM users WHERE email = ?').bind(row.email).first();
+  if (!user) {
+    user = { id: newId('us'), name: '' };
+    await db.prepare('INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)').bind(user.id, row.email, '', nowIso()).run();
+  }
+  // 초대 링크로 왔으면 그 가게에 직원으로 들어간다 (초대받은 주소와 같을 때만)
+  let joined = null;
+  if (row.invite_hash) {
+    const inv = await db.prepare('SELECT shop_id, email, name, member_key, expires_at, used_at FROM invites WHERE token_hash = ?').bind(row.invite_hash).first();
+    if (inv && !inv.used_at && inv.expires_at > nowIso() && inv.email === row.email) {
+      await db.prepare('INSERT OR IGNORE INTO members (shop_id, user_id, role, member_key, delegated, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(inv.shop_id, user.id, 'staff', inv.member_key, '[]', nowIso()).run();
+      await db.prepare('UPDATE invites SET used_at = ? WHERE token_hash = ?').bind(nowIso(), row.invite_hash).run();
+      if (!user.name) await db.prepare('UPDATE users SET name = ? WHERE id = ?').bind(inv.name, user.id).run();
+      await audit(db, inv.shop_id, user.id, 'invite.accept');
+      joined = inv.shop_id;
+    }
+  }
+  const sid = randomToken();
+  await db.prepare('INSERT INTO sessions (id_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)').bind(await sha256(sid), user.id, addMin(SESSION_DAYS * 1440), nowIso()).run();
+  setCookie(c, 'sid', sid, { httpOnly: true, secure: true, sameSite: 'Lax', path: '/', maxAge: SESSION_DAYS * 86400 });
+  return c.json({ ok: true, joined });
+});
+
+app.post('/api/auth/logout', async (c) => {
+  const sid = getCookie(c, 'sid');
+  if (sid) await c.env.DB.prepare('DELETE FROM sessions WHERE id_hash = ?').bind(await sha256(sid)).run();
+  deleteCookie(c, 'sid', { path: '/' });
+  return c.json({ ok: true });
+});
+
+// ── 나와 내 가게들 ──
+app.get('/api/me', needUser, async (c) => {
+  const u = c.get('user');
+  const { results } = await c.env.DB.prepare('SELECT s.id, s.name, m.role FROM members m JOIN shops s ON s.id = m.shop_id WHERE m.user_id = ? AND s.deleted_at IS NULL ORDER BY s.created_at').bind(u.id).all();
+  return c.json({ user: { email: u.email, name: u.name }, shops: results || [] });
+});
+
+app.post('/api/me', needUser, async (c) => {
+  const { name } = await c.req.json().catch(() => ({}));
+  const n = cleanName(name);
+  if (!n) return c.json({ error: 'name' }, 400);
+  await c.env.DB.prepare('UPDATE users SET name = ? WHERE id = ?').bind(n, c.get('user').id).run();
+  return c.json({ ok: true });
+});
+
+// 가게 만들기: 만든 사람이 사장
+app.post('/api/shops', needUser, async (c) => {
+  const { name } = await c.req.json().catch(() => ({}));
+  const shopName = cleanName(name, 60);
+  if (!shopName) return c.json({ error: 'name' }, 400);
+  const db = c.env.DB;
+  const u = c.get('user');
+  const count = await db.prepare("SELECT COUNT(*) AS n FROM members WHERE user_id = ? AND role = 'owner'").bind(u.id).first();
+  if (count && count.n >= 5) return c.json({ error: 'too-many-shops' }, 429);
+  const id = newId('sh');
+  const key = newId('mb');
+  await db.prepare('INSERT INTO shops (id, name, created_at) VALUES (?, ?, ?)').bind(id, shopName, nowIso()).run();
+  await db.prepare('INSERT INTO members (shop_id, user_id, role, member_key, delegated, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(id, u.id, 'owner', key, '[]', nowIso()).run();
+  await audit(db, id, u.id, 'shop.create');
+  return c.json({ ok: true, id, memberKey: key });
+});
+
+// ── 가게 상태 ──
+app.get('/api/shops/:shop/state', needUser, needMember, async (c) => {
+  const m = c.get('member');
+  const { version, state } = await loadState(c.env.DB, c.req.param('shop'));
+  return c.json({ version, role: m.role, memberKey: m.member_key, state: m.role === 'owner' ? state : staffProjection(state, m) });
+});
+
+app.put('/api/shops/:shop/state', needUser, needMember, only('state.put'), async (c) => {
+  const body = await c.req.json().catch(() => null);
+  if (!body || !Number.isInteger(body.baseVersion) || !body.state || typeof body.state !== 'object') return c.json({ error: 'body' }, 400);
+  try {
+    const r = await saveFull(c.env.DB, c.req.param('shop'), c.get('user').id, body.baseVersion, body.state);
+    return c.json(r, r.ok ? 200 : 409);
+  } catch (e) {
+    if (e instanceof Conflict) return c.json({ ok: false, reason: 'conflict', version: e.version }, 409);
+    throw e;
+  }
+});
+
+app.post('/api/shops/:shop/ops', needUser, needMember, async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const ops = body && Array.isArray(body.ops) ? body.ops.slice(0, 20) : null;
+  if (!ops || !ops.length) return c.json({ error: 'body' }, 400);
+  const m = c.get('member');
+  const shop = c.req.param('shop');
+  let last = null;
+  try {
+    for (const op of ops) {
+      // 보낸 사람은 세션으로 정한다. 입력에 든 by·who·at·id 는 무시
+      const rop = resolveOp({ type: op && op.type, args: op && op.args }, m, c.get('user').name || '');
+      last = await saveOp(c.env.DB, shop, c.get('user').id, rop);
+    }
+  } catch (e) {
+    if (e instanceof OpError) return c.json({ error: 'op', code: e.message }, 400);
+    if (e instanceof Conflict) return c.json({ error: 'busy' }, 409);
+    throw e;
+  }
+  return c.json({ ok: true, version: last.version, state: m.role === 'owner' ? last.state : staffProjection(last.state, m) });
+});
+
+// ── 직원 초대·권한 위임 (사장만) ──
+app.post('/api/shops/:shop/invites', needUser, needMember, only('invite'), async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const email = normEmail(body.email);
+  const name = cleanName(body.name);
+  if (!isEmail(email) || !name) return c.json({ error: 'body' }, 400);
+  const db = c.env.DB;
+  const shop = c.req.param('shop');
+  const token = randomToken();
+  const key = typeof body.memberKey === 'string' && /^[A-Za-z0-9_-]{3,40}$/.test(body.memberKey) ? body.memberKey : newId('mb');
+  await db.prepare('INSERT INTO invites (token_hash, shop_id, email, name, member_key, invited_by, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(await sha256(token), shop, email, name, key, c.get('user').id, addMin(7 * 1440)).run();
+  const link = `${new URL(c.req.url).origin}/login?invite=${token}`;
+  const mail = await sendMail(c.env, { to: email, subject: `${c.get('member').shop_name}에서 초대했어요`, text: `${name} 님, 아래 링크로 들어와 이메일을 적으면 바로 함께 쓸 수 있어요 (7일 안).\n\n${link}` });
+  await audit(db, shop, c.get('user').id, 'invite');
+  return c.json({ ok: true, sent: mail.sent, memberKey: key, ...(c.env.DEV === '1' ? { devLink: link } : {}) });
+});
+
+app.post('/api/shops/:shop/members/:key', needUser, needMember, only('member.update'), async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const allowed = ['marketing', 'orders', 'shifts'];
+  const delegated = (Array.isArray(body.delegated) ? body.delegated : []).filter((x) => allowed.includes(x));
+  const r = await c.env.DB.prepare("UPDATE members SET delegated = ? WHERE shop_id = ? AND member_key = ? AND role = 'staff'").bind(JSON.stringify(delegated), c.req.param('shop'), c.req.param('key')).run();
+  await audit(c.env.DB, c.req.param('shop'), c.get('user').id, 'member.update');
+  return c.json({ ok: r.meta.changes === 1 });
+});
+
+app.delete('/api/shops/:shop/members/:key', needUser, needMember, only('member.remove'), async (c) => {
+  const db = c.env.DB;
+  const shop = c.req.param('shop');
+  const row = await db.prepare("SELECT user_id FROM members WHERE shop_id = ? AND member_key = ? AND role = 'staff'").bind(shop, c.req.param('key')).first();
+  if (!row) return c.json({ ok: false }, 404);
+  await db.prepare('DELETE FROM members WHERE shop_id = ? AND user_id = ?').bind(shop, row.user_id).run();
+  await audit(db, shop, c.get('user').id, 'member.remove');
+  return c.json({ ok: true });
+});
+
+// ── 쌓이는 락인: 내보내기·지우기는 언제나 (사장) ──
+app.get('/api/shops/:shop/export', needUser, needMember, only('export'), async (c) => {
+  const { version, state } = await loadState(c.env.DB, c.req.param('shop'));
+  await audit(c.env.DB, c.req.param('shop'), c.get('user').id, 'export');
+  c.header('Content-Disposition', `attachment; filename="shop-${new Date().toISOString().slice(0, 10)}.json"`);
+  return c.json({ exportedAt: nowIso(), version, state });
+});
+
+app.get('/api/shops/:shop/backups', needUser, needMember, only('backups'), async (c) => c.json({ backups: await backups(c.env.DB, c.req.param('shop')) }));
+
+app.delete('/api/shops/:shop', needUser, needMember, only('shop.delete'), async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  if (body.confirm !== c.get('member').shop_name) return c.json({ error: 'confirm-name' }, 400);
+  await c.env.DB.prepare('UPDATE shops SET deleted_at = ? WHERE id = ?').bind(nowIso(), c.req.param('shop')).run();
+  await audit(c.env.DB, c.req.param('shop'), c.get('user').id, 'shop.delete');
+  return c.json({ ok: true });
+});
+
+app.all('/api/*', (c) => c.json({ error: 'not-found' }, 404));
+
+// 나머지는 정적 앱 (Workers Assets)
+app.all('*', (c) => (c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.text('not found', 404)));
+
+app.onError((e, c) => {
+  console.error(e);
+  return c.json({ error: 'server' }, 500);
+});
+
+export default app;

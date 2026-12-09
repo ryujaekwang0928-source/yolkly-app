@@ -1,0 +1,225 @@
+// 웹앱 서버: 로그인 → 가게 → 초대 → 직원 권한 (P7·P8) → 동작 → 충돌 → 내보내기
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import app from '../src/worker.js';
+import { makeDb } from './d1shim.js';
+import { emptyState } from '../../app/src/store/schema.js';
+
+const ORIGIN = 'https://gage.test';
+
+function client(env) {
+  let cookie = '';
+  const call = async (method, path, body) => {
+    const headers = { 'Content-Type': 'application/json', Origin: ORIGIN };
+    if (method !== 'GET') headers['X-Gage'] = '1';
+    if (cookie) headers.Cookie = cookie;
+    const res = await app.request(`${ORIGIN}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined }, env);
+    const sc = res.headers.get('set-cookie');
+    if (sc) {
+      const m = sc.match(/sid=([^;]*)/);
+      cookie = m && m[1] ? `sid=${m[1]}` : '';
+    }
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch { /* */ }
+    return { status: res.status, json, headers: res.headers, text };
+  };
+  return { call, get cookie() { return cookie; } };
+}
+
+async function login(env, email, invite) {
+  const c = client(env);
+  const r = await c.call('POST', '/api/auth/request', { email, invite });
+  assert.equal(r.status, 200);
+  const token = new URL(r.json.devLink).searchParams.get('t');
+  const v = await c.call('POST', '/api/auth/verify', { token });
+  assert.equal(v.status, 200, JSON.stringify(v.json));
+  return { c, joined: v.json.joined, token };
+}
+
+// 사장 가게 + 직원 Mia 를 만든다
+async function setup() {
+  const env = { DB: makeDb(), DEV: '1' };
+  const own = await login(env, 'Luke@Example.de');
+  await own.c.call('POST', '/api/me', { name: '루크' });
+  const shop = await own.c.call('POST', '/api/shops', { name: '서울 식당' });
+  const shopId = shop.json.id;
+  const s = emptyState();
+  s.profile.shopName = '서울 식당';
+  s.profile.ownerName = '루크';
+  s.team = [{ id: shop.json.memberKey, name: '루크', role: 'owner' }, { id: 'mb_mia', name: 'Mia', role: 'staff', minijob: true }];
+  s.ingredients = [{ id: 'ing1', name: '버터', baseUnit: 'g', shopUnits: {}, purchases: [{ id: 'p1', date: '2026-12-01', grossCents: 899, vatRate: 0.07, packQty: 250, packUnit: 'g', source: 'receipt' }] }];
+  s.menus = [{ id: 'm1', name: '김치전', priceCents: 1290, taxRate: 0.07, mix: 1, lines: [{ ingredientId: 'ing1', qty: 20, unit: 'g' }] }];
+  s.fixedCosts = [{ id: 'f1', name: '월세', monthlyCents: 210000 }];
+  s.cash = [{ id: 'c1', day: '2026-12-08', countedCents: 45210, zCents: 45000 }];
+  s.leaves = [{ id: 'lv1', memberId: 'mb_jonas', from: '2026-12-20', to: '2026-12-22', note: '병원 진료', status: 'approved' }];
+  s.swaps = [{ id: 'sw1', slotId: 'sl0', kind: 'sick', from: 'mb_jonas', reason: 'sick', note: '열이 나요', status: 'asked', by: 'Jonas' }];
+  s.shiftPlan = { tpl: [], need: {}, slots: [{ id: 'sl1', day: '2026-12-10', start: '10:00', end: '16:00', memberId: 'mb_mia' }, { id: 'sl0', day: '2026-12-10', start: '16:00', end: '22:00', memberId: 'mb_jonas' }] };
+  const put = await own.c.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: 0, state: s });
+  assert.equal(put.status, 200, JSON.stringify(put.json));
+  const inv = await own.c.call('POST', `/api/shops/${shopId}/invites`, { email: 'mia@example.de', name: 'Mia', memberKey: 'mb_mia' });
+  const inviteToken = new URL(inv.json.devLink).searchParams.get('invite');
+  const mia = await login(env, 'mia@example.de', inviteToken);
+  assert.equal(mia.joined, shopId);
+  return { env, own: own.c, mia: mia.c, shopId };
+}
+
+const MONEY = /price|cost|cents|wage|margin|revenue|purchase|lohn|umsatz/i;
+function moneyKeys(o, path = '') {
+  if (!o || typeof o !== 'object') return [];
+  return Object.entries(o).flatMap(([k, v]) => {
+    const p = `${path}.${k}`;
+    const here = MONEY.test(k) && v !== null && !(Array.isArray(v) && !v.length) && !(typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length) ? [p] : [];
+    return [...here, ...moneyKeys(v, p)];
+  });
+}
+
+test('로그인: 토큰은 한 번만, 해시로 저장, 쿠키는 HttpOnly·Secure', async () => {
+  const env = { DB: makeDb(), DEV: '1' };
+  const c = client(env);
+  const r = await c.call('POST', '/api/auth/request', { email: 'a@b.de' });
+  const token = new URL(r.json.devLink).searchParams.get('t');
+  const row = env.DB.raw.prepare('SELECT token_hash FROM login_tokens').get();
+  assert.notEqual(row.token_hash, token);
+  assert.equal(row.token_hash.length, 64);
+  const v = await c.call('POST', '/api/auth/verify', { token });
+  assert.match(v.headers.get('set-cookie'), /HttpOnly/i);
+  assert.match(v.headers.get('set-cookie'), /Secure/i);
+  assert.match(v.headers.get('set-cookie'), /SameSite=Lax/i);
+  const again = await client(env).call('POST', '/api/auth/verify', { token });
+  assert.equal(again.status, 400);
+  assert.equal((await c.call('GET', '/api/me')).status, 200);
+  await c.call('POST', '/api/auth/logout');
+  assert.equal((await c.call('GET', '/api/me')).status, 401);
+});
+
+test('개발 모드가 아니면 링크를 돌려주지 않고, 같은 주소 요청은 15분에 5번까지', async () => {
+  const env = { DB: makeDb() };
+  const c = client(env);
+  const r = await c.call('POST', '/api/auth/request', { email: 'x@y.de' });
+  assert.equal(r.json.devLink, undefined);
+  for (let i = 0; i < 4; i += 1) await c.call('POST', '/api/auth/request', { email: 'x@y.de' });
+  assert.equal((await c.call('POST', '/api/auth/request', { email: 'x@y.de' })).status, 429);
+  assert.equal((await c.call('POST', '/api/auth/request', { email: 'not-an-email' })).status, 400);
+});
+
+test('CSRF: 다른 출처나 헤더 없는 바꾸는 요청은 막힌다', async () => {
+  const env = { DB: makeDb(), DEV: '1' };
+  const res = await app.request(`${ORIGIN}/api/auth/request`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example', 'X-Gage': '1' }, body: '{"email":"a@b.de"}' }, env);
+  assert.equal(res.status, 403);
+  const res2 = await app.request(`${ORIGIN}/api/auth/request`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"email":"a@b.de"}' }, env);
+  assert.equal(res2.status, 403);
+});
+
+test('P8: 직원이 받는 상태에는 돈·다른 사람의 사유가 없다', async () => {
+  const { own, mia, shopId } = await setup();
+  const o = await own.call('GET', `/api/shops/${shopId}/state`);
+  assert.ok(moneyKeys(o.json.state).length > 0, '사장 화면에는 돈이 있어야 검사가 의미 있다');
+  const r = await mia.call('GET', `/api/shops/${shopId}/state`);
+  assert.equal(r.status, 200);
+  assert.equal(r.json.role, 'staff');
+  const st = r.json.state;
+  assert.deepEqual(moneyKeys(st), [], `돈 필드가 직원에게 감: ${moneyKeys(st).join(', ')}`);
+  const raw = JSON.stringify(st);
+  for (const secret of ['899', '1290', '210000', '45210', '병원 진료', '열이 나요', 'minijob']) assert.ok(!raw.includes(secret), secret);
+  assert.equal(st.leaves.length, 0);
+  assert.equal(st.swaps[0].reason, '');
+  assert.equal(st.settings.activeMember, 'mb_mia');
+  assert.equal(st.menus[0].name, '김치전');
+});
+
+test('P7: 직원은 상태 덮어쓰기·초대·내보내기·백업·삭제 불가 (403)', async () => {
+  const { mia, shopId } = await setup();
+  assert.equal((await mia.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: 1, state: emptyState() })).status, 403);
+  assert.equal((await mia.call('POST', `/api/shops/${shopId}/invites`, { email: 'z@z.de', name: 'Z' })).status, 403);
+  assert.equal((await mia.call('GET', `/api/shops/${shopId}/export`)).status, 403);
+  assert.equal((await mia.call('GET', `/api/shops/${shopId}/backups`)).status, 403);
+  assert.equal((await mia.call('DELETE', `/api/shops/${shopId}`, { confirm: '서울 식당' })).status, 403);
+  assert.equal((await mia.call('POST', `/api/shops/${shopId}/members/mb_mia`, { delegated: ['marketing'] })).status, 403);
+});
+
+test('남의 가게는 있는지조차 모른다 (404)', async () => {
+  const { env, shopId } = await setup();
+  const stranger = await login(env, 'eve@example.de');
+  assert.equal((await stranger.c.call('GET', `/api/shops/${shopId}/state`)).status, 404);
+  assert.equal((await stranger.c.call('POST', `/api/shops/${shopId}/ops`, { ops: [{ type: 'note.add', args: { text: 'x' } }] })).status, 404);
+});
+
+test('초대는 초대받은 주소로만 쓸 수 있다', async () => {
+  const { env, own, shopId } = await setup();
+  const inv = await own.call('POST', `/api/shops/${shopId}/invites`, { email: 'jonas@example.de', name: 'Jonas' });
+  const t = new URL(inv.json.devLink).searchParams.get('invite');
+  const eve = await login(env, 'eve@example.de', t);
+  assert.equal(eve.joined, null);
+  assert.equal((await eve.c.call('GET', `/api/shops/${shopId}/state`)).status, 404);
+});
+
+test('직원 동작: 서버가 누가·언제를 채우고, 돈은 받지 않는다', async () => {
+  const { own, mia, shopId } = await setup();
+  const r = await mia.call('POST', `/api/shops/${shopId}/ops`, { ops: [
+    { type: 'hygiene.add', args: { device: '냉장 1', temp: 4.2, by: '루크' } },
+    { type: 'shift.in', args: {} },
+    { type: 'inbox.add', args: { kind: 'waste', name: '버터', qty: 100, unit: 'g', priceCents: 1 } },
+    { type: 'leave.ask', args: { from: '2026-12-28', to: '2026-12-29', note: '가족 일' } },
+  ] });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const o = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state;
+  const h = o.hygiene.at(-1);
+  assert.equal(h.by, 'Mia');
+  assert.equal(o.shifts.at(-1).memberId, 'mb_mia');
+  assert.equal(o.inbox.at(-1).priceCents, null);
+  assert.equal(o.leaves.at(-1).memberId, 'mb_mia');
+  // 정해지지 않은 동작, 남의 근무 바꾸기는 막힌다
+  assert.equal((await mia.call('POST', `/api/shops/${shopId}/ops`, { ops: [{ type: 'menu.setPrice', args: { id: 'm1', priceCents: 1 } }] })).status, 400);
+  assert.equal((await mia.call('POST', `/api/shops/${shopId}/ops`, { ops: [{ type: 'swap.ask', args: { slotId: 'sl0' } }] })).json.code, 'not-my-slot');
+  assert.equal((await mia.call('POST', `/api/shops/${shopId}/ops`, { ops: [{ type: 'inbox.add', args: { kind: 'purchase', name: 'x' } }] })).json.code, 'kind');
+});
+
+test('사장이 오래된 화면에서 저장해도 직원 기록은 남는다 (동작 다시 얹기)', async () => {
+  const { own, mia, shopId } = await setup();
+  const base = await own.call('GET', `/api/shops/${shopId}/state`);
+  await mia.call('POST', `/api/shops/${shopId}/ops`, { ops: [{ type: 'hygiene.add', args: { device: '냉장 1', temp: 3 } }] });
+  const s = base.json.state;
+  s.menus[0].priceCents = 1390;
+  const put = await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: base.json.version, state: s });
+  assert.equal(put.status, 200);
+  assert.equal(put.json.rebased, true);
+  const now = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state;
+  assert.equal(now.menus[0].priceCents, 1390);
+  assert.equal(now.hygiene.at(-1).temp, 3);
+});
+
+test('사장 두 기기가 동시에 전체 저장하면 늦은 쪽은 409, 빈 상태로 덮어쓰기는 거절', async () => {
+  const { own, shopId } = await setup();
+  const base = await own.call('GET', `/api/shops/${shopId}/state`);
+  const a = await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: base.json.version, state: base.json.state });
+  assert.equal(a.status, 200);
+  const b = await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: base.json.version, state: base.json.state });
+  assert.equal(b.status, 409);
+  assert.equal(b.json.reason, 'conflict');
+  const empty = await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: a.json.version, state: emptyState() });
+  assert.equal(empty.json.reason, 'empty-overwrite');
+});
+
+test('내보내기·권한 위임·직원 내보내기', async () => {
+  const { own, mia, shopId } = await setup();
+  const ex = await own.call('GET', `/api/shops/${shopId}/export`);
+  assert.equal(ex.status, 200);
+  assert.match(ex.headers.get('content-disposition'), /attachment/);
+  assert.equal(ex.json.state.menus[0].priceCents, 1290);
+  // 마케팅을 맡기면 리뷰가 보인다
+  await own.call('POST', `/api/shops/${shopId}/members/mb_mia`, { delegated: ['marketing', 'admin-hack'] });
+  const st = (await mia.call('GET', `/api/shops/${shopId}/state`)).json.state;
+  assert.ok(Array.isArray(st.guestReviews));
+  assert.deepEqual(moneyKeys(st), []);
+  // 내보낸 직원은 더 이상 못 들어온다
+  await own.call('DELETE', `/api/shops/${shopId}/members/mb_mia`);
+  assert.equal((await mia.call('GET', `/api/shops/${shopId}/state`)).status, 404);
+});
+
+test('가게 지우기는 가게 이름을 정확히 적어야', async () => {
+  const { own, shopId } = await setup();
+  assert.equal((await own.call('DELETE', `/api/shops/${shopId}`, { confirm: '아무거나' })).status, 400);
+  assert.equal((await own.call('DELETE', `/api/shops/${shopId}`, { confirm: '서울 식당' })).status, 200);
+  assert.equal((await own.call('GET', `/api/shops/${shopId}/state`)).status, 404);
+});

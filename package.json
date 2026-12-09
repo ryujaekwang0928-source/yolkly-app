@@ -1,0 +1,21 @@
+{
+  "name": "gage-webapp",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "cd app && node build.mjs",
+    "test": "node --test app/test/*.test.js server/test/*.test.js",
+    "test:server": "node --test server/test/*.test.js",
+    "dev": "npm run build && wrangler dev",
+    "db:local": "wrangler d1 migrations apply gage --local",
+    "db:remote": "wrangler d1 migrations apply gage --remote",
+    "deploy": "npm run build && npm test && wrangler deploy"
+  },
+  "dependencies": {
+    "hono": "^4.6.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0",
+    "wrangler": "^4.0.0"
+  }
+}
