@@ -862,12 +862,22 @@ document.body.addEventListener('click', async (e) => {
       })();
       return;
     }
+    case 'invite-pick': {
+      ui.invKey = t.dataset.key;
+      const n = document.getElementById('inv-name');
+      const e = document.getElementById('inv-email');
+      if (n) n.value = t.dataset.name;
+      if (e) e.focus();
+      return;
+    }
     case 'logout': apiFetch('/api/auth/logout', { method: 'POST' }).finally(() => { location.href = '/'; }); return;
     case 'invite-send': {
       const email = (document.getElementById('inv-email') || {}).value || '';
       const name = (document.getElementById('inv-name') || {}).value || '';
       if (!ui.web) return;
-      apiFetch(`/api/shops/${encodeURIComponent(ui.web.shopId)}/invites`, { method: 'POST', body: { email, name } }).then((r) => {
+      apiFetch(`/api/shops/${encodeURIComponent(ui.web.shopId)}/invites`, { method: 'POST', body: { email, name, ...(ui.invKey ? { memberKey: ui.invKey } : {}) } }).then((r) => {
+        ui.invKey = null;
+        loadWebMembers();
         if (r.status !== 200) return toast('초대하지 못했어요. 이메일과 이름을 확인해 주세요.');
         // 근무표·기록에 쓰는 팀 목록에도 같은 열쇠로 넣는다
         if (!state.team.some((m) => m.id === r.json.memberKey)) ctx.commit({ ...state, team: [...state.team, { id: r.json.memberKey, name: name.trim().slice(0, 30), role: 'staff' }] });
@@ -1384,7 +1394,16 @@ document.body.addEventListener('click', async (e) => {
       return;
     case 'import-json': {
       const box = document.getElementById('import-box');
-      try { const next = normalize(JSON.parse(box.value)); ctx.commit(next); toast('가져왔습니다.'); } catch { toast('붙여넣은 내용이 올바른 데이터가 아닙니다.'); }
+      try {
+        let next = normalize(JSON.parse(box.value));
+        // 웹앱: 로그인한 사장을 팀에 남기고, '나'는 로그인한 사람으로 (예전 대시보드 데이터 옮기기)
+        if (ui.web && ui.web.role === 'owner') {
+          const key = state.settings.activeMember;
+          const me = state.team.find((m) => m.id === key) || { id: key, name: next.profile.ownerName || '사장님', role: 'owner' };
+          next = { ...next, sample: false, team: [me, ...next.team.filter((m) => m.role !== 'owner' && m.id !== key)], settings: { ...next.settings, activeMember: key } };
+        }
+        ctx.commit(next); toast(ui.web ? '가져왔어요. 직원은 가게 탭 \'권한 위임\'에서 초대하세요.' : '가져왔습니다.');
+      } catch { toast('붙여넣은 내용이 올바른 데이터가 아닙니다.'); }
       return;
     }
     case 'ai-stop': if (ui.intakeBusy) ui.intakeBusy.ctl.abort(); return;
@@ -1618,6 +1637,12 @@ async function bootWeb() {
   return openShop(pick, p.me);
 }
 
+async function loadWebMembers() {
+  if (!ui.web || ui.web.role !== 'owner') return;
+  const r = await apiFetch(`/api/shops/${encodeURIComponent(ui.web.shopId)}/members`).catch(() => null);
+  if (r && r.status === 200) { ui.webMembers = r.json; if (route() === 'shop') render(); }
+}
+
 async function openShop(shop, me) {
   ui.auth = { step: 'busy', text: `${shop.name} 여는 중…` };
   render();
@@ -1640,6 +1665,7 @@ async function openShop(shop, me) {
   aiImages = true;
   ui.web = { shopId: shop.id, role: r.json.role, email: me.user.email, shops: me.shops };
   ui.auth = null;
+  loadWebMembers();
   ui.inStart = r.json.role === 'owner' && !hasContent(state) && !state.profile.ownerName;
   saver = makeSaver(ar, { onStatus });
   ui.ready = true;

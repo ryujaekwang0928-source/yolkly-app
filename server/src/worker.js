@@ -227,6 +227,13 @@ app.post('/api/shops/:shop/invites', needUser, needMember, only('invite'), async
   return c.json({ ok: true, sent: mail.sent, memberKey: key, ...(c.env.DEV === '1' ? { devLink: link } : {}) }); // 초대 링크는 사장 본인에게만 돌아간다
 });
 
+// 계정이 있는 사람 목록 (사장만): 팀 이름 칩 중 누가 아직 초대 전인지 알기 위해
+app.get('/api/shops/:shop/members', needUser, needMember, only('invite'), async (c) => {
+  const { results } = await c.env.DB.prepare('SELECT m.member_key, m.role, m.delegated, u.email FROM members m JOIN users u ON u.id = m.user_id WHERE m.shop_id = ?').bind(c.req.param('shop')).all();
+  const inv = await c.env.DB.prepare('SELECT member_key, email FROM invites WHERE shop_id = ? AND used_at IS NULL AND expires_at > ?').bind(c.req.param('shop'), nowIso()).all();
+  return c.json({ members: (results || []).map((r) => ({ key: r.member_key, role: r.role, email: r.email, delegated: JSON.parse(r.delegated || '[]') })), pending: (inv.results || []).map((r) => ({ key: r.member_key, email: r.email })) });
+});
+
 app.post('/api/shops/:shop/members/:key', needUser, needMember, only('member.update'), async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const allowed = ['marketing', 'orders', 'shifts'];

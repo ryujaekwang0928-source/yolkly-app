@@ -6,7 +6,7 @@ import { emptyState } from '../src/store/schema.js';
 import * as V from '../src/ui/views/v6.js';
 
 const T = '2026-12-09';
-const ctxOf = (s, ui = {}) => ({ state: s, ui, today: T, check: { allPass: true } });
+const ctxOf = (s, ui = {}) => ({ state: s, ui, today: T, check: { allPass: true }, hour: 9 });
 const as = (s, id) => ({ ...s, settings: { ...s.settings, activeMember: id } });
 
 test('모든 장면 · 사장/직원 · 알약 펼침까지 v6 화면이 그려진다', () => {

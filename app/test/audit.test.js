@@ -9,7 +9,7 @@ import { rail } from '../src/advisor/basket.js';
 
 const T = '2026-12-09';
 const APP = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8');
-const ctxOf = (s, ui = {}) => ({ state: s, ui, today: T, check: { allPass: true }, ai: true, aiImages: true });
+const ctxOf = (s, ui = {}) => ({ state: s, ui, today: T, check: { allPass: true }, ai: true, aiImages: true, hour: 9 });
 const as = (s, id) => ({ ...s, settings: { ...s.settings, activeMember: id } });
 const VIEWS = {};
 for (const f of readdirSync(new URL('../src/ui/views/', import.meta.url))) {

@@ -239,6 +239,9 @@ export function placeOnboard(ctx) {
     <p class="muted small">출처가 확인된 것만 보여 드리고, 분기마다 법 변경을 다시 점검해요.</p></div></section>`;
 }
 
+// 지금 시각 (테스트는 ctx.hour 로 고정)
+const hourOf = (ctx) => (Number.isInteger(ctx && ctx.hour) ? ctx.hour : new Date().getHours());
+
 // ── 다가오는 공휴일 (주·도시 기준, 2주 안) ──
 export function holidayNotice(ctx) {
   const s = ctx.state;
@@ -258,7 +261,7 @@ export function holidayNotice(ctx) {
 // ── 지금 할 것 1개 ──
 function nowOne(ctx, items) {
   const s = ctx.state;
-  const hour = new Date().getHours();
+  const hour = hourOf(ctx);
   const drafts = s.inbox || [];
   if (drafts.length) return `<div class="now1"><div class="sec-head"><h2>방금 남긴 것 확인</h2><span class="car-count">${drafts.length}건</span></div>${draftCard(ctx, drafts[0], 0, drafts.length)}</div>`;
   if (inPeak(s, hour)) return `<div class="now1 calm"><p class="now-k">피크 ${esc(peaksOf(s).filter(([a, b]) => hour >= a && hour < b).map(peakLabel).join(''))}</p><h2>지금은 손님에게 집중하세요</h2><p class="muted">${items.length ? `모아 둔 결정 ${items.length}개는 피크가 끝나면 보여 드려요.` : '급한 일은 없어요.'} 떠오른 건 [남기기]로 한마디만.</p></div>`;
@@ -283,7 +286,7 @@ function trendsCard(ctx) {
 
 function receiptCard(ctx) {
   const dow = (new Date(`${ctx.today}T12:00:00Z`).getUTCDay());
-  if (!isOwner(ctx.state) || dow !== 0 || new Date().getHours() < 17) return '';
+  if (!isOwner(ctx.state) || dow !== 0 || hourOf(ctx) < 17) return '';
   const r = weeklyReceipt(ctx.state, ctx.today);
   return `<section class="band"><a class="tile-link" href="#shop"><p class="ap-k">이번 주 앱이 대신한 일</p><h2 class="tb-h">운영에 아낀 시간 약 ${r.estMinutes}분 · 기록 ${r.total}건</h2><p class="muted small">${r.answer === null ? '10초 질문에 답해 주세요 ›' : '자세히 ›'}</p></a></section>`;
 }
@@ -293,9 +296,9 @@ export function nowView(ctx) {
   const busy = ctx.ui.ibBusy ? `<div class="ib-busy" role="status"><span class="spin" aria-hidden="true"></span>${esc(ctx.ui.ibBusy.text)}<button class="btn small ghost" data-act="ib-stop">그만</button></div>` : '';
   if (!isOwner(s)) {
     const me = activeMember(s);
-    const peak = inPeak(s, new Date().getHours());
+    const peak = inPeak(s, hourOf(ctx));
     const sh = shiftsTile(ctx);
-    const cur = currentRitual(s, ctx.today, new Date().getHours());
+    const cur = currentRitual(s, ctx.today, hourOf(ctx));
     const notes = (s.notes || []).filter((n) => !n.done).slice(-2).reverse();
     return `${busy}
       ${(s.inbox || []).length ? `<section class="band now1">${draftCard(ctx, s.inbox[0], 0, s.inbox.length)}</section>` : ''}
@@ -308,7 +311,7 @@ export function nowView(ctx) {
       <p class="muted small center">${esc(me.name)} 님 화면 · 이 기록은 직원 평가에 쓰지 않아요</p>`;
   }
   const items = approvalItems(ctx);
-  const peak = inPeak(s, new Date().getHours());
+  const peak = inPeak(s, hourOf(ctx));
   const preview = !peak && items.length > 1 ? `<section class="band"><div class="sec-head"><h2 class="tb-h">다음 결정</h2><a class="link" href="#approve">승인 ${items.length}개 모두 ›</a></div><ul class="ap-mini">${items.slice(1, 3).map((x) => `<li><span class="mini-ic">${fi(KIND_ICON[x.kind] || 'approve')}</span><span class="stag ${x.late || x.days < 0 ? 'st-late' : x.days <= 3 ? 'st-soon' : 'st-idle'}">${esc(x.kind)}</span> ${esc(x.title)}</li>`).join('')}</ul></section>` : '';
   return `${busy}
     ${placeOnboard(ctx)}
@@ -421,12 +424,22 @@ function soonBlock(web) {
     <ul class="soon-l bento2">${list.map((x) => `<li><span class="ar-ic">${fi(x.ic)}</span><b class="sn-t">${esc(x.t)}</b><span class="stag st-idle">${esc(x.when)}</span><p class="small sn-w">${esc(x.what)}</p><details class="sn-d"><summary class="small muted">지금은?</summary><p class="small muted">${esc(x.now)}</p></details></li>`).join('')}</ul></section>`;
 }
 
+// 웹앱: 이 사람이 로그인 계정이 있나 / 초대 중인가
+function webState(ctx, m) {
+  const w = ctx.ui.webMembers;
+  if (!ctx.ui.web || !w || m.role === 'owner') return '';
+  if (w.members.some((x) => x.key === m.id)) return ' <span class="tag ok-t">계정 있음</span>';
+  const p = w.pending.find((x) => x.key === m.id);
+  if (p) return ` <span class="tag">초대 보냄 · ${esc(p.email)}</span>`;
+  return ` <button class="btn small" data-act="invite-pick" data-key="${esc(m.id)}" data-name="${esc(m.name)}">초대</button>`;
+}
+
 export function shopView(ctx) {
   const s = ctx.state;
   const mk = s.settings.mkOn !== false;
   return `${receiptBlock(ctx)}
     <section class="band"><h2 class="tb-h">권한 위임 <span class="muted small">누가 무엇을 맡나요</span></h2>
-      <ul class="team-v6">${[{ id: '', name: s.profile.ownerName || '사장님', role: 'owner' }, ...s.team].map((m) => `<li><b>${esc(m.name)}</b> <span class="tag">${m.role === 'owner' ? '사장' : '직원'}</span>${m.marketing ? ' <span class="tag">마케팅 담당</span>' : ''}${m.minijob ? ' <span class="tag">미니잡</span>' : ''}</li>`).join('')}</ul>
+      <ul class="team-v6">${(ctx.ui.web ? s.team : [{ id: '', name: s.profile.ownerName || '사장님', role: 'owner' }, ...s.team]).map((m) => `<li><b>${esc(m.name)}</b> <span class="tag">${m.role === 'owner' ? '사장' : '직원'}</span>${m.marketing ? ' <span class="tag">마케팅 담당</span>' : ''}${m.minijob ? ' <span class="tag">미니잡</span>' : ''}${webState(ctx, m)}</li>`).join('')}</ul>
       <a class="btn small" href="#prefs">맡길 일 바꾸기</a>
       ${ctx.ui.web ? `<div class="inv"><p class="small"><b>직원 초대</b> · 이메일로 링크가 가요. 직원 휴대폰에는 매입가·판매가·현금·세금이 아예 가지 않아요.</p>
         <div class="hr-row"><input class="in" id="inv-name" maxlength="30" placeholder="이름" autocomplete="off"><input class="in" id="inv-email" type="email" inputmode="email" placeholder="이메일" autocomplete="off"></div>

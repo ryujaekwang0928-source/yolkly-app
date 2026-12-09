@@ -259,3 +259,12 @@ test('AI: 우리 키로 대신 호출, 역할 제한·가게별 하루 한도·�
   assert.equal((await mia.call('GET', `/api/shops/${shopId}/ai/usage`)).status, 403);
   assert.equal((await own.call('GET', `/api/shops/${shopId}/ai/usage`)).json.days[0].input_tokens, 300);
 });
+
+test('계정·초대 현황은 사장만', async () => {
+  const { own, mia, shopId } = await setup();
+  await own.call('POST', `/api/shops/${shopId}/invites`, { email: 'jonas@example.de', name: 'Jonas', memberKey: 'mb_jonas' });
+  const r = await own.call('GET', `/api/shops/${shopId}/members`);
+  assert.ok(r.json.members.some((m) => m.key === 'mb_mia'));
+  assert.ok(r.json.pending.some((p) => p.key === 'mb_jonas'));
+  assert.equal((await mia.call('GET', `/api/shops/${shopId}/members`)).status, 403);
+});
