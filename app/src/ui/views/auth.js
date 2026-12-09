@@ -20,10 +20,13 @@ export function authView(ui) {
   return `<main class="auth"><section class="band"><div class="now1 setup"><p class="now-k">${a.invite ? '초대받았어요' : '가게 운영 대시보드'}</p><h2>이메일로 들어가기</h2>
     <p class="muted">비밀번호는 없어요. 이메일로 온 링크를 누르면 들어와요.${a.invite ? ' 초대받은 그 주소를 적어 주세요.' : ''}</p>
     <label class="field"><span>이메일</span><input class="in" id="auth-email" type="email" inputmode="email" autocomplete="email" value="${esc(a.email || '')}"></label>
+    ${/[?&]dev\b/.test(location.search) || hasDevKey() ? `<label class="field"><span>개발 키 <span class="muted small">(테스트 기간에만)</span></span><input class="in" id="auth-devkey" type="password" autocomplete="off" placeholder="${hasDevKey() ? '이 기기에 저장됨' : ''}"></label>` : ''}
     <button class="btn primary" data-act="auth-send">링크 받기</button>
     ${a.err ? `<p class="small" role="alert">${esc(a.err)}</p>` : ''}
     <p class="muted small">기록은 직원 평가에 쓰지 않아요. 언제든 내보내고 지울 수 있어요.</p></div></section></main>`;
 }
+
+function hasDevKey() { try { return Boolean(localStorage.getItem('gage-devkey')); } catch { return false; } }
 
 export const AUTH_ERR = {
   email: '이메일 주소를 다시 확인해 주세요.',

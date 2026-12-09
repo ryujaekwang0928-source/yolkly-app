@@ -19,7 +19,15 @@
 
 테스트: `npm test` (앱 + 서버). 서버만: `npm run test:server`.
 
-## 처음 배포 (한 번만)
+## 배포 방식 (지금)
+
+- 데이터베이스(D1 `gage`, 서유럽)는 만들어 두었고 표도 만들었습니다 (`wrangler.toml` 에 id).
+- 배포는 Cloudflare **Workers Builds**: GitHub 저장소를 한 번 이어 두면, main 에 올릴 때마다 Cloudflare가 직접 `npm run build`(테스트 포함) → `npx wrangler deploy` 를 합니다.
+  - 빌드 명령: `npm run build` · 배포 명령: `npx wrangler deploy`
+- 테스트 기간: `DEV=1` + 개발 키. 로그인 화면 주소 끝에 `?dev` 를 붙이고 개발 키를 한 번 넣으면, 메일 대신 화면에 링크가 나옵니다. 키 원문은 저장소에 없고 해시만 있습니다.
+- 실제 손님을 받기 전: Resend 키를 넣고 `DEV` 를 지웁니다.
+
+## 손으로 배포할 때 (참고)
 
 ```bash
 npm install

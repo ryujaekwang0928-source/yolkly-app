@@ -13,11 +13,14 @@ not_found_handling = "single-page-application"
 [[d1_databases]]
 binding = "DB"
 database_name = "gage"
-database_id = "REPLACE_AFTER_wrangler_d1_create"
+database_id = "5b5ac4e0-4d4b-4afd-85e3-c8520a5428a7"
 migrations_dir = "server/migrations"
 
 [vars]
-MAIL_FROM = "Gage <login@REPLACE-DOMAIN>"
+# 베타 전 테스트: 메일 대신 화면에 로그인 링크 (개발 키가 맞을 때만). 실제 손님을 받기 전에 DEV 를 지운다
+DEV = "1"
+DEV_KEY_HASH = "11a5dd50875e99797821bda88e7071f7d685b8dff21a40a3a88e073d205d1874"
+MAIL_FROM = "Gage <onboarding@resend.dev>"
 
 # 비밀 값은 파일에 적지 않는다:  npx wrangler secret put RESEND_API_KEY
 # 로컬 개발: .dev.vars 에  DEV=1  (메일 대신 화면에 로그인 링크)

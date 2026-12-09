@@ -9,6 +9,18 @@ import { loadState, saveFull, saveOp, backups, Conflict } from './store.js';
 import { staffProjection, resolveOp, can, OpError } from './perm.js';
 
 const SESSION_DAYS = 30;
+
+// 개발 모드: 메일 대신 화면에 링크. 공개 주소에서 아무나 남의 이메일로 들어오지 못하게 '개발 키'가 맞아야 한다.
+// 키 원문은 저장소에 없다. DEV_KEY_HASH(sha256)만 설정에 둔다.
+async function devOk(env, key) {
+  if (env.DEV !== '1' || typeof key !== 'string' || key.length < 16) return false;
+  const want = env.DEV_KEY_HASH || (env.DEV_KEY ? await sha256(env.DEV_KEY) : '');
+  if (!want) return false;
+  const got = await sha256(key);
+  let diff = 0;
+  for (let i = 0; i < Math.max(want.length, got.length); i += 1) diff |= (want.charCodeAt(i) || 0) ^ (got.charCodeAt(i) || 0);
+  return diff === 0;
+}
 const LOGIN_MIN = 15;
 const app = new Hono();
 
@@ -69,8 +81,8 @@ app.post('/api/auth/request', async (c) => {
     .bind(await sha256(token), email, invite, addMin(LOGIN_MIN), nowIso()).run();
   const link = `${new URL(c.req.url).origin}/login?t=${token}`;
   const mail = await sendMail(c.env, { to: email, ...loginMail(link) });
-  // 주소가 등록돼 있는지는 알려주지 않는다. 개발 모드에서만 링크를 돌려준다
-  return c.json({ ok: true, sent: mail.sent, ...(c.env.DEV === '1' ? { devLink: link } : {}) });
+  // 주소가 등록돼 있는지는 알려주지 않는다. 개발 모드 + 개발 키가 맞을 때만 링크를 화면에 돌려준다
+  return c.json({ ok: true, sent: mail.sent, ...(await devOk(c.env, body.devKey) ? { devLink: link } : {}) });
 });
 
 app.post('/api/auth/verify', async (c) => {
@@ -200,7 +212,7 @@ app.post('/api/shops/:shop/invites', needUser, needMember, only('invite'), async
   const link = `${new URL(c.req.url).origin}/login?invite=${token}`;
   const mail = await sendMail(c.env, { to: email, subject: `${c.get('member').shop_name}에서 초대했어요`, text: `${name} 님, 아래 링크로 들어와 이메일을 적으면 바로 함께 쓸 수 있어요 (7일 안).\n\n${link}` });
   await audit(db, shop, c.get('user').id, 'invite');
-  return c.json({ ok: true, sent: mail.sent, memberKey: key, ...(c.env.DEV === '1' ? { devLink: link } : {}) });
+  return c.json({ ok: true, sent: mail.sent, memberKey: key, ...(c.env.DEV === '1' ? { devLink: link } : {}) }); // 초대 링크는 사장 본인에게만 돌아간다
 });
 
 app.post('/api/shops/:shop/members/:key', needUser, needMember, only('member.update'), async (c) => {

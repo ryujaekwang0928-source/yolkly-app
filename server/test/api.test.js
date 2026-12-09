@@ -6,6 +6,7 @@ import { makeDb } from './d1shim.js';
 import { emptyState } from '../../app/src/store/schema.js';
 
 const ORIGIN = 'https://gage.test';
+const DEVKEY = 'test-dev-key-1234567890';
 
 function client(env) {
   let cookie = '';
@@ -29,7 +30,7 @@ function client(env) {
 
 async function login(env, email, invite) {
   const c = client(env);
-  const r = await c.call('POST', '/api/auth/request', { email, invite });
+  const r = await c.call('POST', '/api/auth/request', { email, invite, devKey: DEVKEY });
   assert.equal(r.status, 200);
   const token = new URL(r.json.devLink).searchParams.get('t');
   const v = await c.call('POST', '/api/auth/verify', { token });
@@ -39,7 +40,7 @@ async function login(env, email, invite) {
 
 // 사장 가게 + 직원 Mia 를 만든다
 async function setup() {
-  const env = { DB: makeDb(), DEV: '1' };
+  const env = { DB: makeDb(), DEV: '1', DEV_KEY: DEVKEY };
   const own = await login(env, 'Luke@Example.de');
   await own.c.call('POST', '/api/me', { name: '루크' });
   const shop = await own.c.call('POST', '/api/shops', { name: '서울 식당' });
@@ -75,9 +76,9 @@ function moneyKeys(o, path = '') {
 }
 
 test('로그인: 토큰은 한 번만, 해시로 저장, 쿠키는 HttpOnly·Secure', async () => {
-  const env = { DB: makeDb(), DEV: '1' };
+  const env = { DB: makeDb(), DEV: '1', DEV_KEY: DEVKEY };
   const c = client(env);
-  const r = await c.call('POST', '/api/auth/request', { email: 'a@b.de' });
+  const r = await c.call('POST', '/api/auth/request', { email: 'a@b.de', devKey: DEVKEY });
   const token = new URL(r.json.devLink).searchParams.get('t');
   const row = env.DB.raw.prepare('SELECT token_hash FROM login_tokens').get();
   assert.notEqual(row.token_hash, token);
@@ -104,7 +105,7 @@ test('개발 모드가 아니면 링크를 돌려주지 않고, 같은 주소 �
 });
 
 test('CSRF: 다른 출처나 헤더 없는 바꾸는 요청은 막힌다', async () => {
-  const env = { DB: makeDb(), DEV: '1' };
+  const env = { DB: makeDb(), DEV: '1', DEV_KEY: DEVKEY };
   const res = await app.request(`${ORIGIN}/api/auth/request`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example', 'X-Gage': '1' }, body: '{"email":"a@b.de"}' }, env);
   assert.equal(res.status, 403);
   const res2 = await app.request(`${ORIGIN}/api/auth/request`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"email":"a@b.de"}' }, env);
@@ -222,4 +223,12 @@ test('가게 지우기는 가게 이름을 정확히 적어야', async () => {
   assert.equal((await own.call('DELETE', `/api/shops/${shopId}`, { confirm: '아무거나' })).status, 400);
   assert.equal((await own.call('DELETE', `/api/shops/${shopId}`, { confirm: '서울 식당' })).status, 200);
   assert.equal((await own.call('GET', `/api/shops/${shopId}/state`)).status, 404);
+});
+
+test('개발 모드여도 개발 키가 틀리면 링크를 화면에 주지 않는다', async () => {
+  const env = { DB: makeDb(), DEV: '1', DEV_KEY: DEVKEY };
+  const c = client(env);
+  assert.equal((await c.call('POST', '/api/auth/request', { email: 'luke@example.de' })).json.devLink, undefined);
+  assert.equal((await c.call('POST', '/api/auth/request', { email: 'luke@example.de', devKey: 'wrong-key-wrong-key' })).json.devLink, undefined);
+  assert.ok((await c.call('POST', '/api/auth/request', { email: 'luke@example.de', devKey: DEVKEY })).json.devLink);
 });

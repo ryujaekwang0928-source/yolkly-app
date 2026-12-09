@@ -834,8 +834,12 @@ document.body.addEventListener('click', async (e) => {
     case 'auth-send': {
       const email = (document.getElementById('auth-email') || {}).value || '';
       const inv = ui.auth && ui.auth.invite;
+      let devKey = '';
+      try { devKey = localStorage.getItem('gage-devkey') || ''; } catch { /* */ }
+      const dk = (document.getElementById('auth-devkey') || {}).value;
+      if (dk) { devKey = dk.trim(); try { localStorage.setItem('gage-devkey', devKey); } catch { /* */ } }
       ui.auth = { step: 'busy', text: '메일 보내는 중…' }; render();
-      apiFetch('/api/auth/request', { method: 'POST', body: { email, ...(inv ? { invite: inv } : {}) } }).then((r) => {
+      apiFetch('/api/auth/request', { method: 'POST', body: { email, ...(inv ? { invite: inv } : {}), ...(devKey ? { devKey } : {}) } }).then((r) => {
         ui.auth = r.status === 200 ? { step: 'sent', email, devLink: r.json.devLink || '' } : { step: 'email', email, invite: inv, err: AUTH_ERR[(r.json || {}).error] || '보내지 못했어요. 잠시 뒤 다시 해 주세요.' };
         render();
       }).catch(() => { ui.auth = { step: 'email', email, invite: inv, err: '인터넷 연결을 확인해 주세요.' }; render(); });
