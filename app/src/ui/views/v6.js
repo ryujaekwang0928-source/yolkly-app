@@ -25,12 +25,13 @@ import { regionSummary, nextQuestion } from '../../rules/engine.js';
 import { holidaysFor, upcomingHolidays, HOLIDAY_DE } from '../../rules/holidays.js';
 import { T, langSwitch } from '../i18n.js';
 import { INTENT_KO, SOURCE_KO } from '../../core/proposals.js';
+import { PRESET_LABEL } from '../../rhythm/blocks.js';
 
 // ── 탭 ──
 export const OWNER_TABS = [['now', '지금', 'now'], ['approve', '승인', 'approve'], ['records', '기록', 'records'], ['shop', '가게', 'shop']];
 export const STAFF_TABS = [['now', '지금', 'now'], ['shifts', '근무', 'shifts'], ['duty', '맡은 일', 'duty'], ['me', '나', 'me']];
 // 탭 아래 화면 → 돌아갈 탭 (뒤로 가기·탭 강조)
-export const PARENT = { shifts: 'records', cost: 'records', tax: 'records', admin: 'records', stock: 'records', marketing: 'records', trends: 'records', intake: 'approve', verify: 'shop', prefs: 'shop' };
+export const PARENT = { blocks: 'shop', shifts: 'records', cost: 'records', tax: 'records', admin: 'records', stock: 'records', marketing: 'records', trends: 'records', intake: 'approve', verify: 'shop', prefs: 'shop' };
 export const isOwner = (s) => activeMember(s).role === 'owner';
 export const tabsFor = (s) => (isOwner(s) ? OWNER_TABS : STAFF_TABS);
 // 직원 탭 이름은 독일어로도
@@ -599,6 +600,7 @@ export function shopView(ctx) {
     ${ctx.ui.web ? `<section class="band"><div class="sec-head"><h2 class="tb-h">이 기기의 언어</h2>${langSwitch()}</div><p class="muted small">독일어로 바꾸면 첫 화면과 직원용 화면(근무·휴가·출퇴근·루틴·알림)이 독일어로 나와요. 사장님 화면은 한국어 그대로예요. 직원 휴대폰은 폰 언어를 따라 처음부터 독일어로 열려요.</p></section>` : ''}
     ${ctx.ui.web ? accountBlock(ctx, true) : soonBlock(false)}
     <section class="band"><h2 class="tb-h">더 보기</h2><ul class="areas">
+      ${s.profile.kind === 'home' ? '' : `<li><a class="area" href="#blocks"><span class="ar-ic">${fi('now')}</span><span class="ar-n">시간대별 운영 설정</span><span class="ar-why">${esc(PRESET_LABEL[s.settings.businessPreset] || '')} · 시간대 ${(s.settings.timeBlocks || []).length}개 · 지금 화면이 시간에 따라 바뀌어요</span><span class="ar-go">›</span></a></li>`}
       <li><a class="area" href="#verify"><span class="ar-ic">${fi('verify')}</span><span class="ar-n">숫자 검증</span><span class="ar-why">원가 계산이 맞는지 스스로 검산</span><span class="ar-go">›</span></a></li>
       <li><a class="area" href="#prefs"><span class="ar-ic">${fi('prefs')}</span><span class="ar-n">설정</span><span class="ar-why">가게 정보 · 백업 · 내보내기 · AI 일지</span><span class="ar-go">›</span></a></li></ul>
       <p class="muted small">Yolkly ${esc(APP_VERSION.split(' · ')[0])}</p></section>`;

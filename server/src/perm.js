@@ -17,7 +17,9 @@ const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o && o[k] !== un
 // 직원에게 가는 필드: 항목마다 이름을 적은 것만 (새 필드는 여기 적기 전까지 막힘)
 export const STAFF_FIELDS = {
   profile: ['kind', 'category', 'shopName', 'country', 'state', 'city'],
-  settings: ['openHour', 'closeHour', 'peak', 'mkOn', 'devices', 'placeSeen', 'holSeen'],
+  settings: ['openHour', 'closeHour', 'peak', 'mkOn', 'devices', 'placeSeen', 'holSeen', 'businessPreset'],
+  block: ['id', 'label', 'startTime', 'endTime', 'mode', 'target'],
+  blockItem: ['id', 'text', 'required', 'enabled', 'linkedAction'],
   settingsMarketing: ['insta', 'instaPro', 'mkPost'],
   device: ['id', 'name', 'kind'],
   team: ['id', 'name', 'role', 'marketing'],
@@ -63,6 +65,8 @@ export function projectForStaff(s, member) {
     settings: {
       ...pick(s.settings, F.settings),
       devices: (s.settings.devices || []).map((d) => pick(d, F.device)),
+      // 시간표: 전체·직원 대상 블록의 켜진 항목만
+      timeBlocks: (s.settings.timeBlocks || []).filter((b) => b.target !== 'owner').map((b) => ({ ...pick(b, F.block), items: b.items.filter((x) => x.enabled).map((x) => pick(x, F.blockItem)) })),
       activeMember: me,
       ...(marketing ? pick(s.settings, F.settingsMarketing) : {}),
     },
@@ -227,10 +231,15 @@ export function resolveOp(op, member, name) {
 
 export function applyOp(state, rop) {
   const s = normalize(JSON.parse(JSON.stringify(state)));
+  const before = JSON.stringify([s.settings.businessPreset, s.settings.timeBlocks]);
   OPS[rop.type](s, { ...rop.args, id: rop.args.id }, rop.who);
-  return normalize(s);
+  const out = normalize(s);
+  // 시간표는 사장만: 어떤 동작도 직원 손으로 시간표를 바꾸지 못한다 (기본은 막힘)
+  if (rop.who.role !== 'owner' && JSON.stringify([out.settings.businessPreset, out.settings.timeBlocks]) !== before) throw opError('owner-only');
+  return out;
 }
 
 // 사장만 하는 일 (직원이 부르면 403)
-export const OWNER_ONLY = new Set(['state.put', 'invite', 'member.update', 'member.remove', 'export', 'shop.delete', 'backups', 'insta.link', 'ledger', 'reports.owner', 'evidence']);
+// settings.timeBlocks: 시간대별 운영 시간표(프리셋 바꾸기·블록 고치기·켜고 끄기·더하기·지우기)는 사장만 — 사장 저장(state.put)으로만 바뀌고, 직원 동작은 applyOp에서 막는다
+export const OWNER_ONLY = new Set(['settings.timeBlocks', 'state.put', 'invite', 'member.update', 'member.remove', 'export', 'shop.delete', 'backups', 'insta.link', 'ledger', 'reports.owner', 'evidence']);
 export const can = (member, action) => Boolean(member) && (member.role === 'owner' || !OWNER_ONLY.has(action));

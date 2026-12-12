@@ -52,6 +52,8 @@ import { localRepo, memoryRepo, dbRepo, createSaver, demoSafe, photoStore, hasCo
 import { apiFetch, probe, apiRepo, serverSample, pushSupport, pushState, pushOn, pushOff, apiPhotoStore, instaInfo, instaConnect, instaUnlink, instaPost, INSTA_BACK, INSTA_ERR, evidenceUpload, evidenceList, outboxFor, captureCaps, sendCapture } from '../store/api.js';
 import { compressPhoto, startRecording, canRecord } from './capture.js';
 import { captureBar } from './views/capture.js';
+import { blockNow, blocksView, currentBlock } from './views/blocks.js';
+import { checkItem, buildPreset, PRESET_LABEL } from '../rhythm/blocks.js';
 import { readEInvoiceFile, draftFromEInvoice } from '../intake/einvoice.js';
 import { decideProposal, editProposal, INTENT_KO } from '../core/proposals.js';
 
@@ -145,7 +147,7 @@ function onStatus(s) {
 }
 
 // ---------- 화면들 ----------
-const ROUTE_TITLE = { marketing: '마케팅', shifts: '근무표', trends: '가게 신문', map: '기록실', stock: '재고·기록', ai: 'AI 참모', prefs: '설정', today: '관제실', cost: '메뉴원가', tax: '세금 루프', admin: '행정·일정', verify: '검증', intake: '구입 증빙', start: '시작하기' };
+const ROUTE_TITLE = { marketing: '마케팅', shifts: '근무표', trends: '가게 신문', map: '기록실', stock: '재고·기록', ai: 'AI 참모', prefs: '설정', today: '관제실', cost: '메뉴원가', tax: '세금 루프', admin: '행정·일정', verify: '검증', intake: '구입 증빙', blocks: '시간대별 운영 설정', start: '시작하기' };
 const DEPT_ROUTE = { marketing: 'marketing', stock: 'stock', control: 'today', cost: 'cost', tax: 'tax', admin: 'admin', verify: 'verify', intake: 'intake', ai: 'ai' };
 
 // 세금·행정 일정을 하나로 모은 "다가오는 일"
@@ -291,7 +293,7 @@ function render() {
   if (!owner && (r === 'approve' || r === 'records' || r === 'shop')) r = 'now';
   if (owner && (r === 'duty' || r === 'me')) r = 'now';
   if (ui.web && r === 'trends' && !(ui.trends && ui.trends.month)) r = 'records'; // 웹앱엔 아직 신문 지면이 없다: 빈 화면 대신 기록으로
-  if (r === 'now') body = nowView(ctx) + captureBar(ctx);
+  if (r === 'now') body = nowBody();
   else if (r === 'approve') body = approveView(ctx);
   else if (r === 'records') body = recordsView(ctx);
   else if (r === 'shop') body = shopView(ctx);
@@ -313,8 +315,9 @@ function render() {
   else if (r === 'intake') { loadEvidence(); body = intakeView(ctx); }
   else if (r === 'ai') { model = advisorModel(ctx); body = advisorView(ctx, model); }
   else if (r === 'prefs') body = prefsView(ctx);
+  else if (r === 'blocks') body = blocksView(ctx);
   else if (r === 'start') body = startView();
-  else { r = 'now'; body = nowView(ctx) + captureBar(ctx); }
+  else { r = 'now'; body = nowBody(); }
   const TAB_TITLE = Object.fromEntries([...OWNER_TABS, ...STAFF_TABS].map(([id, l]) => [id, owner ? l : tabLabel(id, l)]));
   const tabs = (owner ? OWNER_TABS : STAFF_TABS).map((t) => t[0]);
   const isTab = tabs.includes(r);
@@ -424,6 +427,21 @@ function resetAll() {
 
 // 입력 중에 다시 그려도 포커스를 잃지 않게: 그리기를 한 박자 늦추고, 같은 id의 칸으로 돌려놓는다.
 let renderQueued = false;
+// '지금': 지금 시간대 블록이 맨 위. 피크에는 다른 카드를 접고 찍기·말하기와 급한 경고만 크게.
+function nowBody() {
+  const b = currentBlock(ctx);
+  const peak = Boolean(b && b.mode === 'peak' && ui.peakOpen !== b.id);
+  if (peak) return blockNow(ctx, { peakCollapsed: true }) + captureBar(ctx, { big: true });
+  return blockNow(ctx) + nowView(ctx) + captureBar(ctx);
+}
+// 시간대가 바뀌면 화면도 바뀌게: 1분마다 (입력 중이면 건너뜀)
+setInterval(() => {
+  if (route() !== 'now' || !ui.ready) return;
+  const a = document.activeElement;
+  if (a && ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName)) return;
+  const id = (currentBlock(ctx) || {}).id || '';
+  if (id !== ui.lastBlock) { ui.lastBlock = id; render(); }
+}, 60000);
 function scheduleRender() {
   if (renderQueued) return;
   renderQueued = true;
@@ -673,6 +691,8 @@ const EI_ERR = {
   'not-einvoice': 'XRechnung·ZUGFeRD 형식의 인보이스가 아니에요.',
 };
 const isOwnerWeb = () => Boolean(ui.web && ui.web.role === 'owner');
+// 시간표 고치기는 사장만 (웹앱은 로그인 역할, 체험·아티팩트는 고른 사람). 서버도 다시 막는다
+const isOwnerHere = () => (ui.web ? ui.web.role === 'owner' : activeMember(state).role === 'owner');
 function loadEvidence(force = false) {
   if (!isOwnerWeb() || (ui.evidence && !force) || ui.evidenceLoading) return;
   ui.evidenceLoading = true;
@@ -1091,6 +1111,48 @@ document.body.addEventListener('click', async (e) => {
     case 'rt-who': return rtWho(t.dataset.id);
     case 'rt-none': ui.sheet.data.say = '없음'; return rtStepDone('done');
     case 'cap-voice': return captureVoice();
+    case 'peak-open': { const b = currentBlock(ctx); ui.peakOpen = b ? b.id : null; return render(); }
+    case 'tb-check': {
+      const w = who();
+      const next = checkItem(state, ctx.today, t.dataset.b, t.dataset.i, { by: w.by, at: new Date().toISOString() });
+      if (next === state) return;
+      return commitUndoable(next, T('했어요로 남겼어요.', 'Als erledigt gespeichert.'));
+    }
+    case 'tb-link': {
+      const k = t.dataset.link;
+      if (k === 'stock') { location.hash = '#stock'; return; }
+      if (k === 'delivery') { ui.sheet = { kind: 'ritual', id: 'delivery', step: 0, data: { temps: {}, actions: {} }, filled: [] }; return renderSheet(); }
+      const rid = k === 'cash' ? 'close' : 'open';
+      const step = Math.max(0, RITUALS[rid].steps.findIndex((x) => x.type === (k === 'cash' ? 'cash' : 'temps')));
+      ui.sheet = { kind: 'ritual', id: rid, step, data: { temps: {}, actions: {} }, filled: [] };
+      return renderSheet();
+    }
+    case 'tb-preset': {
+      if (!isOwnerHere()) return;
+      const kind = t.dataset.v;
+      const next = { ...state, settings: { ...state.settings, businessPreset: kind, timeBlocks: buildPreset(kind, { openHour: state.settings.openHour, closeHour: state.settings.closeHour }) } };
+      return commitUndoable(withLog(next, `시간표 프리셋: ${PRESET_LABEL[kind]}`, who()), `${PRESET_LABEL[kind]} 시간표를 깔았어요. 직원 화면에도 바로 반영돼요.`);
+    }
+    case 'tb-add-block': {
+      if (!isOwnerHere()) return;
+      const blocks = state.settings.timeBlocks || [];
+      const last = [...blocks].sort((a, b) => a.endTime.localeCompare(b.endTime)).at(-1);
+      const start = last ? last.endTime : '09:00';
+      const end = `${String(Math.min(23, Number(start.slice(0, 2)) + 1)).padStart(2, '0')}:${start.slice(3)}`;
+      return ctx.commit({ ...state, settings: { ...state.settings, timeBlocks: [...blocks, { id: newId('tb').slice(0, 20), label: '새 시간대', startTime: start, endTime: end, mode: 'routine', target: 'all', items: [] }] } });
+    }
+    case 'tb-del-block': {
+      if (!isOwnerHere()) return;
+      return commitUndoable({ ...state, settings: { ...state.settings, timeBlocks: state.settings.timeBlocks.filter((b) => b.id !== t.dataset.b) } }, '시간대를 지웠어요.');
+    }
+    case 'tb-add-item': {
+      if (!isOwnerHere()) return;
+      return ctx.commit({ ...state, settings: { ...state.settings, timeBlocks: state.settings.timeBlocks.map((b) => (b.id === t.dataset.b ? { ...b, items: [...b.items, { id: newId('ti').slice(0, 20), text: '새 할 일', required: false, enabled: true }] } : b)) } });
+    }
+    case 'tb-del-item': {
+      if (!isOwnerHere()) return;
+      return commitUndoable({ ...state, settings: { ...state.settings, timeBlocks: state.settings.timeBlocks.map((b) => (b.id === t.dataset.b ? { ...b, items: b.items.filter((x) => x.id !== t.dataset.i) } : b)) } }, '항목을 지웠어요.');
+    }
     case 'prop-edit': ui.propEdit = t.dataset.id; return render();
     case 'prop-cancel': ui.propEdit = null; return render();
     case 'prop-save': {
@@ -1676,6 +1738,18 @@ function onField(e, isChange) {
     const v = t.value.trim().slice(0, 60);
     if (t.dataset.ingDe) return ctx.commit({ ...state, ingredients: state.ingredients.map((x) => (x.id === t.dataset.ingDe ? { ...x, de: v } : x)) });
     return ctx.commit({ ...state, menus: state.menus.map((x) => (x.id === t.dataset.menuDe ? { ...x, de: v } : x)) });
+  }
+  // 시간대별 운영 설정 (사장): 바꾸면 바로 저장
+  if ((t.dataset.tb || t.dataset.ti) && isChange && isOwnerHere()) {
+    const f = t.dataset.f;
+    const bid = t.dataset.tb || t.dataset.tbOf;
+    const v = t.type === 'checkbox' ? t.checked : t.value;
+    const blocks = state.settings.timeBlocks.map((b) => {
+      if (b.id !== bid) return b;
+      if (t.dataset.tb) return { ...b, [f]: typeof v === 'string' ? v.trim() : v };
+      return { ...b, items: b.items.map((x) => (x.id === t.dataset.ti ? { ...x, [f]: typeof v === 'string' ? v.trim() : v } : x)) };
+    });
+    return ctx.commit({ ...state, settings: { ...state.settings, timeBlocks: blocks } });
   }
   if (t.dataset.hr && isChange) { const v = Number(t.value); if (Number.isInteger(v)) ctx.commit({ ...state, settings: { ...state.settings, [t.dataset.hr]: v } }); return; }
   if (t.dataset.mk && isChange) {

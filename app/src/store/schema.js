@@ -67,6 +67,7 @@ export function emptyState() {
   };
 }
 
+import { PRESET_KINDS, presetFor, normalizeBlocks, buildPreset } from '../rhythm/blocks.js';
 const num = (x) => (Number.isFinite(x) ? x : null);
 
 // 구입 기록의 금액 (센트, 부호 있음: 크레딧 노트·취소 전표는 마이너스)
@@ -143,6 +144,10 @@ export function normalize(raw) {
   s.settings.closeHour = Number.isInteger(st.closeHour) && st.closeHour >= 1 && st.closeHour <= 27 ? st.closeHour : null;
   s.settings.peak = Array.isArray(st.peak) ? st.peak.filter((p) => Array.isArray(p) && p.length === 2 && Number.isInteger(p[0]) && Number.isInteger(p[1]) && p[0] < p[1] && p[0] >= 0 && p[1] <= 24).slice(0, 4) : [];
   s.settings.mkOn = typeof st.mkOn === 'boolean' ? st.mkOn : null;
+  // 시간대별 운영 시간표: 업종 프리셋 + 사장이 다듬은 블록. 아직 없으면(옛 가게·새 가게) 영업시간에 맞춰 프리셋을 깐다 (첫날 빈 화면 없음). 사장이 다 지운 빈 목록은 그대로 둔다
+  s.settings.businessPreset = PRESET_KINDS.includes(st.businessPreset) ? st.businessPreset : presetFor(s.profile);
+  s.settings.timeBlocks = s.profile.kind === 'home' ? [] : normalizeBlocks(st.timeBlocks);
+  if (s.profile.kind !== 'home' && !Array.isArray(st.timeBlocks)) s.settings.timeBlocks = buildPreset(s.settings.businessPreset, { openHour: s.settings.openHour, closeHour: s.settings.closeHour });
   s.settings.placeSeen = st.placeSeen === true;
   s.settings.holSeen = Array.isArray(st.holSeen) ? st.holSeen.filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(-20) : [];
   s.settings.receipt = Object.fromEntries(Object.entries(st.receipt && typeof st.receipt === 'object' ? st.receipt : {}).filter(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && Number.isFinite(v) && v >= 0 && v <= 2400).slice(-60));

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { app } from '../src/worker.js';
 import { makeDb } from './d1shim.js';
-import { emptyState } from '../../app/src/store/schema.js';
+import { emptyState, normalize } from '../../app/src/store/schema.js';
 
 const ORIGIN = 'https://gage.test';
 const DEVKEY = 'test-dev-key-1234567890';
@@ -927,4 +927,37 @@ test('무음·잡음일 때 Whisper가 지어낸 문장("Thank you very much")�
   assert.ok(st);
   assert.match(st.notes.at(-1).text, /알아듣지 못했어요/);
   assert.equal(st.inbox.length, 0);
+});
+
+// ── 시간대별 운영 시간표: 사장만 바꾼다 ──
+test('시간표: 직원은 어떤 동작으로도 바꿀 수 없고(서버가 막음), 직원 화면엔 전체·직원 대상의 켜진 항목만', async () => {
+  const { own, mia, shopId } = await setup();
+  const cur = (await own.call('GET', `/api/shops/${shopId}/state`)).json;
+  assert.equal(cur.state.settings.timeBlocks.length, 5); // 옛 가게에도 자동으로 깔림
+  // 사장이 다듬기: 마감 블록은 사장만, 오픈의 프렙 항목은 끔
+  const s = cur.state;
+  s.settings.timeBlocks = s.settings.timeBlocks.map((b) => (b.id === 'r-close' ? { ...b, target: 'owner' } : b.id === 'r-open' ? { ...b, items: b.items.map((x) => (x.id === 'r-open-prep' ? { ...x, enabled: false } : x)) } : b));
+  assert.equal((await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: cur.version, state: s })).status, 200);
+  const staffView = (await mia.call('GET', `/api/shops/${shopId}/state`)).json.state.settings.timeBlocks;
+  assert.ok(!staffView.some((b) => b.id === 'r-close'));
+  assert.ok(!staffView.find((b) => b.id === 'r-open').items.some((x) => x.id === 'r-open-prep'));
+  // 직원: 상태 덮어쓰기 금지 · 체크는 rhythm.set으로 (장부에 남음)
+  assert.equal((await mia.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: cur.version + 1, state: { ...s, settings: { ...s.settings, timeBlocks: [] } } })).status, 403);
+  const chk = await mia.call('POST', `/api/shops/${shopId}/ops`, { ops: [{ type: 'rhythm.set', args: { day: '2026-12-12', rid: 'r-open', steps: { 'r-open-temp': 'done' } } }] });
+  assert.equal(chk.status, 200);
+  const after = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state;
+  assert.equal(after.rhythm['2026-12-12']['r-open'].steps['r-open-temp'], 'done');
+  assert.ok(after.settings.timeBlocks.some((b) => b.id === 'r-close')); // 사장 것은 그대로
+  const led = (await own.call('GET', `/api/shops/${shopId}/ledger`)).json;
+  assert.ok(JSON.stringify(led).includes('rhythm'));
+});
+
+test('시간표 가드: 직원 손으로 시간표가 바뀌는 동작은 서버가 거절한다 (새 동작이 생겨도)', async () => {
+  const { OPS, applyOp } = await import('../src/perm.js');
+  const st = normalize(emptyState());
+  OPS['test.evil'] = (s) => { s.settings.timeBlocks = []; };
+  try {
+    assert.throws(() => applyOp(st, { type: 'test.evil', args: { id: 'x' }, who: { key: 'mb_mia', name: 'Mia', role: 'staff', at: 'now' } }), /owner-only/);
+    assert.deepEqual(applyOp(st, { type: 'test.evil', args: { id: 'x' }, who: { key: 'mb_o', name: '루크', role: 'owner', at: 'now' } }).settings.timeBlocks, []);
+  } finally { delete OPS['test.evil']; }
 });
