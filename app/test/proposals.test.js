@@ -97,9 +97,12 @@ test('승인 탭: 대기 제안은 카드로, 엔진 오류면 승인 버튼이 
   assert.equal(items.length, 2);
   const buy = items.find((x) => x.kind === '영수증');
   assert.match(buy.html, /data-act="prop-ok"/);
-  assert.match(buy.html, /엔진 검사 통과/);
+  assert.match(buy.html, /엔진 검산 통과/);
+  assert.equal(buy.flag, false); // 맞으면 노랗지 않다
+  assert.match(buy.html, /data-act="prop-edit"/);
   assert.match(buy.title, /버터 100 g · 1,07/);
   const bad = items.find((x) => x.kind === '마케팅');
   assert.doesNotMatch(bad.html, /data-act="prop-ok"/);
   assert.match(bad.html, /리뷰를 찾을 수 없음/);
+  assert.equal(bad.flag, true);
 });

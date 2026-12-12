@@ -8,7 +8,7 @@
 import { newId } from '../store/schema.js';
 import { applyEvent } from '../inbox/apply.js';
 import { tempOk } from '../rhythm/rituals.js';
-import { activePurchases, unitCost } from './cost.js';
+import { activePurchases, unitCost, menuEconomics, indexById, vatModeOf } from './cost.js';
 import { toBase, isStdUnit } from './units.js';
 
 import { SOURCES, INTENTS, STATUSES, ACTOR_ROLES, REQ_ID, cleanPayload, normalizeProposal } from '../store/schema.js';
@@ -50,6 +50,15 @@ export function checkProposal(state, intent, payload) {
           if (ratio > 1.3 || ratio < 0.7) warn.push('price-jump');
         }
       }
+      // 이 값으로 바뀌면 원가율 경고선을 넘는 메뉴가 생기는가 (세전 기준, 엔진 계산)
+      if (ing && !err.length && costRatioOver(s, ing, p)) warn.push('cost-ratio-high');
+    }
+    if (intent === 'stock' && ing && !err.length) {
+      if (p.qty === 0) warn.push('stock-out');
+      else {
+        const last = activePurchases(ing).filter((x) => x.packUnit === p.unit).sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+        if (last && Number.isFinite(last.packQty) && p.qty <= last.packQty * 0.25) warn.push('stock-low');
+      }
     }
   } else if (intent === 'hygiene') {
     if (p.temp === null || p.temp < -40 || p.temp > 30) err.push('bad:temp');
@@ -71,6 +80,15 @@ export function checkProposal(state, intent, payload) {
     if (slot && (s.swaps || []).some((w) => w.slotId === slot.id && ['asked', 'accepted'].includes(w.status))) warn.push('open-swap');
   }
   return { status: err.length ? 'error' : warn.length ? 'warn' : 'ok', flags: [...err, ...warn] };
+}
+
+function costRatioOver(s, ing, p) {
+  const limit = Number.isFinite(s.settings && s.settings.costAlertRatio) ? s.settings.costAlertRatio : 0.35;
+  const vm = vatModeOf(s.profile);
+  const net = p.netCents ?? Math.round(p.grossCents / (1 + p.vatRate));
+  const trial = { ...ing, purchases: [...ing.purchases, { id: '__trial', date: '9999-12-31', grossCents: p.grossCents, grossAmount: p.grossCents, netAmount: net, vatAmount: p.grossCents - net, vatRate: p.vatRate, entryType: 'purchase', packQty: p.qty, packUnit: p.unit, source: 'receipt' }] };
+  const byId = indexById(s.ingredients.map((i) => (i.id === ing.id ? trial : i)));
+  return (s.menus || []).some((m) => !m.hidden && (m.lines || []).some((l) => l.ingredientId === ing.id) && (menuEconomics(m, byId, vm).costRatio ?? 0) > limit);
 }
 
 // 경로: 'apply' = 바로 반영 · 'pending' = 사장 승인 대기 (서버가 최종 판정)
@@ -131,15 +149,15 @@ export function applyProposal(state, proposal, who) {
 }
 
 // 새 제안 만들기 (서버 perm.js와 테스트가 쓴다): 검사 → 경로 → 필요하면 반영
-export function createProposal(state, input, who, { allowed } = {}) {
+export function createProposal(state, input, who, { allowed, extraFlags = [] } = {}) {
   const intentType = INTENTS.includes(input.intentType) ? input.intentType : null;
   if (!intentType) { const e = new Error('intent'); e.code = 'intent'; throw e; }
   const payload = cleanPayload(intentType, input.payload);
-  const engineCheck = checkProposal(state, intentType, payload);
+  const engineCheck = mergeFlags(checkProposal(state, intentType, payload), extraFlags);
   const actorRole = input.source === 'agent' ? 'agent' : (who.role === 'owner' ? 'owner' : 'staff');
   const base = normalizeProposal({
     id: input.id, clientReqId: input.clientReqId, source: input.source, actorRole, actor: who.key, actorName: who.name,
-    intentType, payload, engineCheck, evidenceId: input.evidenceId, status: 'pending', at: who.at,
+    intentType, payload, engineCheck, evidenceId: input.evidenceId, status: 'pending', at: who.at, group: input.group,
   });
   const mode = routeProposal(base, allowed);
   let s = state;
@@ -149,13 +167,29 @@ export function createProposal(state, input, who, { allowed } = {}) {
   return { state: s, proposal, mode };
 }
 
+// 엔진이 묶음 단위로 찾은 표시(영수증 합계 불일치 등)를 더한다. 오류는 'missing:'·'bad:'·'empty:'로 시작하는 것뿐
+export function mergeFlags(check, extra = []) {
+  const flags = [...new Set([...check.flags, ...extra])];
+  const isErr = (f) => /^(missing|bad|empty|unknown):/.test(f) || f === 'unknown-intent';
+  return { status: flags.some(isErr) ? 'error' : flags.length ? 'warn' : 'ok', flags };
+}
+
+// 사장이 [수정]: 고친 칸으로 다시 검사한다 (승인은 따로 한 번 더 누른다)
+export function editProposal(state, id, patch) {
+  const p = (state.proposals || []).find((x) => x.id === id);
+  if (!p || p.status !== 'pending') return { state, changed: false };
+  const payload = cleanPayload(p.intentType, { ...p.payload, ...patch });
+  const next = { ...p, payload, engineCheck: checkProposal(state, p.intentType, payload), edited: true };
+  return { state: { ...state, proposals: state.proposals.map((x) => (x.id === id ? next : x)) }, changed: true, proposal: next };
+}
+
 // 사장 결정. 엔진 오류가 있는 제안은 승인할 수 없다.
 export function decideProposal(state, id, { ok, by, at }) {
   const p = (state.proposals || []).find((x) => x.id === id);
   if (!p || p.status !== 'pending') return { state, changed: false, reason: 'not-pending' };
   if (ok && p.engineCheck.status === 'error') return { state, changed: false, reason: 'engine-error' };
   // 지금 상태로 다시 검사한다 (그 사이에 재료·근무가 바뀌었을 수 있다)
-  const recheck = checkProposal(state, p.intentType, p.payload);
+  const recheck = mergeFlags(checkProposal(state, p.intentType, p.payload), p.edited ? [] : p.engineCheck.flags.filter((f) => /^(receipt|vat)-/.test(f)));
   if (ok && recheck.status === 'error') return { state, changed: false, reason: 'engine-error', engineCheck: recheck };
   const decided = { ...p, status: ok ? 'approved' : 'rejected', decidedAt: at, decidedBy: by, engineCheck: recheck };
   let s = ok ? applyProposal(state, decided, { name: p.actorName || by, key: p.actor, at }) : state;

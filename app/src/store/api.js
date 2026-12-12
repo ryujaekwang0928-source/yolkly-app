@@ -281,3 +281,16 @@ export async function evidenceList(shopId) {
   return r && r.status === 200 ? r.json.items : null;
 }
 export const evidenceHref = (shopId, id) => `${evBase(shopId)}/${encodeURIComponent(id)}`;
+
+// ── 무타자 입력: 찍기·말하기 ──
+export async function captureCaps(shopId) {
+  const r = await apiFetch(`/api/shops/${encodeURIComponent(shopId)}/captures/caps`).catch(() => null);
+  return r && r.status === 200 && r.json ? { photo: r.json.photo === true, voice: r.json.voice === true, understand: r.json.understand === true } : { photo: false, voice: false, understand: false };
+}
+// 선 접수: 서버가 202로 바로 받는다. 끊겨 있으면 발신함에 담았다가 같은 요청 id로 보낸다.
+export async function sendCapture(shopId, body) {
+  const q = await outboxFor(shopId).sendOrQueue({ url: `/api/shops/${encodeURIComponent(shopId)}/captures`, method: 'POST', body, kind: 'capture' });
+  if (q.queued) return { queued: true };
+  if (q.res.status === 202) return { accepted: true };
+  return { error: (q.res.json && q.res.json.error) || `http-${q.res.status}` };
+}

@@ -1338,3 +1338,22 @@ ul.hol{list-style:none;margin:0;padding:0}ul.hol li{padding:4px 0;font-size:14px
 .ev-t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 오프라인 발신함 */
 .save.queued{color:light-dark(#7a5600,#ffd166);font-weight:600}
+/* 무타자 입력: 찍기 · 말하기 (탭 막대 위에 붙는다) */
+.zt-bar{position:sticky;bottom:calc(72px + env(safe-area-inset-bottom));z-index:15;margin:16px 0 0;padding:10px 12px 12px;border:1px solid var(--line);border-radius:20px;background:color-mix(in srgb,var(--surface) 94%,transparent);backdrop-filter:blur(8px);box-shadow:0 10px 24px -18px rgba(0,0,0,.5)}
+.zt-row{display:flex;gap:10px}
+.zt-btn{flex:1;display:flex;align-items:center;justify-content:center;gap:10px;min-height:60px;border-radius:16px;border:0;font:inherit;font-weight:800;font-size:18px;cursor:pointer}
+.zt-btn svg{width:26px;height:26px}
+.zt-photo{background:var(--teal);color:#fff}
+.zt-voice{background:var(--ink);color:var(--bg)}
+.zt-voice.on{background:var(--red);color:#fff}
+.zt-btn.off{opacity:.5;pointer-events:none}
+.zt-btn:focus-within,.zt-btn:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.zt-hint{margin:0 2px 8px;font-size:13px;display:flex;align-items:center;gap:8px}
+.zt-dot{width:10px;height:10px;border-radius:50%;background:var(--red);animation:zt 1s ease-in-out infinite}
+@keyframes zt{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.zt-dot{animation:none}}
+@media (min-width:900px){.zt-bar{bottom:16px}}
+/* 승인 카드: 엔진 검산이 맞지 않는 것만 노랗게 */
+.ap-card.flag{background:light-dark(#fff7d6,#3a3000);border-color:light-dark(#e8c34a,#7a6400)}
+.ap-card .pe-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:8px 0}
+.ap-card .pe-grid label{display:grid;gap:4px;font-size:13px}

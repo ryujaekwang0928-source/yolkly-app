@@ -14,6 +14,7 @@ import { sealLedger, verifyLedger, readLedger, baselineLedger, historyOf } from 
 import { hygieneReport, hoursReport, monthReport, toCsv, toHtml, okMonth, lastDay } from './reports.js';
 import { PHOTO_ID, okImage, putPhoto, getPhoto, delPhoto, dataBytes } from './photos.js';
 import { EV_ID, checkEvidence, putEvidence, listEvidence, getEvidence } from './evidence.js';
+import { captureCaps, checkCapture, processCapture } from './capture.js';
 import { IgError, igReady, startLink, takeState, finishLink, saveLink, linkInfo, unlink, tempLink, readTempLink, publish, instaMaintain } from './insta.js';
 
 const SESSION_DAYS = 30; // = KEEP.sessionDays (housekeep.js, /datenschutz)
@@ -250,6 +251,21 @@ app.put('/api/shops/:shop/state', needUser, needMember, only('state.put'), async
   }
 });
 
+// ── 무타자 입력: 찍기·말하기 (선 접수, 후 처리) ──
+// 무엇을 쓸 수 있는지: 화면은 이것을 보고 버튼을 숨긴다 (AI 키·음성 인식이 없으면 기존 수동 흐름 그대로)
+app.get('/api/shops/:shop/captures/caps', needUser, needMember, (c) => c.json(captureCaps(c.env)));
+app.post('/api/shops/:shop/captures', needUser, needMember, async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const checked = await checkCapture(c.env, body);
+  if (!checked.ok) return c.json({ error: checked.error }, checked.status);
+  const captureId = newId('cp');
+  const job = processCapture(c.env, { shopId: c.req.param('shop'), member: c.get('member'), userId: c.get('user').id, userName: c.get('user').name || '', checked,
+    clientReqId: c.req.header('X-Client-Req-Id') || '', fetcher: c.env.AI_FETCH || fetch });
+  later(c, job);
+  // 기다리지 않게 바로 '접수 완료'. 정리된 제안은 승인 탭(직원은 내 제안)에 올라온다
+  return c.json({ accepted: true, captureId, kind: checked.kind }, 202);
+});
+
 // ── 통합 제안: 사진·음성·전자 인보이스·에이전트가 같은 길로 ──
 // 경로(바로 반영 | 사장 승인 대기)와 actorRole은 서버가 세션으로 정한다. 입력의 actorRole·status·engineCheck는 무시한다.
 app.post('/api/shops/:shop/proposals', needUser, needMember, async (c) => {
@@ -460,7 +476,8 @@ app.delete('/api/shops/:shop/photos/:id', needUser, needMember, async (c) => {
 });
 
 // ── 증빙 원본 (사장만, 10년, 고치지 않음) ──
-app.post('/api/shops/:shop/evidence', needUser, needMember, only('evidence'), async (c) => {
+// 올리기는 직원도 (납품 영수증), 목록·원본 보기는 사장만
+app.post('/api/shops/:shop/evidence', needUser, needMember, async (c) => {
   const ev = await checkEvidence(await c.req.json().catch(() => ({})));
   if (!ev.ok) return c.json({ error: ev.error }, ev.error === 'size' ? 413 : 400);
   return c.json(await putEvidence(c.env.DB, c.req.param('shop'), c.get('member'), ev));

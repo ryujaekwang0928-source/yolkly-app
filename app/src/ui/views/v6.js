@@ -62,6 +62,7 @@ const FLAG_KO = {
   'bad:amount': '금액이 없음', 'missing:vat-rate': '세율 없음', 'missing:date': '날짜 없음', 'bad:net': '세전 금액이 맞지 않음', 'price-jump': '지난번보다 단가가 30% 넘게 다름',
   'bad:temp': '온도 값이 맞지 않음', 'temp-out': '기준 온도를 벗어남(조치 적음)', 'temp-out-no-action': '기준 온도를 벗어남 · 조치가 없음', 'missing:device': '어느 기기인지 없음',
   'empty:lines': '품목이 없음', 'dropped:lines': '양이 없는 품목은 뺐음', 'missing:review': '리뷰를 찾을 수 없음', 'empty:text': '답글이 비어 있음', 'already-replied': '이미 답한 리뷰',
+  'cost-ratio-high': '이 값이면 원가율 경고선을 넘는 메뉴가 생김', 'stock-out': '다 떨어짐', 'stock-low': '평소 사는 양의 1/4 이하', 'receipt-total-mismatch': '줄 합계가 영수증 총액과 다름', 'vat-split-mismatch': '7%·19% 나눈 금액이 영수증과 다름', 'vat-rate-unknown': '세율을 못 읽은 줄이 있음',
   'missing:slot': '근무를 찾을 수 없음', 'missing:member': '받을 사람을 찾을 수 없음', 'open-swap': '이 근무에 진행 중인 바꾸기가 있음',
 };
 const ingName = (s, p) => ((s.ingredients || []).find((i) => i.id === p.ingredientId) || {}).name || p.name || '재료';
@@ -89,6 +90,21 @@ function proposalBody(s, p) {
   }
   if (p.intentType === 'shift_change' && x.note) return `<p class="ap-why">${esc(x.note)}</p>`;
   return '';
+}
+const EDITABLE = new Set(['purchase', 'stock', 'hygiene', 'order_draft', 'review_reply', 'shift_change']);
+// [수정]: 그 의도에서 고칠 수 있는 칸만. 저장하면 엔진이 다시 검사하고, 승인은 한 번 더 누른다.
+function proposalEditor(p) {
+  const x = p.payload;
+  const f = (id, label, val, attrs = '') => `<label><span>${label}</span><input class="in" id="pe-${id}" value="${esc(val ?? '')}" ${attrs}></label>`;
+  const area = (id, label, val) => `<label class="field"><span>${label}</span><textarea class="in" id="pe-${id}" rows="4">${esc(val || '')}</textarea></label>`;
+  let body = '';
+  if (p.intentType === 'purchase') body = `<div class="pe-grid">${f('name', '품목', x.name)}${f('qty', '양', x.qty, 'inputmode="decimal"')}${f('unit', '단위', x.unit)}${f('gross', '금액(세금 포함, €)', Number.isInteger(x.grossCents) ? (x.grossCents / 100).toFixed(2).replace('.', ',') : '', 'inputmode="decimal"')}<label><span>세율</span><select class="in" id="pe-vat"><option value="0.07"${x.vatRate === 0.07 ? ' selected' : ''}>7 %</option><option value="0.19"${x.vatRate === 0.19 ? ' selected' : ''}>19 %</option></select></label></div>`;
+  else if (p.intentType === 'stock') body = `<div class="pe-grid">${f('qty', '남은 양', x.qty, 'inputmode="decimal"')}${f('unit', '단위', x.unit)}</div>`;
+  else if (p.intentType === 'hygiene') body = `<div class="pe-grid">${f('temp', '온도(°C)', x.temp, 'inputmode="decimal"')}${f('action', '조치', x.action)}</div>`;
+  else if (p.intentType === 'order_draft') body = area('message', '보낼 문장', x.message);
+  else if (p.intentType === 'review_reply') body = area('text', '답글', x.text);
+  else if (p.intentType === 'shift_change') body = `<div class="pe-grid">${f('note', '메모', x.note)}</div>`;
+  return `${body}<div class="row-actions"><button class="btn primary" data-act="prop-save" data-id="${esc(p.id)}">고친 대로 저장</button><button class="btn ghost" data-act="prop-cancel">그만두기</button></div>`;
 }
 function slotDays(s, p, today) {
   const sl = s.shiftPlan.slots.find((y) => y.id === p.payload.slotId);
@@ -172,11 +188,13 @@ export function approvalItems(ctx) {
     const kind = PROPOSAL_KIND[p.intentType] || '할 일';
     const err = p.engineCheck.status === 'error';
     const flags = p.engineCheck.flags.map((f) => FLAG_KO[f] || f);
+    const editing = ctx.ui.propEdit === p.id;
+    const same = p.group ? (s.proposals || []).filter((x) => x.group === p.group && x.status === 'pending').length : 0;
     items.push({ key: `pr:${p.id}`, kind, order: order++, title: proposalTitle(s, p), days: p.intentType === 'shift_change' ? slotDays(s, p, ctx.today) : undefined,
-      amountCents: p.intentType === 'purchase' ? p.payload.grossCents : undefined,
-      html: `<p class="ap-k">${esc(INTENT_KO[p.intentType])} 제안 · ${esc(SOURCE_KO[p.source] || '')}${p.actorName ? ` · ${esc(p.actorName)}` : ''}${p.at ? ` · ${esc(hhmm(p.at))}` : ''}</p><h3 class="ap-t">${esc(proposalTitle(s, p))}</h3>${proposalBody(s, p)}
-        ${flags.length ? `<p class="ap-why ${err ? 'warn-t' : ''}">${err ? '엔진 검사 오류: ' : '한 번 볼 것: '}${flags.map(esc).join(' · ')}</p>` : '<p class="ap-why">엔진 검사 통과</p>'}
-        <div class="row-actions">${err ? '' : `<button class="btn primary" data-act="prop-ok" data-id="${esc(p.id)}">승인</button>`}<button class="btn ghost" data-act="prop-no" data-id="${esc(p.id)}">거절</button></div>` });
+      amountCents: p.intentType === 'purchase' ? p.payload.grossCents : undefined, flag: p.engineCheck.status !== 'ok',
+      html: `<p class="ap-k">${esc(INTENT_KO[p.intentType])} 제안 · ${esc(SOURCE_KO[p.source] || '')}${p.actorName ? ` · ${esc(p.actorName)}` : ''}${p.at ? ` · ${esc(hhmm(p.at))}` : ''}${same > 1 ? ` · 같은 ${p.source === 'voice' ? '말' : '사진'}에서 ${same}건` : ''}${p.edited ? ' · 고침' : ''}</p><h3 class="ap-t">${esc(proposalTitle(s, p))}</h3>${proposalBody(s, p)}
+        ${flags.length ? `<p class="ap-why ${err ? 'warn-t' : ''}">${err ? '엔진 검사 오류: ' : '엔진 검산이 맞지 않아요: '}${flags.map(esc).join(' · ')}</p>` : '<p class="ap-why">엔진 검산 통과</p>'}
+        ${editing ? proposalEditor(p) : `<div class="row-actions">${err ? '' : `<button class="btn primary" data-act="prop-ok" data-id="${esc(p.id)}">승인</button>`}${EDITABLE.has(p.intentType) ? `<button class="btn ghost" data-act="prop-edit" data-id="${esc(p.id)}">수정</button>` : ''}<button class="btn ghost" data-act="prop-no" data-id="${esc(p.id)}">거절</button></div>`}` });
   }
   const ob = orderBlock(ctx);
   if (ob && s.profile.kind !== 'home') {
@@ -211,7 +229,7 @@ export function approveView(ctx) {
   const chips = all.length > 5 && kinds.length > 1 ? `<div class="ex ap-filter" role="group" aria-label="종류로 거르기"><button type="button" class="chip" data-act="ap-filter" data-v="" aria-pressed="${!f}">전체 ${all.length}</button>${kinds.map((k) => `<button type="button" class="chip" data-act="ap-filter" data-v="${esc(k)}" aria-pressed="${f === k}">${esc(k)} ${all.filter((x) => x.kind === k).length}</button>`).join('')}</div>` : '';
   if (!items.length) return `<section class="band"><div class="calm-card"><p class="big-ok-mark" aria-hidden="true">✓</p><h2>결정할 것이 없어요</h2><p class="muted">근무 바꾸기·휴가·기한·가격·발주·게시물이 생기면 여기에 기한이 가까운 순서로 올라와요.</p></div></section>`;
   // 사람이 기다리는 것(직원 요청·아이디어)과 내가 할 일(발주·세금·관청·마케팅)을 나눈다
-  const card = (x) => `<li class="ap-card${x.late || x.days < 0 ? ' late' : ''}" data-ap="${esc(x.key)}"><span class="ap-ic">${fi(KIND_ICON[x.kind] || 'approve')}</span>${x.html}</li>`;
+  const card = (x) => `<li class="ap-card${x.late || x.days < 0 ? ' late' : ''}${x.flag ? ' flag' : ''}" data-ap="${esc(x.key)}"><span class="ap-ic">${fi(KIND_ICON[x.kind] || 'approve')}</span>${x.html}</li>`;
   const team = items.filter((x) => PEOPLE.has(x.kind));
   const mine = items.filter((x) => !PEOPLE.has(x.kind));
   const list = (h, sub, xs) => (xs.length ? `<h2 class="tb-h ap-h">${h} <span class="muted small">${xs.length}</span></h2>${sub ? `<p class="muted small">${sub}</p>` : ''}<ol class="ap-list">${xs.map(card).join('')}</ol>` : '');

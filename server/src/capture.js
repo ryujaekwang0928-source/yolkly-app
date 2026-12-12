@@ -1,0 +1,124 @@
+// 무타자 입력 처리 (선 접수, 후 처리): 화면은 '접수 완료'를 바로 받고, 여기서 뒤에서 정리한다.
+//   사진 → 증빙 원본으로 먼저 저장(evidenceId) → (AI 키가 있으면) 의도 나누기 → 제안 묶음
+//   음성 → Workers AI Whisper로 받아쓰기(env.AI, Anthropic 하루 한도를 쓰지 않음) → (AI 키) 의도 나누기 | (키 없음) 규칙 해석 → 남기기
+// 숫자 판정은 엔진(core/proposals.js · intake/receipt.js)이 제안을 만들 때 한다. AI는 원시 값만.
+// 원본 음성은 저장하지 않는다 (받아쓴 글만 쓰고 버린다). 실패하면 조용히 버리지 않고 메모로 남긴다.
+import { runAi } from './ai.js';
+import { checkEvidence, putEvidence } from './evidence.js';
+import { resolveOp, OpError } from './perm.js';
+import { saveOp, loadState } from './store.js';
+import { nowIso, newId } from './util.js';
+import { intentContext, intentsPrompt, parseIntents } from '../../app/src/inbox/intents.js';
+import { parseText } from '../../app/src/inbox/parse.js';
+
+export const STT_MODEL = '@cf/openai/whisper';
+export const MAX_AUDIO_B64 = 2_000_000; // 약 1.5MB (60초 음성이면 충분)
+export const STT_DAILY = 150;
+const AUDIO_TYPES = ['audio/webm', 'audio/mp4', 'audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/x-m4a', 'audio/aac'];
+
+export const captureCaps = (env) => ({ voice: Boolean(env.AI && typeof env.AI.run === 'function'), understand: Boolean(env.ANTHROPIC_API_KEY), photo: Boolean(env.ANTHROPIC_API_KEY) });
+
+// 입력 확인 (동기, 접수 전에): { ok, ... } 또는 { error, status }
+export async function checkCapture(env, body) {
+  const b = body && typeof body === 'object' ? body : {};
+  const caps = captureCaps(env);
+  if (b.kind === 'voice') {
+    if (!caps.voice) return { error: 'no-stt', status: 503 };
+    const mime = String((b.audio && b.audio.mime) || '').split(';')[0];
+    const data = b.audio && b.audio.data;
+    if (!AUDIO_TYPES.includes(mime) || typeof data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(data) || !data.length) return { error: 'audio', status: 400 };
+    if (data.length > MAX_AUDIO_B64) return { error: 'size', status: 413 };
+    return { ok: true, kind: 'voice', mime, data };
+  }
+  if (b.kind === 'photo') {
+    if (!caps.photo) return { error: 'no-ai-key', status: 503 };
+    const ev = await checkEvidence({ mime: b.image && b.image.mime, data: b.image && b.image.data, name: b.image && b.image.name });
+    if (!ev.ok) return { error: ev.error === 'size' ? 'size' : 'image', status: ev.error === 'size' ? 413 : 400 };
+    if (!['image/jpeg', 'image/png'].includes(ev.mime)) return { error: 'image', status: 400 };
+    return { ok: true, kind: 'photo', ev };
+  }
+  if (b.kind === 'text') {
+    const text = typeof b.text === 'string' ? b.text.trim().slice(0, 2000) : '';
+    if (!text) return { error: 'text', status: 400 };
+    return { ok: true, kind: 'text', text };
+  }
+  return { error: 'kind', status: 400 };
+}
+
+const b64bytes = (b64) => { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i += 1) u[i] = bin.charCodeAt(i); return u; };
+
+async function sttToday(db, shopId) {
+  const day = `stt-${nowIso().slice(0, 10)}`; // ai_usage의 day 칸을 'stt-날짜'로 따로 센다 (Anthropic 한도와 별개)
+  const row = await db.prepare('SELECT calls FROM ai_usage WHERE shop_id = ? AND day = ?').bind(shopId, day).first();
+  return { day, calls: row ? row.calls : 0 };
+}
+
+export async function transcribe(env, db, shopId, audioB64) {
+  const used = await sttToday(db, shopId);
+  if (used.calls >= STT_DAILY) { const e = new Error('stt-limit'); e.code = 'stt-limit'; throw e; }
+  const out = await env.AI.run(STT_MODEL, { audio: [...b64bytes(audioB64)] });
+  await db.prepare('INSERT INTO ai_usage (shop_id, day, calls, input_tokens, output_tokens) VALUES (?, ?, 1, 0, 0) ON CONFLICT(shop_id, day) DO UPDATE SET calls = calls + 1').bind(shopId, used.day).run();
+  return String((out && out.text) || '').trim().slice(0, 2000);
+}
+
+async function addOp(env, shopId, member, userId, userName, type, args, id) {
+  const rop = resolveOp({ type, id, args }, member, userName || '');
+  return saveOp(env.DB, shopId, userId, rop, { actor: member.member_key, role: member.role });
+}
+
+// 뒤에서 정리. 결과 요약을 돌려준다 (테스트·로그용)
+export async function processCapture(env, { shopId, member, userId, userName, checked, clientReqId = '', today = nowIso().slice(0, 10), fetcher = fetch }) {
+  const out = { kind: checked.kind, evidenceId: '', transcript: '', proposals: [], inbox: 0, error: '' };
+  try {
+    let text = checked.kind === 'text' ? checked.text : '';
+    let image = null;
+    if (checked.kind === 'photo') {
+      const ev = await putEvidence(env.DB, shopId, member, { ...checked.ev, name: checked.ev.name || `beleg-${today}.jpg` });
+      out.evidenceId = ev.id;
+      image = `data:${checked.ev.mime};base64,${checked.ev.data}`;
+    }
+    if (checked.kind === 'voice') {
+      text = await transcribe(env, env.DB, shopId, checked.data);
+      out.transcript = text;
+      if (!text) { out.error = 'empty-speech'; await addOp(env, shopId, member, userId, userName, 'note.add', { text: '음성 메모를 알아듣지 못했어요. 다시 말하거나 적어 주세요.' }); return out; }
+    }
+    if (env.ANTHROPIC_API_KEY) {
+      const { state } = await loadState(env.DB, shopId);
+      const prompt = intentsPrompt(intentContext(state, today), { text, photo: Boolean(image) });
+      const r = await runAi(env, env.DB, shopId, member, { task: 'intents', input: prompt, json: true, images: image ? [image] : [] }, fetcher);
+      if (r.status !== 200) throw Object.assign(new Error('ai'), { code: r.json && r.json.error });
+      const { items, receipt } = parseIntents(r.json.data);
+      if (!items.length) {
+        if (text) { out.inbox = await ruleBased(env, shopId, member, userId, userName, text, state); return out; }
+        out.error = 'nothing-found';
+        await addOp(env, shopId, member, userId, userName, 'note.add', { text: '사진에서 정리할 것을 찾지 못했어요. 원본은 구입 증빙에 보관했어요.' });
+        return out;
+      }
+      const id = newId('cp');
+      const last = await addOp(env, shopId, member, userId, userName, 'proposals.batch', { source: checked.kind === 'photo' ? 'photo' : checked.kind === 'voice' ? 'voice' : 'agent', items, receipt, evidenceId: out.evidenceId, clientReqId }, id);
+      out.proposals = last.state.proposals.filter((p) => p.group === id);
+      return out;
+    }
+    // AI 키가 없으면: 받아쓴 말을 지금까지의 규칙 해석으로 '남기기'에 (사장이 확인하는 기존 흐름)
+    if (text) { out.inbox = await ruleBased(env, shopId, member, userId, userName, text, (await loadState(env.DB, shopId)).state); }
+    return out;
+  } catch (e) {
+    out.error = (e && e.code) || (e instanceof OpError ? e.message : 'failed');
+    try {
+      await addOp(env, shopId, member, userId, userName, 'note.add', { text: `${checked.kind === 'voice' ? '음성' : checked.kind === 'photo' ? '사진' : '입력'}을 정리하지 못했어요 (${out.error}).${out.evidenceId ? ' 원본은 구입 증빙에 보관했어요.' : ''}${out.transcript ? ` 받아쓴 말: ${out.transcript.slice(0, 200)}` : ''}` });
+    } catch { /* 메모도 못 남기면 로그만 */ }
+    console.warn(JSON.stringify({ warn: 'capture-failed', shopId, kind: checked.kind, error: out.error }));
+    return out;
+  }
+}
+
+async function ruleBased(env, shopId, member, userId, userName, text, state) {
+  const evs = parseText(text, state.ingredients, state.menus).filter((e) => e && e.kind);
+  let n = 0;
+  for (const e of evs.slice(0, 8)) {
+    const kind = member.role === 'owner' || ['waste', 'stock', 'use', 'note', 'idea', 'review'].includes(e.kind) ? e.kind : 'note';
+    await addOp(env, shopId, member, userId, userName, 'inbox.add', { kind, name: e.name, ingredientId: e.ingredientId, qty: e.qty, unit: e.unit, text: e.text || text });
+    n += 1;
+  }
+  return n;
+}

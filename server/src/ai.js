@@ -16,6 +16,8 @@ export const AI_TASKS = {
   reply: { model: QUICK, max: 700, who: 'marketing' },
   caption: { model: QUICK, max: 700, who: 'marketing' },
   'photo-post': { model: QUICK, max: 700, who: 'marketing', images: true },
+  // 무타자 입력: 말·사진 하나 → 여러 의도 (원시 값만, 숫자 판정은 엔진)
+  intents: { model: SMART, max: 2500, who: 'any', images: true },
 };
 
 export const DAILY = { calls: 80, inputTokens: 400000 };

@@ -478,6 +478,8 @@ export function normalizeProposal(p) {
     evidenceId: /^ev_[A-Za-z0-9_-]{8,40}$/.test(p.evidenceId || '') ? p.evidenceId : '',
     status: pone(p.status, STATUSES, 'pending'),
     auto: p.auto === true,
+    edited: p.edited === true,
+    group: pstr(p.group, 40),
     at: pstr(p.at, 30),
     decidedAt: pstr(p.decidedAt, 30),
     decidedBy: pstr(p.decidedBy, 40),

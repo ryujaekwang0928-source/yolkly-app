@@ -16,6 +16,10 @@ database_name = "gage"
 database_id = "5b5ac4e0-4d4b-4afd-85e3-c8520a5428a7"
 migrations_dir = "server/migrations"
 
+# 말하기 받아쓰기 (Workers AI, @cf/openai/whisper). 없으면 말하기 버튼이 숨는다
+[ai]
+binding = "AI"
+
 [vars]
 # 베타 전 테스트: 메일 대신 화면에 로그인 링크 (개발 키가 맞을 때만). 실제 손님을 받기 전에 DEV 를 지운다
 DEV = "1"

@@ -183,3 +183,26 @@ export function applyDraft(state, draft) {
   s.intake.queue = s.intake.queue.filter((q) => q.id !== draft.id);
   return s;
 }
+
+// 영수증 교차 검산 (엔진): AI가 줄마다 옮긴 금액과 영수증에 적힌 총액·세율별 금액을 맞춰 본다.
+// AI는 더하지 않는다. 더하고 나누는 건 여기서만. 차이가 2센트를 넘으면 표시한다.
+// lines: [{ grossCents, vatRate }] · printed: { totalCents, vat: [{ rate, grossCents }] }
+export function receiptCrossCheck(lines, printed) {
+  const flags = [];
+  const perRate = {};
+  let sum = 0;
+  let unknownRate = 0;
+  for (const l of lines) {
+    if (!Number.isInteger(l.grossCents)) continue;
+    sum += l.grossCents;
+    if (l.vatRate === 0.07 || l.vatRate === 0.19 || l.vatRate === 0) perRate[l.vatRate] = (perRate[l.vatRate] || 0) + l.grossCents;
+    else unknownRate += 1;
+  }
+  const net = Object.fromEntries(Object.entries(perRate).map(([r, g]) => [r, Math.round(g / (1 + Number(r)))]));
+  if (printed && Number.isInteger(printed.totalCents) && Math.abs(sum - printed.totalCents) > 2) flags.push('receipt-total-mismatch');
+  for (const v of (printed && printed.vat) || []) {
+    if (Math.abs((perRate[v.rate] || 0) - v.grossCents) > 2) { flags.push('vat-split-mismatch'); break; }
+  }
+  if (unknownRate) flags.push('vat-rate-unknown');
+  return { flags, sumCents: sum, perRate, netPerRate: net, mixed: Object.keys(perRate).length > 1 };
+}

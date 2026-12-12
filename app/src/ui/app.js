@@ -49,9 +49,29 @@ import { CITIES, onlyCity } from '../rules/places.js';
 import { cleanRuleUpdates } from '../rules/updates.js';
 import { emptyState, normalize, DEPARTMENTS, sourceStats, newId, upsertMenu } from '../store/schema.js';
 import { localRepo, memoryRepo, dbRepo, createSaver, demoSafe, photoStore, hasContent } from '../store/repo.js';
-import { apiFetch, probe, apiRepo, serverSample, pushSupport, pushState, pushOn, pushOff, apiPhotoStore, instaInfo, instaConnect, instaUnlink, instaPost, INSTA_BACK, INSTA_ERR, evidenceUpload, evidenceList, outboxFor } from '../store/api.js';
+import { apiFetch, probe, apiRepo, serverSample, pushSupport, pushState, pushOn, pushOff, apiPhotoStore, instaInfo, instaConnect, instaUnlink, instaPost, INSTA_BACK, INSTA_ERR, evidenceUpload, evidenceList, outboxFor, captureCaps, sendCapture } from '../store/api.js';
+import { compressPhoto, startRecording, canRecord } from './capture.js';
+import { captureBar } from './views/capture.js';
 import { readEInvoiceFile, draftFromEInvoice } from '../intake/einvoice.js';
-import { decideProposal, INTENT_KO } from '../core/proposals.js';
+import { decideProposal, editProposal, INTENT_KO } from '../core/proposals.js';
+
+// [수정] 칸 읽기: 의도마다 고칠 수 있는 칸만
+function readProposalEdit(p) {
+  const v = (f) => { const el = document.getElementById(`pe-${f}`); return el ? el.value.trim() : null; };
+  const num = (f) => { const x = v(f); if (x === null || x === '') return undefined; const n = Number(x.replace(',', '.')); return Number.isFinite(n) ? n : undefined; };
+  const patch = {};
+  const set = (k, val) => { if (val !== undefined && val !== null) patch[k] = val; };
+  if (p.intentType === 'purchase') {
+    set('name', v('name')); set('qty', num('qty')); set('unit', v('unit'));
+    const g = v('gross'); if (g !== null) { const c = parseEuro(g); if (c !== null) { patch.grossCents = c; patch.netCents = null; } }
+    const r = v('vat'); if (r) patch.vatRate = Number(r);
+  } else if (p.intentType === 'stock') { set('qty', num('qty')); set('unit', v('unit')); }
+  else if (p.intentType === 'hygiene') { set('temp', num('temp')); set('action', v('action')); }
+  else if (p.intentType === 'order_draft') set('message', v('message'));
+  else if (p.intentType === 'review_reply') set('text', v('text'));
+  else if (p.intentType === 'shift_change') set('note', v('note'));
+  return patch;
+}
 import { authView, AUTH_ERR, LOGO } from './views/auth.js';
 import { initLang, setLang, T } from './i18n.js';
 import { marketingView, marketingHomeTile } from './views/marketing.js';
@@ -271,7 +291,7 @@ function render() {
   if (!owner && (r === 'approve' || r === 'records' || r === 'shop')) r = 'now';
   if (owner && (r === 'duty' || r === 'me')) r = 'now';
   if (ui.web && r === 'trends' && !(ui.trends && ui.trends.month)) r = 'records'; // 웹앱엔 아직 신문 지면이 없다: 빈 화면 대신 기록으로
-  if (r === 'now') body = nowView(ctx);
+  if (r === 'now') body = nowView(ctx) + captureBar(ctx);
   else if (r === 'approve') body = approveView(ctx);
   else if (r === 'records') body = recordsView(ctx);
   else if (r === 'shop') body = shopView(ctx);
@@ -294,7 +314,7 @@ function render() {
   else if (r === 'ai') { model = advisorModel(ctx); body = advisorView(ctx, model); }
   else if (r === 'prefs') body = prefsView(ctx);
   else if (r === 'start') body = startView();
-  else { r = 'now'; body = nowView(ctx); }
+  else { r = 'now'; body = nowView(ctx) + captureBar(ctx); }
   const TAB_TITLE = Object.fromEntries([...OWNER_TABS, ...STAFF_TABS].map(([id, l]) => [id, owner ? l : tabLabel(id, l)]));
   const tabs = (owner ? OWNER_TABS : STAFF_TABS).map((t) => t[0]);
   const isTab = tabs.includes(r);
@@ -588,6 +608,38 @@ async function readReceipt(file) {
     render();
   }
 }
+// ── 무타자 입력: 찍기·말하기 (선 접수, 후 처리) ──
+const capDone = () => (ui.web && ui.web.role === 'owner' ? '접수 완료! 정리되면 승인 탭에 올라와요.' : T('접수 완료! 사장님께 정리돼서 가요.', 'Angenommen! Geht sortiert an die Leitung.'));
+async function capturePhoto(file) {
+  if (!ui.web || ui.capBusy) return;
+  ui.capBusy = true; render();
+  try {
+    const img = await compressPhoto(file); // 1400px · 흑백 대비 · 250KB 이하
+    const r = await sendCapture(ui.web.shopId, { kind: 'photo', image: { ...img, name: `beleg-${ctx.today}.jpg` } });
+    toast(r.error ? `보내지 못했어요 (${r.error}).` : r.queued ? '접수 완료! 연결되면 보내요.' : capDone());
+  } catch (e) {
+    toast(e && e.code === 'too-big' ? '사진이 너무 커요. 조금 떨어져서 다시 찍어 주세요.' : '사진을 읽지 못했어요. 다시 찍어 주세요.');
+  } finally { ui.capBusy = false; render(); }
+}
+async function captureVoice() {
+  if (!ui.web) return;
+  if (ui.rec) {
+    const rec = ui.rec; ui.rec = null; render();
+    try {
+      const a = await rec.stop();
+      if (a.ms < 800 || !a.data) { toast('너무 짧아요. 버튼을 누르고 말한 뒤 끝내기를 눌러 주세요.'); return; }
+      toast(capDone()); // 받자마자 알려 준다 (정리는 서버가 뒤에서)
+      const r = await sendCapture(ui.web.shopId, { kind: 'voice', audio: { mime: a.mime, data: a.data } });
+      if (r.error) toast(`보내지 못했어요 (${r.error}).`);
+    } catch { toast('녹음을 끝내지 못했어요. 다시 해 주세요.'); }
+    return;
+  }
+  try {
+    ui.rec = await startRecording({ onAutoStop: () => { if (ui.rec) captureVoice(); } });
+    render();
+  } catch { ui.rec = null; toast('마이크를 쓸 수 없어요. 휴대폰 설정에서 이 앱의 마이크를 허용해 주세요.'); render(); }
+}
+
 // ── 전자 인보이스(XRechnung·ZUGFeRD): AI 없이 파일 그대로 읽고, 원본은 서버에 10년 보관 ──
 const EI_ERR = {
   'too-big': '1.4MB가 넘는 파일은 아직 받지 못해요.',
@@ -1012,6 +1064,19 @@ document.body.addEventListener('click', async (e) => {
     case 'rt-next': return rtStepDone('done');
     case 'rt-who': return rtWho(t.dataset.id);
     case 'rt-none': ui.sheet.data.say = '없음'; return rtStepDone('done');
+    case 'cap-voice': return captureVoice();
+    case 'prop-edit': ui.propEdit = t.dataset.id; return render();
+    case 'prop-cancel': ui.propEdit = null; return render();
+    case 'prop-save': {
+      const id = t.dataset.id;
+      const p = (state.proposals || []).find((x) => x.id === id);
+      if (!p) return;
+      const r = editProposal(state, id, readProposalEdit(p));
+      ui.propEdit = null;
+      if (!r.changed) return render();
+      ctx.commit(r.state);
+      return toast(r.proposal.engineCheck.status === 'error' ? '고쳤어요. 아직 맞지 않는 칸이 있어요.' : '고쳤어요. 확인하고 승인을 눌러 주세요.');
+    }
     case 'prop-ok': case 'prop-no': {
       const ok = t.dataset.act === 'prop-ok';
       const w = who();
@@ -1659,6 +1724,10 @@ function onField(e, isChange) {
     if (isChange && t.files && t.files[0]) readReceipt(t.files[0]);
     return;
   }
+  if (t.id === 'cap-file') {
+    if (isChange && t.files && t.files[0]) { const f = t.files[0]; t.value = ''; capturePhoto(f); }
+    return;
+  }
   if (t.id === 'ei-file') {
     if (isChange && t.files && t.files.length) { readInvoiceFiles([...t.files]); t.value = ''; }
     return;
@@ -1814,6 +1883,9 @@ async function openShop(shop, me) {
   });
   if (ui.stopOutbox) ui.stopOutbox();
   ui.stopOutbox = outboxFor(shop.id).start();
+  ui.canRecord = canRecord();
+  ui.caps = null;
+  captureCaps(shop.id).then((c) => { ui.caps = c; if (['now', 'today'].includes(route())) render(); });
   state = await ar.load();
   // 서버 모드에서는 이름 칩 대신 로그인한 사람이 '나'
   state = { ...state, settings: { ...state.settings, activeMember: r.json.memberKey } };

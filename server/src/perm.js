@@ -8,6 +8,7 @@
 
 import { normalize } from '../../app/src/store/schema.js';
 import { createProposal, checkProposal, applyProposal, cleanPayload, DIRECT_INTENTS, INTENTS } from '../../app/src/core/proposals.js';
+import { receiptCrossCheck } from '../../app/src/intake/receipt.js';
 import { newId, nowIso, cleanName } from './util.js';
 
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o && o[k] !== undefined).map((k) => [k, o[k]]));
@@ -41,7 +42,7 @@ export const STAFF_FIELDS = {
   review: ['id', 'at', 'by', 'rating', 'platform', 'lang', 'text', 'themes', 'reply', 'status', 'doneAt'],
   post: ['id', 'week', 'at', 'by', 'key', 'kind', 'caption', 'status'],
   // 본인이 보낸 제안의 진행 상태만 (내용은 본인 것이니 그대로, 판정 결과 포함)
-  proposal: ['id', 'clientReqId', 'source', 'actorRole', 'intentType', 'payload', 'engineCheck', 'evidenceId', 'status', 'auto', 'at', 'decidedAt'],
+  proposal: ['id', 'clientReqId', 'source', 'actorRole', 'intentType', 'payload', 'engineCheck', 'evidenceId', 'status', 'auto', 'edited', 'group', 'at', 'decidedAt'],
 };
 const F = STAFF_FIELDS;
 const mapObj = (o, fn) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, fn(v)]));
@@ -183,6 +184,25 @@ export const OPS = {
     const r = createProposal(s, { id: a.id, clientReqId: a.clientReqId, source: a.source, intentType: a.intentType, payload: a.payload, evidenceId: a.evidenceId },
       { key: who.key, name: who.name, role: who.role, at: who.at }, { allowed: (op) => Boolean(OPS[op]) && Object.values(DIRECT_INTENTS).includes(op) });
     Object.assign(s, r.state);
+  },
+  // 한 입력(말 한 번·사진 한 장)에서 나온 여러 제안을 한 번에. 영수증이면 엔진이 줄 합계·세율별 금액을 적힌 값과 맞춰 본다.
+  // 표시(receipt-*·vat-*)는 여기서 엔진이 만든다 (입력으로 받은 표시는 쓰지 않는다).
+  'proposals.batch'(s, a, who) {
+    const items = (Array.isArray(a.items) ? a.items : []).slice(0, 12).filter((x) => x && INTENTS.includes(x.intentType));
+    if (!items.length) throw opError('empty');
+    const base = typeof a.clientReqId === 'string' ? a.clientReqId.slice(0, 50) : '';
+    if (base && s.proposals.some((x) => x.actor === who.key && x.clientReqId.startsWith(`${base}-`))) return; // 같은 입력이 또 오면 그대로
+    const buys = items.filter((x) => x.intentType === 'purchase').map((x) => cleanPayload('purchase', x.payload));
+    const printed = a.receipt && typeof a.receipt === 'object' ? { totalCents: Number.isInteger(a.receipt.totalCents) ? a.receipt.totalCents : null, vat: (Array.isArray(a.receipt.vat) ? a.receipt.vat : []).filter((v) => v && [0, 0.07, 0.19].includes(v.rate) && Number.isInteger(v.grossCents)) } : null;
+    const receiptFlags = buys.length && printed ? receiptCrossCheck(buys, printed).flags : [];
+    const allowed = (op) => Boolean(OPS[op]) && Object.values(DIRECT_INTENTS).includes(op);
+    let cur = s;
+    items.forEach((x, i) => {
+      const r = createProposal(cur, { id: `${a.id}_${i}`.slice(0, 40), clientReqId: base ? `${base}-${i}` : '', source: a.source, intentType: x.intentType, payload: x.payload, evidenceId: a.evidenceId, group: a.id },
+        { key: who.key, name: who.name, role: who.role, at: who.at }, { allowed, extraFlags: x.intentType === 'purchase' ? receiptFlags : [] });
+      cur = r.state;
+    });
+    Object.assign(s, cur);
   },
   'swap.take'(s, a, who) {
     const w = s.swaps.find((x) => x.id === a.ref);
