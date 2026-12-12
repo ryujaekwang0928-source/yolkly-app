@@ -106,3 +106,14 @@ test('승인 탭: 대기 제안은 카드로, 엔진 오류면 승인 버튼이 
   assert.match(bad.html, /리뷰를 찾을 수 없음/);
   assert.equal(bad.flag, true);
 });
+
+test('승인 탭: 말로 남긴 것(규칙 해석)도 확인 카드로 보인다', async () => {
+  const { approvalItems } = await import('../src/ui/views/v6.js');
+  const s = shop();
+  s.settings.activeMember = 'mb_own';
+  s.inbox = [{ id: 'ib1', kind: 'note', text: '오늘 마감 인원 두 명이 모자라', by: '루크', role: 'owner' }];
+  const it = approvalItems({ state: normalize(s), today: '2026-12-12', ui: {} }).find((x) => x.key === 'inbox');
+  assert.ok(it);
+  assert.match(it.html, /오늘 마감 인원 두 명이 모자라/);
+  assert.match(it.html, /href="#now"/);
+});

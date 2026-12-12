@@ -55,7 +55,7 @@ export function navHtml(ctx, r, approveN) {
 
 // ── 상태 알약 3개: 돈 · 기한 · 사람 (라벨 + 기호, 색만으로 말하지 않는다) ──
 const MARK = { ok: '✓', warn: '!', bad: '!!' };
-const PEOPLE = new Set(['근무', '휴가', '아이디어']);
+const PEOPLE = new Set(['근무', '휴가', '아이디어', '남기기']);
 const PROPOSAL_KIND = { purchase: '영수증', order_draft: '발주', review_reply: '마케팅', shift_change: '근무', stock: '재고', hygiene: '위생' };
 const FLAG_KO = {
   'missing:ingredient': '어느 재료인지 없음', 'new-ingredient': '처음 보는 재료(새로 만들어짐)', 'bad:qty': '양이 맞지 않음', 'bad:unit': '단위를 모름',
@@ -110,7 +110,7 @@ function slotDays(s, p, today) {
   const sl = s.shiftPlan.slots.find((y) => y.id === p.payload.slotId);
   return sl ? Math.round((Date.parse(`${sl.day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000) : undefined;
 }
-const KIND_ICON = { 재고: 'order', 위생: 'hygiene', 근무: 'shifts', 휴가: 'vacation', 발주: 'order', 아이디어: 'idea', 세금: 'tax', 관청: 'tax', 가격: 'price', 영수증: 'intake', 마케팅: 'marketing', 'AI 제안': 'ai', '할 일': 'due' };
+const KIND_ICON = { 남기기: 'mic', 재고: 'order', 위생: 'hygiene', 근무: 'shifts', 휴가: 'vacation', 발주: 'order', 아이디어: 'idea', 세금: 'tax', 관청: 'tax', 가격: 'price', 영수증: 'intake', 마케팅: 'marketing', 'AI 제안': 'ai', '할 일': 'due' };
 function pills(ctx) {
   const s = ctx.state;
   const sg = signals(s, ctx.today, { checkPass: Boolean(ctx.check && ctx.check.allPass) });
@@ -183,6 +183,10 @@ export function approvalItems(ctx) {
     const isLeave = c.includes('data-act="lv-approve"');
     items.push({ key: `sh:${order}`, kind: isLeave ? '휴가' : '근무', days, order: order++, title: (/<b>([^<]+)<\/b>/.exec(c) || [, '근무 승인'])[1], html: `<p class="ap-k">${isLeave ? '휴가' : '근무 바꾸기'}${Number.isFinite(days) ? ` · <b>${days <= 0 ? '오늘' : `${days}일 뒤`}</b>` : ''}</p>${c}` });
   }
+  // 말로 남긴 것(규칙 해석, AI 키 없을 때): 확인은 지금 탭의 카드에서
+  const drafts = (s.inbox || []).length;
+  if (drafts) items.push({ key: 'inbox', kind: '남기기', order: order++, title: `방금 남긴 것 ${drafts}건 확인`,
+    html: `<p class="ap-k">남기기 · 말하기</p><h3 class="ap-t">방금 남긴 것 ${drafts}건 확인</h3><p class="ap-why">“${esc(String(s.inbox[0].text || s.inbox[0].name || '').slice(0, 80))}”${drafts > 1 ? ` 외 ${drafts - 1}건` : ''}</p><div class="row-actions"><a class="btn primary" href="#now">확인하러 가기</a></div>` });
   // 통합 제안 (사진·음성·전자 인보이스·에이전트): 돈·바깥 발신·근무 변경과, 바로 반영되지 못한 재고·위생
   for (const p of (s.proposals || []).filter((x) => x.status === 'pending')) {
     const kind = PROPOSAL_KIND[p.intentType] || '할 일';

@@ -609,6 +609,30 @@ async function readReceipt(file) {
   }
 }
 // ── 무타자 입력: 찍기·말하기 (선 접수, 후 처리) ──
+// 서버가 뒤에서 정리한 결과를 화면으로 가져온다: 5초·12초·25초·45초 뒤 서버 상태를 다시 읽는다.
+// 이 기기에 아직 안 보낸 저장이 있으면 덮어쓰지 않고 다음 차례로 미룬다.
+function watchCapture() {
+  if (!ui.web || !repo || typeof repo.load !== 'function') return;
+  const before = { p: (state.proposals || []).length, i: (state.inbox || []).length, n: (state.notes || []).length };
+  const tries = [5000, 12000, 25000, 45000];
+  const step = (k) => {
+    if (k >= tries.length) return;
+    setTimeout(async () => {
+      if (saver.busy && saver.busy()) return step(k + 1);
+      try {
+        const st = await repo.load();
+        const changed = (st.proposals || []).length !== before.p || (st.inbox || []).length !== before.i || (st.notes || []).length !== before.n;
+        if (!changed) return step(k + 1);
+        state = { ...st, settings: { ...st.settings, activeMember: state.settings.activeMember } };
+        render();
+        const np = (st.proposals || []).filter((x) => x.status === 'pending').length - (before.p ? 0 : 0);
+        toast((st.proposals || []).length > before.p ? `정리됐어요. ${ui.web.role === 'owner' ? '승인 탭' : '내 제안'}을 확인해 주세요.` : (st.inbox || []).length > before.i ? '정리됐어요. 지금 탭의 "방금 남긴 것 확인"에 올라왔어요.' : '처리 결과를 메모로 남겼어요.');
+        void np;
+      } catch { step(k + 1); }
+    }, tries[k]);
+  };
+  step(0);
+}
 const capDone = () => (ui.web && ui.web.role === 'owner' ? '접수 완료! 정리되면 승인 탭에 올라와요.' : T('접수 완료! 사장님께 정리돼서 가요.', 'Angenommen! Geht sortiert an die Leitung.'));
 async function capturePhoto(file) {
   if (!ui.web || ui.capBusy) return;
@@ -617,6 +641,7 @@ async function capturePhoto(file) {
     const img = await compressPhoto(file); // 1400px · 흑백 대비 · 250KB 이하
     const r = await sendCapture(ui.web.shopId, { kind: 'photo', image: { ...img, name: `beleg-${ctx.today}.jpg` } });
     toast(r.error ? `보내지 못했어요 (${r.error}).` : r.queued ? '접수 완료! 연결되면 보내요.' : capDone());
+    if (r.accepted) watchCapture();
   } catch (e) {
     toast(e && e.code === 'too-big' ? '사진이 너무 커요. 조금 떨어져서 다시 찍어 주세요.' : '사진을 읽지 못했어요. 다시 찍어 주세요.');
   } finally { ui.capBusy = false; render(); }
@@ -631,6 +656,7 @@ async function captureVoice() {
       toast(capDone()); // 받자마자 알려 준다 (정리는 서버가 뒤에서)
       const r = await sendCapture(ui.web.shopId, { kind: 'voice', audio: { mime: a.mime, data: a.data } });
       if (r.error) toast(`보내지 못했어요 (${r.error}).`);
+      if (r.accepted) watchCapture();
     } catch { toast('녹음을 끝내지 못했어요. 다시 해 주세요.'); }
     return;
   }

@@ -813,7 +813,7 @@ test('말하기(한·독 섞임) → Whisper 받아쓰기 → 의도 4개로 분
   const { env, own, mia, shopId } = await capSetup();
   const said = 'Milch nur noch 1 Liter. Bitte beim Großmarkt 6 Liter Milch bestellen. 구글 리뷰에 친절하게 답해 주고, 토요일 내 근무 요나스랑 바꿔 줘.';
   const runs = [];
-  env.AI = { run: async (model, input) => { runs.push({ model, n: input.audio.length }); return { text: said }; } };
+  env.AI = { run: async (model, input) => { runs.push({ model, input }); return { text: said }; } };
   env.ANTHROPIC_API_KEY = 'test-key-not-real';
   env.AI_FETCH = aiReply({ proposals: [
     { intentType: 'stock', payload: { ingredientId: 'ing_milk', name: 'Milch', qty: 1, unit: 'l' } },
@@ -822,12 +822,19 @@ test('말하기(한·독 섞임) → Whisper 받아쓰기 → 의도 4개로 분
     { intentType: 'shift_change', payload: { slotId: 'sl1', kind: 'swap', to: 'mb_jonas', note: '' } },
     { intentType: 'pay_out', payload: { amount: 999 } }, // 허용되지 않은 의도는 버린다
   ], receipt: null });
-  const r = await mia.call('POST', `/api/shops/${shopId}/captures`, { kind: 'voice', audio: { mime: 'audio/webm;codecs=opus', data: AUDIO } }, { 'X-Client-Req-Id': 'req_voice001' });
+  const r = await mia.call('POST', `/api/shops/${shopId}/captures`, { kind: 'voice', lang: 'de', audio: { mime: 'audio/webm;codecs=opus', data: AUDIO } }, { 'X-Client-Req-Id': 'req_voice001' });
   assert.equal(r.status, 202);
   assert.equal(r.json.accepted, true); // 선 접수
   const st = await waitFor(async () => { const s = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state; return s.proposals.length >= 4 ? s : null; });
   assert.ok(st, '제안이 만들어지지 않음');
-  assert.deepEqual(runs, [{ model: '@cf/openai/whisper', n: Buffer.from(AUDIO, 'base64').length }]);
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].model, '@cf/openai/whisper-large-v3-turbo');
+  assert.equal(runs[0].input.audio, AUDIO); // base64 그대로
+  assert.equal(runs[0].input.vad_filter, true); // 무음 거르기
+  assert.equal(runs[0].input.language, 'de'); // 기기 언어 힌트
+  assert.match(runs[0].input.initial_prompt, /마감/); // 가게 낱말 힌트
+  assert.match(runs[0].input.initial_prompt, /Milch/);
+  assert.match(runs[0].input.initial_prompt, /Jonas/);
   // AI에는 받아쓴 말이 fence 안에, 바깥 글 규칙과 함께. 돈 값(현금·매입가)은 보내지 않는다
   const sent = JSON.stringify(aiReply.last.messages);
   assert.match(sent, /«DATA:speech»/);
@@ -843,7 +850,7 @@ test('말하기(한·독 섞임) → Whisper 받아쓰기 → 의도 4개로 분
   assert.equal(st.shiftPlan.slots.find((x) => x.id === 'sl1').memberId, 'mb_mia');
   assert.equal(new Set(st.proposals.map((p) => p.group)).size, 1);
   // 같은 요청이 다시 와도 한 번만 (받아쓰기도 한 번)
-  const again = await mia.call('POST', `/api/shops/${shopId}/captures`, { kind: 'voice', audio: { mime: 'audio/webm;codecs=opus', data: AUDIO } }, { 'X-Client-Req-Id': 'req_voice001' });
+  const again = await mia.call('POST', `/api/shops/${shopId}/captures`, { kind: 'voice', lang: 'de', audio: { mime: 'audio/webm;codecs=opus', data: AUDIO } }, { 'X-Client-Req-Id': 'req_voice001' });
   assert.equal(again.headers.get('x-idempotent-replay'), '1');
   assert.equal(runs.length, 1);
   const stt = await env.DB.prepare("SELECT calls FROM ai_usage WHERE shop_id = ? AND day LIKE 'stt-%'").bind(shopId).first();
@@ -909,4 +916,15 @@ test('정리하다 실패하면 조용히 버리지 않고 메모로 남긴다',
   const st = await waitFor(async () => { const s = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state; return s.notes.some((n) => n.text.includes('정리하지 못했어요')) ? s : null; });
   assert.ok(st);
   assert.match(st.notes.at(-1).text, /Bitte 3 kg Reis bestellen/);
+});
+
+test('무음·잡음일 때 Whisper가 지어낸 문장("Thank you very much")은 남기지 않고 다시 말해 달라고 메모', async () => {
+  const { env, own, shopId } = await capSetup();
+  env.AI = { run: async () => ({ text: 'Thank you very much.' }) };
+  delete env.ANTHROPIC_API_KEY;
+  await own.call('POST', `/api/shops/${shopId}/captures`, { kind: 'voice', lang: 'ko', audio: { mime: 'audio/mp4', data: AUDIO } });
+  const st = await waitFor(async () => { const s = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state; return s.notes.length ? s : null; });
+  assert.ok(st);
+  assert.match(st.notes.at(-1).text, /알아듣지 못했어요/);
+  assert.equal(st.inbox.length, 0);
 });

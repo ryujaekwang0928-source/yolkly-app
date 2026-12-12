@@ -11,7 +11,17 @@ import { nowIso, newId } from './util.js';
 import { intentContext, intentsPrompt, parseIntents } from '../../app/src/inbox/intents.js';
 import { parseText } from '../../app/src/inbox/parse.js';
 
-export const STT_MODEL = '@cf/openai/whisper';
+// large-v3-turbo: 한국어·독일어 정확도가 기본 whisper보다 높고, 가게 낱말(initial_prompt)·무음 거르기(vad_filter)를 받는다. 입력은 base64.
+export const STT_MODEL = '@cf/openai/whisper-large-v3-turbo';
+// 무음·잡음일 때 Whisper가 지어내는 흔한 문장 (그대로면 '못 알아들음'으로 본다)
+const HALLUCINATIONS = /^(thank you( very much)?|thanks for watching|you|bye|시청해 ?주셔서 감사합니다|감사합니다|구독과 좋아요|untertitel( im auftrag des zdf)?.*|vielen dank( fürs zuschauen)?|mbc 뉴스.*)[.!。 ]*$/i;
+export const isHallucination = (t) => HALLUCINATIONS.test(String(t || '').trim());
+// 받아쓰기에 주는 가게 낱말: 재료·직원 이름과 자주 쓰는 말 (금액·사유는 넣지 않는다)
+export function sttPrompt(state) {
+  const words = ['오픈', '마감', '인원', '근무', '교대', '재고', '발주', '폐기', '남음', '떨어짐', '리뷰', 'Schicht', 'Bestellung', 'Lieferung', 'Kühlschrank'];
+  const names = [...(state.ingredients || []).slice(0, 40).flatMap((i) => [i.name, i.de].filter(Boolean)), ...(state.team || []).map((m) => m.name)];
+  return `가게 운영 메모. ${[...words, ...names].join(', ')}`.slice(0, 600);
+}
 export const MAX_AUDIO_B64 = 2_000_000; // 약 1.5MB (60초 음성이면 충분)
 export const STT_DAILY = 150;
 const AUDIO_TYPES = ['audio/webm', 'audio/mp4', 'audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/x-m4a', 'audio/aac'];
@@ -28,7 +38,7 @@ export async function checkCapture(env, body) {
     const data = b.audio && b.audio.data;
     if (!AUDIO_TYPES.includes(mime) || typeof data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(data) || !data.length) return { error: 'audio', status: 400 };
     if (data.length > MAX_AUDIO_B64) return { error: 'size', status: 413 };
-    return { ok: true, kind: 'voice', mime, data };
+    return { ok: true, kind: 'voice', mime, data, lang: ['ko', 'de'].includes(b.lang) ? b.lang : '' };
   }
   if (b.kind === 'photo') {
     if (!caps.photo) return { error: 'no-ai-key', status: 503 };
@@ -45,7 +55,6 @@ export async function checkCapture(env, body) {
   return { error: 'kind', status: 400 };
 }
 
-const b64bytes = (b64) => { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i += 1) u[i] = bin.charCodeAt(i); return u; };
 
 async function sttToday(db, shopId) {
   const day = `stt-${nowIso().slice(0, 10)}`; // ai_usage의 day 칸을 'stt-날짜'로 따로 센다 (Anthropic 한도와 별개)
@@ -53,10 +62,11 @@ async function sttToday(db, shopId) {
   return { day, calls: row ? row.calls : 0 };
 }
 
-export async function transcribe(env, db, shopId, audioB64) {
+export async function transcribe(env, db, shopId, audioB64, { lang = '', prompt = '' } = {}) {
   const used = await sttToday(db, shopId);
   if (used.calls >= STT_DAILY) { const e = new Error('stt-limit'); e.code = 'stt-limit'; throw e; }
-  const out = await env.AI.run(STT_MODEL, { audio: [...b64bytes(audioB64)] });
+  // 기기 언어를 힌트로 (섞어 말해도 낱말 힌트가 돕는다). 언어를 모르면 모델이 스스로 고른다
+  const out = await env.AI.run(STT_MODEL, { audio: audioB64, vad_filter: true, ...(lang ? { language: lang } : {}), ...(prompt ? { initial_prompt: prompt } : {}) });
   await db.prepare('INSERT INTO ai_usage (shop_id, day, calls, input_tokens, output_tokens) VALUES (?, ?, 1, 0, 0) ON CONFLICT(shop_id, day) DO UPDATE SET calls = calls + 1').bind(shopId, used.day).run();
   return String((out && out.text) || '').trim().slice(0, 2000);
 }
@@ -78,8 +88,10 @@ export async function processCapture(env, { shopId, member, userId, userName, ch
       image = `data:${checked.ev.mime};base64,${checked.ev.data}`;
     }
     if (checked.kind === 'voice') {
-      text = await transcribe(env, env.DB, shopId, checked.data);
+      const { state: st0 } = await loadState(env.DB, shopId);
+      text = await transcribe(env, env.DB, shopId, checked.data, { lang: checked.lang, prompt: sttPrompt(st0) });
       out.transcript = text;
+      if (isHallucination(text)) text = '';
       if (!text) { out.error = 'empty-speech'; await addOp(env, shopId, member, userId, userName, 'note.add', { text: '음성 메모를 알아듣지 못했어요. 다시 말하거나 적어 주세요.' }); return out; }
     }
     if (env.ANTHROPIC_API_KEY) {

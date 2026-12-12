@@ -121,6 +121,8 @@ export function createSaver(repo, { delay = 700, onStatus = () => {} } = {}) {
       timer = setTimeout(flush, delay);
     },
     flushNow: flush,
+    // 저장할 것이 남아 있거나 저장 중인가 (서버 상태로 덮어쓰기 전에 본다)
+    busy: () => running || Boolean(pending),
   };
 }
 
