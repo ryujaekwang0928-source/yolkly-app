@@ -12,41 +12,84 @@ import { newId, nowIso, cleanName } from './util.js';
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o && o[k] !== undefined).map((k) => [k, o[k]]));
 
 // member: { role, member_key, delegated: ['marketing', ...], name }
+// 직원에게 가는 필드: 항목마다 이름을 적은 것만 (새 필드는 여기 적기 전까지 막힘)
+export const STAFF_FIELDS = {
+  profile: ['kind', 'category', 'shopName', 'country', 'state', 'city'],
+  settings: ['openHour', 'closeHour', 'peak', 'mkOn', 'devices', 'placeSeen', 'holSeen'],
+  settingsMarketing: ['insta', 'instaPro', 'mkPost'],
+  device: ['id', 'name', 'kind'],
+  team: ['id', 'name', 'role', 'marketing'],
+  tpl: ['id', 'label', 'start', 'end'],
+  slot: ['id', 'day', 'start', 'end', 'label', 'memberId', 'open'],
+  availability: ['no', 'note'],
+  // 다른 사람의 근무 바꾸기는 보이되, 사유(결근 사유 포함)와 메모는 본인 것만
+  swap: ['id', 'slotId', 'kind', 'from', 'to', 'taker', 'status', 'at', 'by', 'decidedAt'],
+  swapOwn: ['reason', 'note'],
+  leave: ['id', 'memberId', 'from', 'to', 'note', 'status', 'at', 'decidedAt'],
+  shift: ['id', 'memberId', 'name', 'role', 'start', 'end'],
+  hygiene: ['id', 'at', 'by', 'device', 'kind', 'temp', 'ok', 'action', 'context'],
+  ritual: ['done', 'by', 'at', 'steps'],
+  note: ['id', 'at', 'by', 'role', 'text', 'done'],
+  idea: ['id', 'at', 'by', 'role', 'anon', 'text', 'tag', 'status', 'reply', 'until', 'decidedBy', 'decidedAt'],
+  inbox: ['id', 'kind', 'name', 'ingredientId', 'qty', 'unit', 'candidates', 'by', 'role', 'text', 'menuId', 'from', 'rating', 'platform', 'lang', 'themes', 'anon'],
+  event: ['id', 'at', 'by', 'role', 'kind', 'text', 'name', 'qty', 'unit', 'status', 'summary'],
+  stock: ['qty', 'unit', 'at', 'by'],
+  ingredient: ['id', 'name', 'baseUnit'],
+  menu: ['id', 'name', 'hidden'],
+  photoPost: ['id', 'at', 'day', 'by', 'role', 'note', 'caption', 'lang', 'status', 'postedAt', 'ai', 'photo', 'subject', 'people', 'draft', 'mediaId'],
+  review: ['id', 'at', 'by', 'rating', 'platform', 'lang', 'text', 'themes', 'reply', 'status', 'doneAt'],
+  post: ['id', 'week', 'at', 'by', 'key', 'kind', 'caption', 'status'],
+};
+const F = STAFF_FIELDS;
+const mapObj = (o, fn) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, fn(v)]));
+
 export function staffProjection(state, member) {
-  const s = normalize(state);
+  return projectForStaff(normalize(state), member);
+}
+
+// 이미 정리된 상태에서 직원 몫만 새로 만든다 (원본 객체를 펼치지 않는다: 필드는 모두 이름으로 고른다)
+export function projectForStaff(s, member) {
   const me = member.member_key;
   const myName = (s.team.find((m) => m.id === me) || {}).name || member.name || '';
   const marketing = (member.delegated || []).includes('marketing');
-  const out = {
+  return {
     v: s.v,
     sample: s.sample,
-    profile: pick(s.profile, ['kind', 'category', 'shopName', 'country', 'state', 'city']),
+    profile: pick(s.profile, F.profile),
     settings: {
-      ...pick(s.settings, ['openHour', 'closeHour', 'peak', 'mkOn', 'devices', 'placeSeen', 'holSeen']),
+      ...pick(s.settings, F.settings),
+      devices: (s.settings.devices || []).map((d) => pick(d, F.device)),
       activeMember: me,
-      ...(marketing ? pick(s.settings, ['insta', 'instaPro', 'mkPost']) : {}),
+      ...(marketing ? pick(s.settings, F.settingsMarketing) : {}),
     },
-    team: [...s.team.map((m) => pick(m, ['id', 'name', 'role', 'marketing'])), ...(s.team.some((m) => m.id === me) ? [] : [{ id: me, name: myName || '나', role: 'staff', marketing }])],
-    shiftPlan: s.shiftPlan,
-    availability: s.availability[me] ? { [me]: s.availability[me] } : {},
-    // 다른 사람의 근무 바꾸기는 보이되, 사유와 메모는 본인 것만
-    swaps: s.swaps.map((w) => (w.from === me || w.by === myName ? w : { ...w, reason: '', note: '' })),
-    leaves: s.leaves.filter((l) => l.memberId === me),
-    shifts: s.shifts.filter((x) => x.memberId === me),
-    hygiene: s.hygiene,
-    rhythm: s.rhythm,
-    notes: s.notes,
-    ideas: s.ideas.map((x) => (x.anon && x.by !== myName ? { ...x, by: '' } : x)),
-    inbox: s.inbox.filter((e) => e.by === myName).map((e) => ({ ...e, priceCents: null })),
-    events: s.events.filter((e) => e.kind !== 'purchase').map((e) => ({ ...e, priceCents: null })),
-    stock: s.stock,
-    ingredients: s.ingredients.map((i) => ({ id: i.id, name: i.name, baseUnit: i.baseUnit, shopUnits: {}, purchases: [] })),
-    menus: s.menus.map((m) => ({ id: m.id, name: m.name, hidden: m.hidden, priceCents: null, taxRate: 0.07, mix: null, lines: [], history: [] })),
-    photoPosts: marketing ? s.photoPosts : s.photoPosts.filter((p) => p.by === myName),
-    guestReviews: marketing ? s.guestReviews : [],
-    posts: marketing ? s.posts : [],
+    team: [...s.team.map((m) => pick(m, F.team)), ...(s.team.some((m) => m.id === me) ? [] : [{ id: me, name: myName || '나', role: 'staff', marketing }])],
+    shiftPlan: {
+      tpl: s.shiftPlan.tpl.map((t) => pick(t, F.tpl)),
+      need: mapObj(s.shiftPlan.need, (v) => [...v]),
+      slots: s.shiftPlan.slots.map((x) => pick(x, F.slot)),
+    },
+    availability: s.availability[me] ? { [me]: pick(s.availability[me], F.availability) } : {},
+    swaps: s.swaps.map((w) => {
+      const own = w.from === me || w.by === myName;
+      return { ...pick(w, F.swap), reason: own ? w.reason : '', note: own ? w.note : '' };
+    }),
+    leaves: s.leaves.filter((l) => l.memberId === me).map((l) => pick(l, F.leave)),
+    shifts: s.shifts.filter((x) => x.memberId === me).map((x) => pick(x, F.shift)),
+    hygiene: s.hygiene.map((x) => pick(x, F.hygiene)),
+    // 단계 기록은 '단계 id → done|skip' 값만
+    rhythm: mapObj(s.rhythm, (day) => mapObj(day, (r) => ({ ...pick(r, F.ritual), steps: Object.fromEntries(Object.entries(r.steps || {}).filter(([, v]) => v === 'done' || v === 'skip')) }))),
+    notes: s.notes.map((n) => pick(n, F.note)),
+    ideas: s.ideas.map((x) => ({ ...pick(x, F.idea), by: x.anon && x.by !== myName ? '' : x.by })),
+    // 남기기는 본인 것만, 금액은 지운다
+    inbox: s.inbox.filter((e) => e.by === myName).map((e) => ({ ...pick(e, F.inbox), unitDef: e.unitDef ? pick(e.unitDef, ['amount', 'unit']) : null, priceCents: null })),
+    events: s.events.filter((e) => e.kind !== 'purchase').map((e) => ({ ...pick(e, F.event), priceCents: null })),
+    stock: mapObj(s.stock, (v) => pick(v, F.stock)),
+    ingredients: s.ingredients.map((i) => ({ ...pick(i, F.ingredient), shopUnits: {}, purchases: [] })),
+    menus: s.menus.map((m) => ({ ...pick(m, F.menu), priceCents: null, taxRate: 0.07, mix: null, lines: [], history: [] })),
+    photoPosts: (marketing ? s.photoPosts : s.photoPosts.filter((p) => p.by === myName)).map((p) => pick(p, F.photoPost)),
+    guestReviews: marketing ? s.guestReviews.map((x) => pick(x, F.review)) : [],
+    posts: marketing ? s.posts.map((x) => pick(x, F.post)) : [],
   };
-  return out;
 }
 
 // ── 직원·사장이 보낼 수 있는 동작 ──

@@ -1,6 +1,7 @@
 // 하루 리듬 화면: 홈 맨 위의 '지금 루틴' 카드 + 단계별 시트 + 팀 아이디어 타일.
 // 루틴 한 단계 = 한 화면, 1~2탭. '건너뛰기'는 언제나 있다. 빠진 것은 벌주지 않고 한 줄로만.
 import { esc, koDate, hhmm, localDay } from '../dom.js';
+import { effectiveCash } from '../../core/storno.js';
 import { icon } from '../icons.js';
 import { RITUALS, ritualsFor, currentRitual, missedRituals, isDone, DEFAULT_DEVICES, tempOk, LIMIT, openShift, shiftHours } from '../../rhythm/rituals.js';
 import { orderSuggestions, orderMessage, unitWord } from '../../advisor/order.js';
@@ -108,7 +109,7 @@ function stepBody(ctx, r, st, d) {
       : `<p class="ib-empty-s">${T('이 화면에서는 사진 읽기를 쓸 수 없어요. 다음 단계에서 말로 남겨 주세요(예: "우유 10팩 들어옴").', 'Fotos lesen geht hier nicht. Schreib es im nächsten Schritt kurz auf (z. B. „10 Milch geliefert“).')}</p>`;
   }
   if (st.type === 'cash') {
-    const last = (s.cash || []).filter((c) => c.day < ctx.today).slice(-1)[0];
+    const last = effectiveCash(s.cash).filter((c) => c.day < ctx.today).slice(-1)[0];
     return `<label class="field"><span>센 현금 (€)</span><input class="in num big-num" id="rt-cash" data-rt="cash" inputmode="decimal" value="${esc(v.cash || '')}" placeholder="예: 412,50"></label>
       <label class="field"><span>마감 영수증(Z) 합계 (€, 몰라도 됨)</span><input class="in num" id="rt-z" data-rt="z" inputmode="decimal" value="${esc(v.z || '')}" placeholder="—"></label>
       <p class="muted small">${last ? `지난번 ${esc(koDate(last.day, false))}: ${formatEuro(last.countedCents)} · ` : ''}현금 확인 기록 초안입니다. 법적 현금출납부를 대신하지 않습니다.</p>`;
@@ -164,7 +165,7 @@ export function draftsSection(ctx, acc) {
   const s = ctx.state;
   const sh = (s.shifts || []).slice(-30).reverse();
   const hy = (s.hygiene || []).slice(-40).reverse();
-  const cs = (s.cash || []).slice(-30).reverse();
+  const cs = effectiveCash(s.cash).slice(-30).reverse();
   const ids = (s.ideas || []).slice().reverse();
   return [
     acc('ideas-all', `아이디어 <span class="muted">${ids.length}</span>`, ids.length ? `<ul class="log">${ids.map((x) => `<li><time>${esc(koDate(localDay(x.at), false))}</time><span>${esc(x.text)}${x.reply ? ` <span class="muted small">— ${esc(x.reply)}</span>` : ''}</span><b>${IDEA_STATUS[x.status]}</b></li>`).join('')}</ul>` : '<p class="note">아직 없습니다. 입력창에서 "아이디어:"로 시작하거나, 교대·마감 루틴 끝에서 남길 수 있습니다.</p>'),

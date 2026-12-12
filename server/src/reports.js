@@ -74,17 +74,45 @@ export function hoursReport(s, m, items = s.shifts || [], memberKey = null) {
 
 // ── 3) 세무사 월간 묶음 ──
 export function monthReport(s, m, { shifts = s.shifts || [], cash = s.cash || [] } = {}) {
+  // 금액은 기록에 저장된 세전·세금·총액 그대로 (옛 기록은 normalize가 총액·세율에서 채움). 취소 전표·크레딧 노트는 마이너스 줄.
+  const amt = (p) => {
+    const g = Number.isFinite(p.grossAmount) ? p.grossAmount : p.grossCents;
+    const n = Number.isFinite(p.netAmount) ? p.netAmount : Math.round(g / (1 + p.vatRate));
+    return { g, n, v: g - n };
+  };
   const buys = [];
-  for (const i of s.ingredients || []) for (const p of i.purchases || []) if (inMonth(p.date, m) && Number.isFinite(p.grossCents)) buys.push({ i, p });
-  buys.sort((a, b) => a.p.date.localeCompare(b.p.date));
+  const deposits = [];
+  for (const i of s.ingredients || []) {
+    for (const p of i.purchases || []) {
+      if (!inMonth(p.date, m) || !Number.isFinite(p.grossAmount ?? p.grossCents)) continue;
+      ((p.entryType || 'purchase') === 'pfand' ? deposits : buys).push({ i, p });
+    }
+  }
+  const byDate = (a, b) => a.p.date.localeCompare(b.p.date);
+  buys.sort(byDate);
+  deposits.sort(byDate);
+  const byId = new Map((s.ingredients || []).flatMap((i) => i.purchases || []).map((p) => [p.id, p]));
+  const kindNote = (p) => [
+    p.stornoOf ? `Storno zu ${byId.get(p.stornoOf) ? dateDe(byId.get(p.stornoOf).date) : 'früherem Eintrag'}` : '',
+    p.entryType === 'credit_note' ? 'Gutschrift' : '',
+    p.inv ? `Rg. ${p.inv}` : '',
+    p.note && !p.stornoOf ? p.note : '',
+  ].filter(Boolean).join(' · ');
+  const qtyOf = (p) => (Number.isFinite(p.packQty) ? `${dec(p.packQty, p.packQty % 1 ? 2 : 0)} ${p.packUnit}` : '—');
   const byRate = new Map();
   const buyRows = buys.map(({ i, p }) => {
-    const net = Math.round(p.grossCents / (1 + p.vatRate));
-    const r = byRate.get(p.vatRate) || { g: 0, n: 0 }; r.g += p.grossCents; r.n += net; byRate.set(p.vatRate, r);
-    return [dateDe(p.date), i.de || i.name, Number.isFinite(p.packQty) ? `${dec(p.packQty, p.packQty % 1 ? 2 : 0)} ${p.packUnit}` : '—', `${Math.round(p.vatRate * 100)} %`, eur(net), eur(p.grossCents - net), eur(p.grossCents), p.note || ''];
+    const a = amt(p);
+    const r = byRate.get(p.vatRate) || { g: 0, n: 0 }; r.g += a.g; r.n += a.n; byRate.set(p.vatRate, r);
+    return [dateDe(p.date), i.de || i.name, qtyOf(p), `${Math.round(p.vatRate * 100)} %`, eur(a.n), eur(a.v), eur(a.g), kindNote(p)];
+  });
+  const dep = { g: 0, n: 0 };
+  const depRows = deposits.map(({ i, p }) => {
+    const a = amt(p);
+    dep.g += a.g; dep.n += a.n;
+    return [dateDe(p.date), i.de || i.name, qtyOf(p), `${Math.round(p.vatRate * 100)} %`, eur(a.n), eur(a.v), eur(a.g), kindNote(p)];
   });
   // Z 합계는 카드 포함 전체 매출이라 현금과 빼지 않는다 (차이를 지어내지 않음)
-  const cashRows = cash.filter((c) => inMonth(c.day, m)).sort((a, b) => a.day.localeCompare(b.day)).map((c) => [dateDe(c.day), eur(c.countedCents), eur(c.zCents), c.by || '—']);
+  const cashRows = cash.filter((c) => inMonth(c.day, m)).sort((a, b) => a.day.localeCompare(b.day) || String(a.at).localeCompare(String(b.at))).map((c) => [dateDe(c.day), eur(c.countedCents), eur(c.zCents), c.stornoOf ? `${c.by || '—'} (Storno/Korrektur)` : c.by || '—']);
   const hrsRep = hoursReport(s, m, shifts);
   const staffRows = hrsRep.sections.map((x) => [x.heading, String(x.rows.length), x.foot[4]]);
   return { ...header(s, 'Monatsübersicht für die Steuerberatung', m), kind: 'month',
@@ -92,11 +120,14 @@ export function monthReport(s, m, { shifts = s.shifts || [], cash = s.cash || []
       { heading: 'Einkäufe laut erfassten Belegen', columns: ['Datum', 'Artikel', 'Menge', 'USt-Satz', 'Netto (€)', 'USt (€)', 'Brutto (€)', 'Notiz'], rows: buyRows,
         foot: ['Summe', '', '', '', eur([...byRate.values()].reduce((a, r) => a + r.n, 0)), eur([...byRate.values()].reduce((a, r) => a + r.g - r.n, 0)), eur([...byRate.values()].reduce((a, r) => a + r.g, 0)), ''],
         extra: [...byRate.entries()].sort().map(([rate, r]) => `${Math.round(rate * 100)} %: netto ${eur(r.n)} €, USt ${eur(r.g - r.n)} €, brutto ${eur(r.g)} €`).join(' · ') },
+      ...(depRows.length ? [{ heading: 'Pfand (Kaution, kein Wareneinsatz)', columns: ['Datum', 'Artikel', 'Menge', 'USt-Satz', 'Netto (€)', 'USt (€)', 'Brutto (€)', 'Notiz'], rows: depRows,
+        foot: ['Summe Pfand', '', '', '', eur(dep.n), eur(dep.g - dep.n), eur(dep.g), ''],
+        extra: 'Pfandbeträge sind getrennt von den Einkäufen ausgewiesen und gehen nicht in die Wareneinsatz- bzw. Rezepturkosten ein. Rückgaben erscheinen als negative Beträge.' }] : []),
       { heading: 'Kassenzählungen (Tagesabschluss)', columns: ['Tag', 'Bargeld gezählt (€)', 'Z-Bon Gesamtumsatz laut Kasse (€)', 'Gezählt von'], rows: cashRows, extra: 'Der Z-Bon-Betrag enthält alle Zahlarten (auch Karte) und ist deshalb nicht mit dem gezählten Bargeld vergleichbar.' },
       { heading: 'Arbeitsstunden je Person (für die Lohnabrechnung)', columns: ['Person', 'Schichten', 'Stunden'], rows: staffRows },
     ],
-    summary: [`${buyRows.length} Einkaufsbelege`, `${cashRows.length} Kassenzählungen`, `${staffRows.length} Person(en) mit Arbeitszeit`],
-    notes: ['Keine Buchführung und kein Kassenbuch im Sinne der GoBD – Übersicht zur Vorbereitung. Originalbelege, Kassenberichte und Z-Bons bitte wie gewohnt aufbewahren und übergeben.', 'Netto/USt sind aus dem Bruttobetrag und dem erfassten Steuersatz berechnet (auf Cent gerundet).', 'Einzelheiten zu den Arbeitszeiten: separater Arbeitszeitnachweis.'],
+    summary: [`${buyRows.length} Einkaufsbelege`, ...(depRows.length ? [`${depRows.length} Pfandposten`] : []), `${cashRows.length} Kassenzählungen`, `${staffRows.length} Person(en) mit Arbeitszeit`],
+    notes: ['Keine Buchführung und kein Kassenbuch im Sinne der GoBD – Übersicht zur Vorbereitung. Originalbelege, Kassenberichte und Z-Bons bitte wie gewohnt aufbewahren und übergeben.', 'Netto/USt stammen aus der E-Rechnung, sonst aus dem Bruttobetrag und dem erfassten Steuersatz berechnet (auf Cent gerundet).', 'Korrekturen werden nicht überschrieben: Ein Storno (negativer Betrag) hebt den ursprünglichen Eintrag auf, danach folgt ggf. der berichtigte Eintrag.', 'Einzelheiten zu den Arbeitszeiten: separater Arbeitszeitnachweis.'],
     signatures: [] };
 }
 

@@ -67,6 +67,20 @@ export function emptyState() {
 }
 
 const num = (x) => (Number.isFinite(x) ? x : null);
+
+// 구입 기록의 금액 (센트, 부호 있음: 크레딧 노트·취소 전표는 마이너스)
+// 하위 호환: 옛 기록은 grossCents·vatRate만 있다 → 세전·세금을 계산해 채운다 (세전은 센트로 반올림, 세금 = 총액 − 세전).
+// 세전 금액이 따로 있으면(전자 인보이스) 그것을 믿고, 세금은 총액과의 차이로 맞춘다. grossCents는 옛 코드를 위해 총액과 같게 둔다.
+export const ENTRY_TYPES = ['purchase', 'credit_note', 'pfand'];
+const intc = (x) => (Number.isFinite(x) ? Math.round(x) : null);
+function purchaseAmounts(pu) {
+  const rate = [0, 0.07, 0.19].includes(pu.vatRate) ? pu.vatRate : 0.07;
+  const gross = intc(pu.grossAmount) ?? intc(pu.grossCents);
+  let net = intc(pu.netAmount);
+  if (gross === null) return { grossCents: null, grossAmount: null, netAmount: net, vatAmount: net === null ? null : intc(pu.vatAmount) };
+  if (net === null) net = Math.round(gross / (1 + rate));
+  return { grossCents: gross, grossAmount: gross, netAmount: net, vatAmount: gross - net };
+}
 const str = (x, max = 120) => (typeof x === 'string' ? x.slice(0, max) : '');
 const oneOf = (x, list, dflt) => (list.includes(x) ? x : dflt);
 const src = (x) => oneOf(x, Object.keys(SOURCE_KINDS), 'estimate');
@@ -210,6 +224,7 @@ export function normalize(raw) {
   }));
   s.cash = (Array.isArray(raw.cash) ? raw.cash : []).slice(-800).filter((x) => x && /^\d{4}-\d{2}-\d{2}$/.test(x.day) && finx(x.countedCents) !== null).map((x) => ({
     id: str(x.id, 40), day: x.day, at: str(x.at, 30), by: str(x.by, 40), countedCents: x.countedCents, zCents: finx(x.zCents),
+    ...(typeof x.stornoOf === 'string' && x.stornoOf ? { stornoOf: str(x.stornoOf, 40) } : {}),
   }));
   s.settings.devices = (Array.isArray(st.devices) ? st.devices : []).slice(0, 8).filter((d) => d && typeof d.name === 'string' && d.name.trim())
     .map((d) => ({ id: str(d.id, 20) || newId('dv'), name: str(d.name, 30), kind: oneOf(d.kind, ['fridge', 'freezer'], 'fridge') }));
@@ -232,8 +247,11 @@ export function normalize(raw) {
     purchases: (Array.isArray(i.purchases) ? i.purchases : []).map((pu) => ({
       id: str(pu.id, 40) || newId('pur'),
       date: typeof pu.date === 'string' ? pu.date.slice(0, 10) : '',
-      grossCents: num(pu.grossCents),
+      ...purchaseAmounts(pu),
       vatRate: oneOf(pu.vatRate, [0, 0.07, 0.19], 0.07),
+      // purchase = 재료 구입 · credit_note = 거래처가 돌려준 금액(마이너스) · pfand = 보증금(원가에서 뺌)
+      entryType: oneOf(pu.entryType, ENTRY_TYPES, 'purchase'),
+      ...(typeof pu.stornoOf === 'string' && pu.stornoOf ? { stornoOf: str(pu.stornoOf, 40) } : {}),
       packQty: num(pu.packQty),
       packUnit: str(pu.packUnit, 12) || 'g',
       source: src(pu.source),
@@ -354,6 +372,7 @@ function normalizeDraft(d) {
     ...(Number.isFinite(l.netCents) ? { netCents: l.netCents } : {}),
     ...(l.remembered === true ? { remembered: true } : {}),
     ...(l.extra === true ? { extra: true } : {}),
+    ...(l.pfand === true ? { pfand: true } : {}),
   });
   const doc = d.doc && typeof d.doc === 'object' ? d.doc : null;
   const ev = d.evidence && typeof d.evidence === 'object' && typeof d.evidence.id === 'string' ? d.evidence : null;

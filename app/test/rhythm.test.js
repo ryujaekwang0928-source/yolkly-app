@@ -49,11 +49,18 @@ test('온도: 냉장 7°C 이하, 냉동 −18°C 이하 / 벗어나면 조치 �
   assert.equal(n.ok, false); assert.match(n.action, /다시/);
 });
 
-test('현금: 하루 하나(다시 세면 덮어씀)', () => {
+test('현금: 다시 세면 덮어쓰지 않고 취소 전표 + 새 기록 (유효한 건 하루 하나)', async () => {
+  const { effectiveCash } = await import('../src/core/storno.js');
   let s = recordCash(shop(), { countedCents: 41250, by: 'a', at: 'x', day: D });
   s = recordCash(s, { countedCents: 41300, by: 'a', at: 'y', day: D });
-  assert.equal(normalize(s).cash.length, 1);
-  assert.equal(normalize(s).cash[0].countedCents, 41300);
+  const all = normalize(s).cash;
+  assert.equal(all.length, 3);
+  assert.equal(all[1].countedCents, -41250);
+  assert.equal(all[1].stornoOf, all[0].id);
+  assert.equal(all.reduce((a, c) => a + c.countedCents, 0), 41300);
+  assert.deepEqual(effectiveCash(all).map((c) => c.countedCents), [41300]);
+  // 같은 값을 다시 적으면 아무것도 늘지 않는다
+  assert.equal(normalize(recordCash(s, { countedCents: 41300, by: 'a', at: 'z', day: D })).cash.length, 3);
 });
 
 test('단계 건너뛰기 기록', () => {

@@ -2,6 +2,7 @@
 // 규칙: 숫자는 엔진이 만든다(여기 코드). 에이전트는 '찾고, 묶고, 제안'만 한다. 실행은 사람이 버튼으로.
 // 지금은 앱을 열 때 돈다(서버 없음). 나중에 같은 함수를 예약 작업이 돌리면 '정해진 시간'에 깨어난다.
 import { tempOk, isDone, shiftHours } from '../rhythm/rituals.js';
+import { effectiveCash } from '../core/storno.js';
 import { orderSuggestions } from '../advisor/order.js';
 import { priceProposals, addDaysIso, withLog } from '../advisor/basket.js';
 import { needsResult } from '../advisor/ideas.js';
@@ -73,7 +74,7 @@ export function closingCheck(state, day) {
     const empty = planned.filter((x) => x.open && !pend.has(x.id));
     if (waiting.length) f.push({ level: 'warn', text: `승인 안 한 근무 바꾸기 ${waiting.length}건: ${waiting.map((x) => `${x.start} ${memberName(state, pend.get(x.id).taker)}`).join(', ')}`, link: '#shifts', why: '동료가 받았지만 사장님 승인이 남아 근무표에는 아직 빈 근무' });
     if (empty.length) f.push({ level: 'bad', text: `채우지 못한 빈 근무 ${empty.length}개 (${empty.map((x) => x.start).join(', ')})`, link: '#shifts', why: '근무표에 빈 근무로 남아 있고 받은 사람이 없음' });
-    const cash = (state.cash || []).filter((c) => c.day === day).pop();
+    const cash = effectiveCash(state.cash).filter((c) => c.day === day).pop();
     if (!cash) f.push({ level: 'warn', text: '현금 세기 기록이 없어요', link: '#now', why: `${day} 현금 기록 0건 · 현금출납 초안은 매일` });
     else f.push({ level: 'ok', text: `현금 ${formatEuro(cash.countedCents)}${cash.zCents !== null ? ` · Z 합계 ${formatEuro(cash.zCents)}` : ' · Z 합계 없음'}` });
   }

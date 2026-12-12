@@ -1,5 +1,6 @@
 // 영수증 입수: AI가 읽은 결과를 믿지 않고 다시 정리한다. 사람이 확인한 줄만 저장한다.
 import { parseEuro, parseNumber } from '../core/money.js';
+import { DEPOSIT } from './einvoice.js';
 import { STD_UNITS, isStdUnit } from '../core/units.js';
 import { newId } from '../store/schema.js';
 
@@ -142,10 +143,16 @@ export function applyDraft(state, draft) {
         s.ingredients.push(ing);
       }
     }
+    const gross = parseEuro(l.gross);
+    // 전자 인보이스의 세전 금액은 파일 값 그대로 (금액·세율을 고치지 않았을 때만)
+    const exactNet = Number.isFinite(l.netCents) && Math.round(l.netCents * (1 + l.vatRate)) === gross ? l.netCents : null;
     ing.purchases.push({
       id: newId('pur'),
       date: draft.date,
-      grossCents: parseEuro(l.gross),
+      grossCents: gross,
+      grossAmount: gross,
+      ...(exactNet !== null ? { netAmount: exactNet, vatAmount: gross - exactNet } : {}),
+      entryType: l.pfand || DEPOSIT.test(l.name) ? 'pfand' : 'purchase',
       vatRate: l.vatRate,
       packQty: parseNumber(l.amount),
       packUnit: l.unit,

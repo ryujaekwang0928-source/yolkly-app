@@ -125,6 +125,7 @@ test('저장: 증빙·문서 번호가 구입 기록에 붙고, 품번을 기억
   d.lines[1].ingredientId = 'ing_milk';
   d.lines[2].newName = '닭가슴살';
   d.lines[3].include = false;
+  d.lines[4].include = true; d.lines[4].ingredientId = 'ing_milk'; // 보증금 줄을 켜면 보증금으로 저장
   for (const l of d.lines) assert.deepEqual(lineProblems(l), []);
   s = normalize(applyDraft({ ...s, intake: { ...s.intake, queue: [d] } }, d));
   const rice = s.ingredients.find((i) => i.id === 'ing_rice').purchases[0];
@@ -133,6 +134,11 @@ test('저장: 증빙·문서 번호가 구입 기록에 붙고, 품번을 기억
   assert.equal(rice.doc, 'ev_abcdef12');
   assert.equal(rice.docSha, 'a'.repeat(64));
   assert.equal(rice.inv, 'GM-2026-004711');
+  assert.equal(rice.netAmount, 3980); // 파일의 세전 금액 그대로
+  assert.equal(rice.vatAmount, 279);
+  assert.equal(rice.entryType, 'purchase');
+  const milkPs = s.ingredients.find((i) => i.id === 'ing_milk').purchases;
+  assert.equal(milkPs.find((p) => p.entryType === 'pfand').grossAmount, 357);
   const chickenId = s.ingredients.find((i) => i.name === '닭가슴살').id;
   assert.equal(s.intake.articles['DE123456789|300050'], chickenId);
   assert.equal(s.intake.queue.length, 0);

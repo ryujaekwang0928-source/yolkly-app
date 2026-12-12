@@ -2,6 +2,7 @@
 // 루틴 한 번이 여러 장부를 채운다: 근무 시간 · 위생(온도) · 현금 확인 · 재고/발주 · 아이디어.
 // 위생·근무·현금 기록은 '초안·증빙 모음'이다. 법적 장부라고 말하지 않는다(설계기준 4절, 출시 전 전문가 확인).
 import { newId } from '../store/schema.js';
+import { correctCash, effectiveCash } from '../core/storno.js';
 
 // step.type: who-in | who-out | temps | say | photo | cash | orders | idea | today
 export const RITUALS = {
@@ -107,7 +108,8 @@ export function recordTemps(state, readings, { by, at, context = 'open' }) {
 
 export function recordCash(state, { countedCents, zCents = null, by, at, day }) {
   if (!Number.isFinite(countedCents)) return state;
-  return { ...state, cash: [...(state.cash || []).filter((c) => c.day !== day), { id: newId('cs'), day, at, by, countedCents, zCents: Number.isFinite(zCents) ? zCents : null }].slice(-800) };
+  // 같은 날 다시 세면 덮어쓰지 않는다: 앞 기록의 취소 전표 + 새 기록 (core/storno.js)
+  return { ...state, cash: correctCash(state.cash, { id: newId('cs'), day, at, by, countedCents, zCents: Number.isFinite(zCents) ? zCents : null }).slice(-800) };
 }
 
 export function markStep(state, day, ritualId, stepId, how = 'done') {
@@ -130,7 +132,7 @@ export function finishRitual(state, day, ritualId, { by, at }) {
 // 오늘 기록이 얼마나 채워졌나 (점검 대비의 '빈칸'을 보여 주는 용도)
 export function todayCoverage(state, today) {
   const temps = (state.hygiene || []).filter((h) => h.at.slice(0, 10) === today && h.context === 'open').length;
-  const cash = (state.cash || []).some((c) => c.day === today);
+  const cash = effectiveCash(state.cash).some((c) => c.day === today);
   const shiftsOpen = (state.shifts || []).filter((s) => !s.end).length;
   return { temps, cash, shiftsOpen };
 }

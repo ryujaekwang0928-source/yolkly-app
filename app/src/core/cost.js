@@ -15,16 +15,25 @@ export function vatModeOf(profile) {
   return profile && profile.legalForm === 'klein' ? 'klein' : 'regular';
 }
 
+// 원가 계산에 쓰는 금액: 일반과세는 세전(netAmount), 소규모사업자는 매입세를 돌려받지 못하므로 총액.
 export function purchaseCostCents(purchase, vatMode) {
-  const gross = purchase.grossCents;
+  const gross = Number.isFinite(purchase.grossAmount) ? purchase.grossAmount : purchase.grossCents;
   if (!Number.isFinite(gross) || gross < 0) return null;
   if (vatMode === 'klein') return gross;
+  if (Number.isFinite(purchase.netAmount) && purchase.netAmount >= 0) return purchase.netAmount;
   const rate = Number.isFinite(purchase.vatRate) ? purchase.vatRate : 0;
   return gross / (1 + rate);
 }
 
-export function latestPurchase(ingredient) {
+// 재료 값을 정하는 구입만: 보증금·크레딧 노트·취소 전표·취소된 원본은 뺀다
+export function activePurchases(ingredient) {
   const list = (ingredient && ingredient.purchases) || [];
+  const cancelled = new Set(list.filter((p) => p.stornoOf).map((p) => p.stornoOf));
+  return list.filter((p) => (p.entryType || 'purchase') === 'purchase' && !p.stornoOf && !cancelled.has(p.id));
+}
+
+export function latestPurchase(ingredient) {
+  const list = activePurchases(ingredient);
   if (list.length === 0) return null;
   return [...list].sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
 }

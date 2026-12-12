@@ -90,7 +90,8 @@ export function packFromName(name) {
   return null;
 }
 
-const DEPOSIT = /pfand|leergut|deposit|mehrweg/i;
+// 보증금(Pfand) 줄: 재료 원가가 아니라 돌려받을 돈. 켜서 저장하면 entryType 'pfand'가 된다.
+export const DEPOSIT = /pfand|leergut|deposit|mehrweg/i;
 
 // ── 두 문법 → 같은 모양 ──
 // { format, typeCode, credit, invoiceNo, date, currency, seller, vatId, lines:[{articleId,name,qty,unitCode,netCents,vatRate}],
@@ -286,6 +287,7 @@ export function draftFromEInvoice(inv, ingredients, articles, suggest, todayIso)
     return {
       id: newId('rl'),
       include: !DEPOSIT.test(l.name),
+      pfand: DEPOSIT.test(l.name),
       name: l.name.slice(0, 80),
       amount: amount === null ? '' : String(amount).replace('.', ','),
       unit,

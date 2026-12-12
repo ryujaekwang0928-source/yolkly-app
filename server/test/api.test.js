@@ -635,3 +635,41 @@ test('증빙 보관: 올린 해의 끝부터 10년, 그 전에는 지우지 않�
   await housekeep(env.DB, '2037-01-03T12:00:00.000Z');
   assert.equal(await n(), 0);
 });
+
+// ── 가게 상태 용량 가드 ──
+test('용량 가드: 700KB를 넘으면 경고를 남기고 AI 기록·대화만 오래된 것부터 줄인다 (장부 대상은 그대로)', async () => {
+  const { env, own, shopId } = await setup();
+  const base = await own.call('GET', `/api/shops/${shopId}/state`);
+  const s = base.json.state;
+  // 위생 기록 ~540KB (줄이면 안 되는 것) + 대화 40개 × 6000자 (줄여도 되는 것) + AI 호출 기록 300개
+  s.hygiene = Array.from({ length: 3000 }, (_, i) => ({ id: `h${i}`, at: `2026-12-01T08:${String(i % 60).padStart(2, '0')}:00Z`, by: 'Mia', device: '냉장고', kind: 'fridge', temp: 4, ok: true, action: 'x'.repeat(50), context: 'open' }));
+  s.chat = Array.from({ length: 40 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `${i}:` + 'y'.repeat(5990), at: `2026-12-0${1 + (i % 9)}` }));
+  s.aiLog = Array.from({ length: 300 }, (_, i) => ({ at: `2026-12-01T00:00:${i}`, task: 'brief', ms: 10, ok: true, codes: [] }));
+  const warns = [];
+  const orig = console.warn;
+  console.warn = (m) => warns.push(String(m));
+  let put;
+  try { put = await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: base.json.version, state: s }); } finally { console.warn = orig; }
+  assert.equal(put.status, 200, JSON.stringify(put.json));
+  const row = await env.DB.prepare('SELECT state FROM shop_state WHERE shop_id = ?').bind(shopId).first();
+  assert.ok(new TextEncoder().encode(row.state).length <= 700 * 1024);
+  const saved = JSON.parse(row.state);
+  assert.equal(saved.hygiene.length, 3000);
+  assert.equal(saved.aiLog.length, 0); // AI 기록부터 비우고
+  assert.ok(saved.chat.length > 0 && saved.chat.length < 40); // 그래도 넘으면 대화를 오래된 쪽부터
+  assert.equal(saved.chat.at(-1).content.slice(0, 3), '39:'); // 최근 대화는 남는다
+  assert.equal(saved.ingredients[0].purchases.length, 1);
+  assert.ok(warns.some((w) => w.includes('shop-state-size') && w.includes(shopId)));
+});
+
+test('용량 가드: 한도 아래면 아무것도 바꾸지 않는다', async () => {
+  const { fitState } = await import('../src/store.js');
+  const st = { aiLog: [{ a: 1 }], chat: [{ b: 2 }] };
+  const r = fitState(st);
+  assert.equal(r.state, st);
+  assert.equal(r.trimmed, null);
+  const big = fitState({ aiLog: Array.from({ length: 8 }, () => 'a'.repeat(100)), chat: ['c'], keep: 'k'.repeat(300) }, 600);
+  assert.equal(big.state.keep.length, 300);
+  assert.ok(big.bytes <= 600);
+  assert.ok(big.trimmed.aiLog > 0);
+});

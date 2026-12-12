@@ -1,6 +1,6 @@
 // AI 참모의 선제안 엔진. 숫자는 여기서 계산한다(AI가 만들지 않는다).
 // 인사이트마다 근거 숫자(evidence), 갈 곳(actions), 이어서 물어볼 질문(ask)을 붙인다.
-import { menuEconomics, indexById, vatModeOf, purchaseCostCents } from '../core/cost.js';
+import { menuEconomics, indexById, vatModeOf, purchaseCostCents, activePurchases } from '../core/cost.js';
 import { breakEven } from '../core/breakeven.js';
 import { toBase, unitLabel } from '../core/units.js';
 import { formatEuro, formatPct, formatNum } from '../core/money.js';
@@ -20,7 +20,7 @@ export function priceChanges(state, threshold = 0.05) {
   const vm = vatModeOf(state.profile);
   const out = [];
   for (const ing of state.ingredients) {
-    const ps = [...ing.purchases].filter((p) => p.date).sort((a, b) => a.date.localeCompare(b.date));
+    const ps = activePurchases(ing).filter((p) => p.date).sort((a, b) => a.date.localeCompare(b.date));
     if (ps.length < 2) continue;
     const last = ps[ps.length - 1];
     const prev = [...ps].reverse().find((p) => p.date < last.date);

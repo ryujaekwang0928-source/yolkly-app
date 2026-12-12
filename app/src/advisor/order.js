@@ -2,6 +2,7 @@
 // 시뮬레이션에서 사장님 시간을 가장 크게 줄인 지렛대: 기록된 재고·매입을 '다음 행동'으로 바꾼다.
 // 원칙: 숫자는 기록에서만 나온다. 양을 모르면 지어내지 않고 '얼마나?'로 묻는다. 보내는 건 사람이 한다(메시지 복사).
 import { isSnoozed } from './basket.js';
+import { activePurchases } from '../core/cost.js';
 
 const day = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
 const diff = (a, b) => Math.round((day(b) - day(a)) / 86400000);
@@ -10,7 +11,7 @@ const median = (xs) => { const s = [...xs].sort((a, b) => a - b); const n = s.le
 // 그 재료를 그 단위로 산 기록: 영수증·사장님 말(가격 있음) + 인박스 '샀음'(가격 없어도)
 export function buyHistory(state, ing, unit) {
   const out = [];
-  for (const p of ing.purchases || []) {
+  for (const p of activePurchases(ing)) {
     if (p.packUnit !== unit || !Number.isFinite(p.packQty) || p.packQty <= 0 || !p.date) continue;
     if (p.source === 'owner' && p.note === '인박스') continue; // 인박스 사건과 겹치므로 사건 쪽을 쓴다
     out.push({ date: String(p.date).slice(0, 10), qty: p.packQty, supplier: p.source === 'receipt' && p.note ? p.note.split(' · ')[0] : '' });

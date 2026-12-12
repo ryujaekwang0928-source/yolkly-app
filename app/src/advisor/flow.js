@@ -2,6 +2,7 @@
 // 그물(force graph)이 아니라 5층 흐름: 입력 → 장부 → 계산 → 판단 → 사람.
 // 점의 숫자는 모두 기존 엔진에서 온다. 단계 3에서 '판단' 층의 점들이 에이전트가 된다.
 import { breakEven } from '../core/breakeven.js';
+import { activePurchases } from '../core/cost.js';
 import { applicableRules } from '../rules/engine.js';
 import { sourceStats } from '../store/schema.js';
 import { buildInsights } from './insights.js';
@@ -23,7 +24,7 @@ export function buildFlow(state, today, { checkPass = true } = {}) {
   const home = s.profile.kind === 'home';
   const ev30 = (s.events || []).filter((e) => since(e.at, today, 30));
   const rcpt = s.ingredients.reduce((n, i) => n + (i.purchases || []).filter((p) => p.source === 'receipt' && since(String(p.date), today, 30)).length, 0);
-  const priced = s.ingredients.filter((i) => (i.purchases || []).length).length;
+  const priced = s.ingredients.filter((i) => activePurchases(i).length).length;
   const stockN = Object.keys(s.stock || {}).length;
   const outN = Object.values(s.stock || {}).filter((v) => v.qty === 0).length;
   const ws = wasteSummary(s, today.slice(0, 7));
