@@ -46,6 +46,7 @@ export const STAFF_FIELDS = {
   post: ['id', 'week', 'at', 'by', 'key', 'kind', 'caption', 'status'],
   // 본인이 보낸 제안의 진행 상태만 (내용은 본인 것이니 그대로, 판정 결과 포함)
   handoverNote: ['id', 'at', 'by', 'role', 'text', 'kind', 'source'],
+  captureLog: ['id', 'at', 'actor', 'kind', 'transcript', 'lang', 'group', 'error'],
   proposal: ['id', 'clientReqId', 'source', 'actorRole', 'intentType', 'payload', 'engineCheck', 'evidenceId', 'status', 'auto', 'edited', 'group', 'at', 'decidedAt'],
 };
 const F = STAFF_FIELDS;
@@ -101,6 +102,8 @@ export function projectForStaff(s, member) {
     posts: marketing ? s.posts.map((x) => pick(x, F.post)) : [],
     // 바통 메모는 다음 조를 위해 남긴 것이라 직원 모두에게 (허용 필드만)
     handovers: Object.fromEntries(Object.entries(s.handovers || {}).filter(([d, v]) => isDay(d) && v && Array.isArray(v.notes)).map(([d, v]) => [d, { notes: v.notes.map((n) => pick(n, F.handoverNote)) }])),
+    // 내가 찍고 말한 것의 결과만 (무엇으로 들렸는지 확인용)
+    captureLog: (s.captureLog || []).filter((x) => x.actor === me).map((x) => ({ ...pick(x, F.captureLog), counts: { proposals: x.counts.proposals, inbox: x.counts.inbox, handover: x.counts.handover } })),
     proposals: s.proposals.filter((x) => x.actor === me).map((x) => ({ ...pick(x, F.proposal), payload: cleanPayload(x.intentType, x.payload), engineCheck: { status: x.engineCheck.status, flags: [...x.engineCheck.flags] } })),
   };
 }
@@ -218,6 +221,13 @@ export const OPS = {
     const items = (Array.isArray(a.items) ? a.items : []).slice(0, 8);
     if (!items.some((x) => x && typeof x.text === 'string' && x.text.trim())) throw opError('empty');
     Object.assign(s, addHandover(s, a.day, items, { name: who.name, role: who.role, at: who.at, idBase: a.id }, ['voice', 'text', 'ritual'].includes(a.source) ? a.source : 'text'));
+  },
+  // 찍기·말하기 결과 기록 (서버가 처리 끝에 남긴다): 받아쓴 글을 본인이 확인할 수 있게
+  'capture.log'(s, a, who) {
+    const c = a.counts && typeof a.counts === 'object' ? a.counts : {};
+    s.captureLog = [...(s.captureLog || []), { id: a.id, at: who.at, actor: who.key, by: who.name, kind: ['voice', 'photo', 'text'].includes(a.kind) ? a.kind : 'voice',
+      transcript: str(a.transcript, 500), lang: ['ko', 'de'].includes(a.lang) ? a.lang : '', group: str(a.group, 40), error: str(a.error, 40),
+      counts: { proposals: Number.isInteger(c.proposals) ? c.proposals : 0, inbox: Number.isInteger(c.inbox) ? c.inbox : 0, handover: Number.isInteger(c.handover) ? c.handover : 0 } }].slice(-30);
   },
   'swap.take'(s, a, who) {
     const w = s.swaps.find((x) => x.id === a.ref);

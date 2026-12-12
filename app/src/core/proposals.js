@@ -22,6 +22,17 @@ const findIng = (s, p) => (p.ingredientId && s.ingredients.find((i) => i.id === 
   || (p.name && s.ingredients.find((i) => i.name.trim().toLowerCase() === p.name.trim().toLowerCase())) || null;
 const unitOk = (u, ing) => Boolean(u) && (isStdUnit(u) || u === 'pc' || Boolean(ing && ing.shopUnits && ing.shopUnits[u]));
 
+// 말로 남긴 숫자 상식 검사: 평소 양(같은 단위로 산 양의 가운데 값, 없으면 지금 재고)의 10배를 넘으면 잘못 들었을 수 있다
+export const IMPLAUSIBLE_X = 10;
+export function typicalQty(s, ing, unit) {
+  if (!ing) return null;
+  const qs = activePurchases(ing).filter((x) => x.packUnit === unit && Number.isFinite(x.packQty) && x.packQty > 0).map((x) => x.packQty).sort((a, b) => a - b);
+  if (qs.length) return qs[Math.floor((qs.length - 1) / 2)];
+  const st = (s.stock || {})[ing.id];
+  return st && st.unit === unit && Number.isFinite(st.qty) && st.qty > 0 ? st.qty : null;
+}
+const tooMuch = (s, ing, qty, unit) => { const t = typicalQty(s, ing, unit); return t !== null && Number.isFinite(qty) && qty > t * IMPLAUSIBLE_X; };
+
 // 엔진 검사: error = 반영하면 안 됨 · warn = 사람이 한 번 볼 것 · ok
 export function checkProposal(state, intent, payload) {
   const s = state;
@@ -35,6 +46,7 @@ export function checkProposal(state, intent, payload) {
     if (!ing && p.name.trim()) warn.push('new-ingredient');
     if (p.qty === null || p.qty < 0 || (intent === 'purchase' && p.qty === 0)) err.push('bad:qty');
     if (!unitOk(p.unit, ing)) err.push('bad:unit');
+    if (ing && tooMuch(s, ing, p.qty, p.unit)) warn.push('qty-implausible');
     if (intent === 'purchase') {
       if (p.grossCents === null || p.grossCents <= 0) err.push('bad:amount');
       if (p.vatRate === null) err.push('missing:vat-rate');
@@ -68,6 +80,7 @@ export function checkProposal(state, intent, payload) {
     const lines = p.lines.filter((l) => (l.ingredientId || l.name) && l.qty !== null && l.qty > 0);
     if (!lines.length) err.push('empty:lines');
     if (lines.length < p.lines.length) warn.push('dropped:lines');
+    if (lines.some((l) => tooMuch(s, findIng(s, l), l.qty, l.unit))) warn.push('qty-implausible');
   } else if (intent === 'review_reply') {
     const rv = (s.guestReviews || []).find((r) => r.id === p.reviewId);
     if (!rv) err.push('missing:review');
@@ -97,6 +110,8 @@ export function routeProposal({ actorRole, source, intentType, engineCheck }, al
   if (!DIRECT_INTENTS[intentType] || !allowed(DIRECT_INTENTS[intentType])) return 'pending';
   if (source === 'agent' || actorRole === 'agent') return 'pending';
   if (!engineCheck || engineCheck.status === 'error') return 'pending';
+  // 잘못 들었을 수 있는 숫자는 바로 반영하지 않고 사장이 한 번 본다
+  if (engineCheck.flags.includes('qty-implausible')) return 'pending';
   return actorRole === 'staff' || actorRole === 'owner' ? 'apply' : 'pending';
 }
 

@@ -63,7 +63,7 @@ const FLAG_KO = {
   'bad:amount': '금액이 없음', 'missing:vat-rate': '세율 없음', 'missing:date': '날짜 없음', 'bad:net': '세전 금액이 맞지 않음', 'price-jump': '지난번보다 단가가 30% 넘게 다름',
   'bad:temp': '온도 값이 맞지 않음', 'temp-out': '기준 온도를 벗어남(조치 적음)', 'temp-out-no-action': '기준 온도를 벗어남 · 조치가 없음', 'missing:device': '어느 기기인지 없음',
   'empty:lines': '품목이 없음', 'dropped:lines': '양이 없는 품목은 뺐음', 'missing:review': '리뷰를 찾을 수 없음', 'empty:text': '답글이 비어 있음', 'already-replied': '이미 답한 리뷰',
-  'cost-ratio-high': '이 값이면 원가율 경고선을 넘는 메뉴가 생김', 'stock-out': '다 떨어짐', 'stock-low': '평소 사는 양의 1/4 이하', 'receipt-total-mismatch': '줄 합계가 영수증 총액과 다름', 'vat-split-mismatch': '7%·19% 나눈 금액이 영수증과 다름', 'vat-rate-unknown': '세율을 못 읽은 줄이 있음',
+  'qty-implausible': '평소 양의 10배가 넘음 (잘못 들었을 수 있음)', 'cost-ratio-high': '이 값이면 원가율 경고선을 넘는 메뉴가 생김', 'stock-out': '다 떨어짐', 'stock-low': '평소 사는 양의 1/4 이하', 'receipt-total-mismatch': '줄 합계가 영수증 총액과 다름', 'vat-split-mismatch': '7%·19% 나눈 금액이 영수증과 다름', 'vat-rate-unknown': '세율을 못 읽은 줄이 있음',
   'missing:slot': '근무를 찾을 수 없음', 'missing:member': '받을 사람을 찾을 수 없음', 'open-swap': '이 근무에 진행 중인 바꾸기가 있음',
 };
 const ingName = (s, p) => ((s.ingredients || []).find((i) => i.id === p.ingredientId) || {}).name || p.name || '재료';
@@ -106,6 +106,12 @@ function proposalEditor(p) {
   else if (p.intentType === 'review_reply') body = area('text', '답글', x.text);
   else if (p.intentType === 'shift_change') body = `<div class="pe-grid">${f('note', '메모', x.note)}</div>`;
   return `${body}<div class="row-actions"><button class="btn primary" data-act="prop-save" data-id="${esc(p.id)}">고친 대로 저장</button><button class="btn ghost" data-act="prop-cancel">그만두기</button></div>`;
+}
+// 말에서 나온 제안이면 무엇으로 들렸는지 (받아쓰기가 틀렸는지 사장이 바로 알 수 있게)
+function heardOf(s, p) {
+  if (p.source !== 'voice' || !p.group) return '';
+  const c = (s.captureLog || []).find((x) => x.group === p.group);
+  return c && c.transcript ? `<p class="ap-why heard">들은 말: “${esc(c.transcript.slice(0, 160))}”</p>` : '';
 }
 function slotDays(s, p, today) {
   const sl = s.shiftPlan.slots.find((y) => y.id === p.payload.slotId);
@@ -197,7 +203,7 @@ export function approvalItems(ctx) {
     const same = p.group ? (s.proposals || []).filter((x) => x.group === p.group && x.status === 'pending').length : 0;
     items.push({ key: `pr:${p.id}`, kind, order: order++, title: proposalTitle(s, p), days: p.intentType === 'shift_change' ? slotDays(s, p, ctx.today) : undefined,
       amountCents: p.intentType === 'purchase' ? p.payload.grossCents : undefined, flag: p.engineCheck.status !== 'ok',
-      html: `<p class="ap-k">${esc(INTENT_KO[p.intentType])} 제안 · ${esc(SOURCE_KO[p.source] || '')}${p.actorName ? ` · ${esc(p.actorName)}` : ''}${p.at ? ` · ${esc(hhmm(p.at))}` : ''}${same > 1 ? ` · 같은 ${p.source === 'voice' ? '말' : '사진'}에서 ${same}건` : ''}${p.edited ? ' · 고침' : ''}</p><h3 class="ap-t">${esc(proposalTitle(s, p))}</h3>${proposalBody(s, p)}
+      html: `<p class="ap-k">${esc(INTENT_KO[p.intentType])} 제안 · ${esc(SOURCE_KO[p.source] || '')}${p.actorName ? ` · ${esc(p.actorName)}` : ''}${p.at ? ` · ${esc(hhmm(p.at))}` : ''}${same > 1 ? ` · 같은 ${p.source === 'voice' ? '말' : '사진'}에서 ${same}건` : ''}${p.edited ? ' · 고침' : ''}</p><h3 class="ap-t">${esc(proposalTitle(s, p))}</h3>${heardOf(s, p)}${proposalBody(s, p)}
         ${flags.length ? `<p class="ap-why ${err ? 'warn-t' : ''}">${err ? '엔진 검사 오류: ' : '엔진 검산이 맞지 않아요: '}${flags.map(esc).join(' · ')}</p>` : '<p class="ap-why">엔진 검산 통과</p>'}
         ${editing ? proposalEditor(p) : `<div class="row-actions">${err ? '' : `<button class="btn primary" data-act="prop-ok" data-id="${esc(p.id)}">승인</button>`}${EDITABLE.has(p.intentType) ? `<button class="btn ghost" data-act="prop-edit" data-id="${esc(p.id)}">수정</button>` : ''}<button class="btn ghost" data-act="prop-no" data-id="${esc(p.id)}">거절</button></div>`}` });
   }

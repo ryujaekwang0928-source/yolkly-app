@@ -49,9 +49,9 @@ import { CITIES, onlyCity } from '../rules/places.js';
 import { cleanRuleUpdates } from '../rules/updates.js';
 import { emptyState, normalize, DEPARTMENTS, sourceStats, newId, upsertMenu } from '../store/schema.js';
 import { localRepo, memoryRepo, dbRepo, createSaver, demoSafe, photoStore, hasContent } from '../store/repo.js';
-import { apiFetch, probe, apiRepo, serverSample, pushSupport, pushState, pushOn, pushOff, apiPhotoStore, instaInfo, instaConnect, instaUnlink, instaPost, INSTA_BACK, INSTA_ERR, evidenceUpload, evidenceList, outboxFor, captureCaps, sendCapture } from '../store/api.js';
+import { apiFetch, probe, apiRepo, serverSample, pushSupport, pushState, pushOn, pushOff, apiPhotoStore, instaInfo, instaConnect, instaUnlink, instaPost, INSTA_BACK, INSTA_ERR, evidenceUpload, evidenceList, outboxFor, captureCaps, sendCapture, sttLang, setSttLang } from '../store/api.js';
 import { compressPhoto, startRecording, canRecord } from './capture.js';
-import { captureBar } from './views/capture.js';
+import { captureBar, lastHeard, heardSummary } from './views/capture.js';
 import { blockNow, blocksView, currentBlock } from './views/blocks.js';
 import { checkItem, buildPreset, PRESET_LABEL } from '../rhythm/blocks.js';
 import { batonCards } from './views/baton.js';
@@ -650,7 +650,7 @@ async function readReceipt(file) {
 // 이 기기에 아직 안 보낸 저장이 있으면 덮어쓰지 않고 다음 차례로 미룬다.
 function watchCapture() {
   if (!ui.web || !repo || typeof repo.load !== 'function') return;
-  const before = { p: (state.proposals || []).length, i: (state.inbox || []).length, n: (state.notes || []).length };
+  const before = { p: (state.proposals || []).length, i: (state.inbox || []).length, n: (state.notes || []).length, c: (state.captureLog || []).length };
   const tries = [5000, 12000, 25000, 45000];
   const step = (k) => {
     if (k >= tries.length) return;
@@ -658,13 +658,14 @@ function watchCapture() {
       if (saver.busy && saver.busy()) return step(k + 1);
       try {
         const st = await repo.load();
-        const changed = (st.proposals || []).length !== before.p || (st.inbox || []).length !== before.i || (st.notes || []).length !== before.n;
+        const changed = (st.captureLog || []).length !== before.c || (st.proposals || []).length !== before.p || (st.inbox || []).length !== before.i || (st.notes || []).length !== before.n;
         if (!changed) return step(k + 1);
         state = { ...st, settings: { ...st.settings, activeMember: state.settings.activeMember } };
         render();
-        const np = (st.proposals || []).filter((x) => x.status === 'pending').length - (before.p ? 0 : 0);
-        toast((st.proposals || []).length > before.p ? `정리됐어요. ${ui.web.role === 'owner' ? '승인 탭' : '내 제안'}을 확인해 주세요.` : (st.inbox || []).length > before.i ? '정리됐어요. 지금 탭의 "방금 남긴 것 확인"에 올라왔어요.' : '처리 결과를 메모로 남겼어요.');
-        void np;
+        // 무엇으로 들렸는지 먼저 보여 준다 (틀렸으면 바로 알 수 있게)
+        const h = lastHeard(ctx);
+        const heard = h && h.transcript ? `들은 말: “${h.transcript.slice(0, 80)}” → ` : '';
+        toast(`${heard}${(st.proposals || []).length > before.p ? `정리됐어요 (${heardSummary(h) || '제안'}). ${ui.web.role === 'owner' ? '승인 탭' : '내 제안'}을 확인해 주세요.` : (st.inbox || []).length > before.i ? '지금 탭의 "방금 남긴 것 확인"에 올라왔어요.' : (st.handovers ? '처리했어요.' : '처리 결과를 메모로 남겼어요.')}`);
       } catch { step(k + 1); }
     }, tries[k]);
   };
@@ -1130,6 +1131,7 @@ document.body.addEventListener('click', async (e) => {
     case 'rt-who': return rtWho(t.dataset.id);
     case 'rt-none': ui.sheet.data.say = '없음'; return rtStepDone('done');
     case 'cap-voice': return captureVoice();
+    case 'stt-lang': { const order = ['auto', 'ko', 'de']; const v = order[(order.indexOf(ui.sttLang || 'auto') + 1) % 3]; setSttLang(v); ui.sttLang = v; toast(v === 'auto' ? '말하기 언어: 자동 (섞어 말할 때 좋아요)' : v === 'ko' ? '말하기 언어: 한국어로 고정' : 'Sprache: Deutsch'); return render(); }
     case 'bt-ack': setAck(t.dataset.card, true); return render();
     case 'bt-reopen': setAck(t.dataset.card, false); return render();
     case 'ho-add': {
@@ -2028,6 +2030,7 @@ async function openShop(shop, me) {
   if (ui.stopOutbox) ui.stopOutbox();
   ui.stopOutbox = outboxFor(shop.id).start();
   ui.canRecord = canRecord();
+  ui.sttLang = sttLang();
   ui.caps = null;
   captureCaps(shop.id).then((c) => { ui.caps = c; if (['now', 'today'].includes(route())) render(); });
   state = await ar.load();

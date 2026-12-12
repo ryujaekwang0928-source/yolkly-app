@@ -1004,3 +1004,49 @@ test('마감 시간대에 남긴 말 → 다음 오픈 조 바통 메모로 (AI 
   assert.equal(sv[2].by, 'Mia');
   assert.deepEqual(Object.keys(sv[0]).sort(), ['at', 'by', 'id', 'kind', 'role', 'source', 'text']);
 });
+
+// ── 받아쓴 글 보여 주기 · 섞어 말하기 ──
+test('받아쓴 글: 처리 끝에 기록돼 본인과 사장이 본다 (다른 직원에게는 안 감), 말에서 나온 제안과 이어진다', async () => {
+  const { env, own, mia, shopId } = await capSetup();
+  const inputs = [];
+  env.AI = { run: async (model, input) => { inputs.push(input); return { text: 'Milch noch 1 Liter, 그로스마르크트에 Milch 6리터 주문해 줘' }; } };
+  env.ANTHROPIC_API_KEY = 'test-key-not-real';
+  env.AI_FETCH = aiReply({ proposals: [
+    { intentType: 'stock', payload: { ingredientId: 'ing_milk', qty: 1, unit: 'l' } },
+    { intentType: 'order_draft', payload: { supplier: 'Großmarkt', lines: [{ ingredientId: 'ing_milk', qty: 6, unit: 'l' }], message: 'Bitte 6 Liter Milch.' } },
+  ] });
+  await mia.call('POST', `/api/shops/${shopId}/captures`, { kind: 'voice', audio: { mime: 'audio/webm', data: AUDIO } }); // 언어 자동
+  const st = await waitFor(async () => { const s = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state; return s.captureLog.length ? s : null; });
+  assert.ok(st);
+  // 언어를 정하지 않으면 모델이 고른다 (섞어 말한 독일어 낱말을 한글로 바꿔 쓰지 않게), 섞어 말한 예시를 힌트로
+  assert.equal(inputs[0].language, undefined);
+  assert.match(inputs[0].initial_prompt, /Milch 2리터 남음/);
+  const log = st.captureLog.at(-1);
+  assert.equal(log.transcript, 'Milch noch 1 Liter, 그로스마르크트에 Milch 6리터 주문해 줘');
+  assert.equal(log.actor, 'mb_mia');
+  assert.equal(log.counts.proposals, 2);
+  assert.ok(log.group && st.proposals.every((p) => p.group === log.group));
+  const mine = (await mia.call('GET', `/api/shops/${shopId}/state`)).json.state.captureLog;
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].transcript, log.transcript);
+  // 실패해도 들은 말은 남는다
+  env.AI_FETCH = async () => new Response('{}', { status: 500 });
+  await mia.call('POST', `/api/shops/${shopId}/captures`, { kind: 'voice', lang: 'ko', audio: { mime: 'audio/webm', data: AUDIO } });
+  const st2 = await waitFor(async () => { const s = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state; return s.captureLog.length >= 2 ? s : null; });
+  assert.equal(st2.captureLog.at(-1).error, 'upstream');
+  assert.equal(st2.captureLog.at(-1).lang, 'ko');
+  assert.equal(inputs[1].language, 'ko'); // 사람이 고정하면 그 언어
+});
+
+test('말로 남긴 숫자 상식 검사: 평소 양의 10배를 넘으면 직원 재고도 바로 반영하지 않고 사장 승인 대기', async () => {
+  const { env, own, mia, shopId } = await capSetup();
+  env.AI = { run: async () => ({ text: '우유 60리터 남음' }) };
+  env.ANTHROPIC_API_KEY = 'test-key-not-real';
+  env.AI_FETCH = aiReply({ proposals: [{ intentType: 'stock', payload: { ingredientId: 'ing_milk', qty: 600, unit: 'l' } }] }); // 평소 6 l
+  await mia.call('POST', `/api/shops/${shopId}/captures`, { kind: 'voice', audio: { mime: 'audio/webm', data: AUDIO } });
+  const st = await waitFor(async () => { const s = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state; return s.proposals.length ? s : null; });
+  const p = st.proposals[0];
+  assert.equal(p.status, 'pending');
+  assert.ok(p.engineCheck.flags.includes('qty-implausible'));
+  assert.equal(st.stock.ing_milk, undefined);
+});

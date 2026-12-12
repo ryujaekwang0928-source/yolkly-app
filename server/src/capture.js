@@ -32,9 +32,11 @@ const HALLUCINATIONS = /^(thank you( very much)?|thanks for watching|you|bye|시
 export const isHallucination = (t) => HALLUCINATIONS.test(String(t || '').trim());
 // 받아쓰기에 주는 가게 낱말: 재료·직원 이름과 자주 쓰는 말 (금액·사유는 넣지 않는다)
 export function sttPrompt(state) {
-  const words = ['오픈', '마감', '인원', '근무', '교대', '재고', '발주', '폐기', '남음', '떨어짐', '리뷰', 'Schicht', 'Bestellung', 'Lieferung', 'Kühlschrank'];
+  // 섞어 말한 예시를 앞에 두면 Whisper가 독일어 낱말을 한글로 바꿔 쓰지 않고 그대로 이어 쓴다
+  const mixed = '가게 메모: Milch 2리터 남음. Großmarkt에 Reis 10kg 주문. Kühlschrank 2 소리 남. 오늘 마감 인원 두 명 모자라. Schicht tauschen.';
+  const words = ['오픈', '마감', '인원', '근무', '교대', '재고', '발주', '폐기', '품절', '리뷰', 'Lieferung', 'Bestellung', 'ausverkauft'];
   const names = [...(state.ingredients || []).slice(0, 40).flatMap((i) => [i.name, i.de].filter(Boolean)), ...(state.team || []).map((m) => m.name)];
-  return `가게 운영 메모. ${[...words, ...names].join(', ')}`.slice(0, 600);
+  return `${mixed} ${[...words, ...names].join(', ')}`.slice(0, 600);
 }
 export const MAX_AUDIO_B64 = 2_000_000; // 약 1.5MB (60초 음성이면 충분)
 export const STT_DAILY = 150;
@@ -52,6 +54,7 @@ export async function checkCapture(env, body) {
     const data = b.audio && b.audio.data;
     if (!AUDIO_TYPES.includes(mime) || typeof data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(data) || !data.length) return { error: 'audio', status: 400 };
     if (data.length > MAX_AUDIO_B64) return { error: 'size', status: 413 };
+    // 말하기 언어: 기본은 자동(섞어 말해도 낱말을 바꿔 쓰지 않게). 사람이 한국어·독일어로 고정할 수 있다
     return { ok: true, kind: 'voice', mime, data, lang: ['ko', 'de'].includes(b.lang) ? b.lang : '' };
   }
   if (b.kind === 'photo') {
@@ -92,7 +95,16 @@ async function addOp(env, shopId, member, userId, userName, type, args, id) {
 
 // 뒤에서 정리. 결과 요약을 돌려준다 (테스트·로그용)
 export async function processCapture(env, { shopId, member, userId, userName, checked, clientReqId = '', now = nowIso(), today = localParts(now).day, fetcher = fetch }) {
-  const out = { kind: checked.kind, evidenceId: '', transcript: '', proposals: [], inbox: 0, handover: 0, error: '' };
+  const out = { kind: checked.kind, evidenceId: '', transcript: '', proposals: [], inbox: 0, handover: 0, error: '', group: newId('cp') };
+  try {
+    return await work();
+  } finally {
+    // 무엇으로 들렸고 무엇이 만들어졌는지 남긴다 (실패해도). 본인 화면과 사장 승인 카드에 보인다
+    try {
+      await addOp(env, shopId, member, userId, userName, 'capture.log', { kind: checked.kind, transcript: out.transcript, lang: checked.lang || '', group: out.proposals.length ? out.group : '', error: out.error, counts: { proposals: out.proposals.length, inbox: out.inbox, handover: out.handover } });
+    } catch { /* 기록을 못 남겨도 처리 결과는 그대로 */ }
+  }
+  async function work() {
   try {
     let text = checked.kind === 'text' ? checked.text : '';
     let image = null;
@@ -127,7 +139,7 @@ export async function processCapture(env, { shopId, member, userId, userName, ch
         await addOp(env, shopId, member, userId, userName, 'note.add', { text: '사진에서 정리할 것을 찾지 못했어요. 원본은 구입 증빙에 보관했어요.' });
         return out;
       }
-      const id = newId('cp');
+      const id = out.group;
       const last = await addOp(env, shopId, member, userId, userName, 'proposals.batch', { source: checked.kind === 'photo' ? 'photo' : checked.kind === 'voice' ? 'voice' : 'agent', items, receipt, evidenceId: out.evidenceId, clientReqId }, id);
       out.proposals = last.state.proposals.filter((p) => p.group === id);
       return out;
@@ -142,6 +154,7 @@ export async function processCapture(env, { shopId, member, userId, userName, ch
     } catch { /* 메모도 못 남기면 로그만 */ }
     console.warn(JSON.stringify({ warn: 'capture-failed', shopId, kind: checked.kind, error: out.error }));
     return out;
+  }
   }
 }
 

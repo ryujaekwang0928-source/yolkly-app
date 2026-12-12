@@ -2,7 +2,6 @@
 // 사장: 상태 전체를 저장한다 (버전 충돌이면 서버 것을 다시 받는다).
 // 직원: 상태를 덮어쓸 수 없다 (P7). 바뀐 점을 정해진 동작(op)으로 바꿔 보낸다.
 import { normalize } from './schema.js';
-import { LANG } from '../ui/i18n.js';
 import { createOutbox, idbStore, memStore } from './outbox.js';
 
 export async function apiFetch(path, { method = 'GET', body, reqId } = {}) {
@@ -294,8 +293,13 @@ export async function captureCaps(shopId) {
 }
 // 선 접수: 서버가 202로 바로 받는다. 끊겨 있으면 발신함에 담았다가 같은 요청 id로 보낸다.
 export async function sendCapture(shopId, body) {
-  const q = await outboxFor(shopId).sendOrQueue({ url: `/api/shops/${encodeURIComponent(shopId)}/captures`, method: 'POST', body: { lang: LANG, ...body }, kind: 'capture' });
+  const q = await outboxFor(shopId).sendOrQueue({ url: `/api/shops/${encodeURIComponent(shopId)}/captures`, method: 'POST', body: { lang: sttLang() === 'auto' ? '' : sttLang(), ...body }, kind: 'capture' });
   if (q.queued) return { queued: true };
   if (q.res.status === 202) return { accepted: true };
   return { error: (q.res.json && q.res.json.error) || `http-${q.res.status}` };
 }
+
+// 말하기 언어 (이 기기): 자동(기본, 섞어 말하기에 좋음) · 한국어 · 독일어
+const STT_KEY = 'yk-stt-lang';
+export function sttLang() { try { const v = localStorage.getItem(STT_KEY); return ['ko', 'de'].includes(v) ? v : 'auto'; } catch { return 'auto'; } }
+export function setSttLang(v) { try { localStorage.setItem(STT_KEY, ['ko', 'de'].includes(v) ? v : 'auto'); } catch { /* */ } }

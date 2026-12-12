@@ -61,6 +61,7 @@ export function emptyState() {
     intake: { queue: [], stats: { receipts: 0, lines: 0, fields: 0, changed: 0 }, articles: {} },
     proposals: [],
     handovers: {},
+    captureLog: [],
     chat: [],
     advisor: { brief: '', at: null, key: '', unverified: [] },
     updatedAt: null,
@@ -341,6 +342,12 @@ export function normalize(raw) {
   }));
   s.notes = (Array.isArray(raw.notes) ? raw.notes : []).slice(-200).filter((n) => n && typeof n.text === 'string').map((n) => ({
     id: str(n.id, 40) || newId('nt'), at: str(n.at, 30), by: str(n.by, 40), role: oneOf(n.role, ['owner', 'staff', 'office', 'ai'], 'owner'), text: str(n.text, 300), done: n.done === true,
+  }));
+  // 찍기·말하기 결과 기록: 무엇으로 들렸는지(받아쓴 글)와 무엇이 만들어졌는지. 본인 것만 직원에게 간다 (최근 30개)
+  s.captureLog = (Array.isArray(raw.captureLog) ? raw.captureLog : []).slice(-30).filter((x) => x && typeof x.at === 'string').map((x) => ({
+    id: str(x.id, 40) || newId('cl'), at: str(x.at, 30), actor: str(x.actor, 40), by: str(x.by, 40), kind: oneOf(x.kind, ['voice', 'photo', 'text'], 'voice'),
+    transcript: str(x.transcript, 500), lang: oneOf(x.lang, ['', 'ko', 'de'], ''), group: str(x.group, 40), error: str(x.error, 40),
+    counts: { proposals: Number.isInteger(x.counts && x.counts.proposals) ? x.counts.proposals : 0, inbox: Number.isInteger(x.counts && x.counts.inbox) ? x.counts.inbox : 0, handover: Number.isInteger(x.counts && x.counts.handover) ? x.counts.handover : 0 },
   }));
   // 바통 터치 메모: 날짜별, 마감 조 → 다음 오픈 조 (최근 14일, 하루 30개)
   s.handovers = Object.fromEntries(Object.entries(raw.handovers && typeof raw.handovers === 'object' ? raw.handovers : {})

@@ -117,3 +117,24 @@ test('승인 탭: 말로 남긴 것(규칙 해석)도 확인 카드로 보인다
   assert.match(it.html, /오늘 마감 인원 두 명이 모자라/);
   assert.match(it.html, /href="#now"/);
 });
+
+test('숫자 상식 검사: 평소 양(같은 단위로 산 양) 10배 초과면 경고 + 바로 반영 안 함, 처음 보는 재료는 판단 안 함', () => {
+  const s = shop(); // 버터 100 g 단위로 삼
+  const big = checkProposal(s, 'stock', { ingredientId: 'ing1', qty: 1500, unit: 'g' });
+  assert.ok(big.flags.includes('qty-implausible'));
+  assert.equal(routeProposal({ actorRole: 'staff', source: 'voice', intentType: 'stock', engineCheck: big }), 'pending');
+  assert.ok(!checkProposal(s, 'stock', { ingredientId: 'ing1', qty: 900, unit: 'g' }).flags.includes('qty-implausible'));
+  assert.ok(!checkProposal(s, 'stock', { name: '새 재료', qty: 9999, unit: 'g' }).flags.includes('qty-implausible'));
+  assert.ok(checkProposal(s, 'order_draft', { lines: [{ ingredientId: 'ing1', qty: 5000, unit: 'g' }] }).flags.includes('qty-implausible'));
+  assert.ok(checkProposal(s, 'purchase', { ingredientId: 'ing1', qty: 2000, unit: 'g', grossCents: 2140, vatRate: 0.07, date: '2026-12-12' }).flags.includes('qty-implausible'));
+});
+
+test('승인 카드: 말에서 나온 제안에는 무엇으로 들렸는지 보인다', async () => {
+  const { approvalItems } = await import('../src/ui/views/v6.js');
+  let s = shop();
+  s.settings.activeMember = 'mb_own';
+  const r = createProposal(s, { source: 'voice', intentType: 'order_draft', payload: { supplier: 'Großmarkt', lines: [{ ingredientId: 'ing1', qty: 200, unit: 'g' }] }, group: 'cp_abc' }, staff);
+  s = normalize({ ...r.state, captureLog: [{ id: 'cl', at: staff.at, actor: 'mb_mia', kind: 'voice', transcript: 'Butter 200 Gramm bestellen', group: 'cp_abc', counts: { proposals: 1, inbox: 0, handover: 0 } }] });
+  const it = approvalItems({ state: s, today: '2026-12-12', ui: {} }).find((x) => x.key.startsWith('pr:'));
+  assert.match(it.html, /들은 말: “Butter 200 Gramm bestellen”/);
+});

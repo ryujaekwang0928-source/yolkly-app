@@ -3,6 +3,19 @@ import { esc } from '../dom.js';
 import { icon } from '../icons.js';
 import { T } from '../i18n.js';
 
+const LANG_LABEL = { auto: '자동', ko: '한국어', de: 'Deutsch' };
+// 내가 방금(10분 안) 찍거나 말한 것의 결과: 무엇으로 들렸는지
+export function lastHeard(ctx, now = Date.now()) {
+  if (!ctx.state || !ctx.state.settings) return null;
+  const me = ctx.state.settings.activeMember;
+  const x = [...(ctx.state.captureLog || [])].reverse().find((c) => c.actor === me && now - Date.parse(c.at) < 10 * 60e3);
+  return x || null;
+}
+export function heardSummary(x) {
+  if (!x) return '';
+  const parts = [x.counts.proposals ? T(`제안 ${x.counts.proposals}`, `${x.counts.proposals} Vorschläge`) : '', x.counts.inbox ? T(`남기기 ${x.counts.inbox}`, `${x.counts.inbox} Notizen`) : '', x.counts.handover ? T(`바통 ${x.counts.handover}`, `${x.counts.handover} Übergabe`) : ''].filter(Boolean);
+  return parts.join(' · ') || (x.error ? T('정리하지 못했어요', 'Nicht verarbeitet') : '');
+}
 export function captureBar(ctx, { big = false } = {}) {
   const caps = ctx.ui.caps;
   const web = ctx.ui.web;
@@ -14,8 +27,12 @@ export function captureBar(ctx, { big = false } = {}) {
     ? `<button type="button" class="zt-btn zt-voice${rec ? ' on' : ''}" data-act="cap-voice" aria-pressed="${Boolean(rec)}">${icon('mic')}<span>${rec ? T('끝내기', 'Fertig') : T('말하기', 'Sprechen')}</span></button>`
     : '';
   if (!photo && !voice) return '';
+  const heard = lastHeard(ctx);
+  const heardLine = heard ? `<p class="zt-heard"><span class="muted small">${heard.kind === 'photo' ? T('방금 찍은 사진', 'Letztes Foto') : T('방금 들은 말', 'Zuletzt gehört')}:</span> ${heard.transcript ? `“${esc(heard.transcript)}”` : ''} <span class="muted small">${esc(heardSummary(heard))}</span></p>` : '';
+  const lang = ctx.ui.sttLang || 'auto';
+  const langChip = voice ? `<button type="button" class="chip zt-lang" data-act="stt-lang" aria-label="${T('말하기 언어', 'Sprache')}">${T('언어', 'Sprache')}: ${esc(LANG_LABEL[lang])}</button>` : '';
   const hint = rec
     ? `<p class="zt-hint" role="status"><span class="zt-dot" aria-hidden="true"></span>${T('듣는 중 · 다 말하면 끝내기 (최대 60초)', 'Hört zu · danach „Fertig“ (max. 60 s)')}</p>`
     : `<p class="zt-hint muted">${esc(web.role === 'owner' ? T('영수증·납품서를 찍거나, 재고·발주·리뷰 답·근무를 한 번에 말하세요. 정리되면 승인 탭에 올라와요.', '') : T('찍거나 말하면 사장님께 정리돼서 가요.', 'Foto oder kurz sprechen – geht sortiert an die Chefin/den Chef.'))}</p>`;
-  return `<section class="zt-bar${big ? ' big' : ''}" aria-label="${T('찍거나 말하기', 'Foto oder sprechen')}">${hint}<div class="zt-row">${photo}${voice}</div></section>`;
+  return `<section class="zt-bar${big ? ' big' : ''}" aria-label="${T('찍거나 말하기', 'Foto oder sprechen')}">${heardLine}${hint}<div class="zt-row">${photo}${voice}</div>${langChip ? `<div class="zt-foot">${langChip}</div>` : ''}</section>`;
 }

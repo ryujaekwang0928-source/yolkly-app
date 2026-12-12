@@ -1405,3 +1405,7 @@ ul.hol{list-style:none;margin:0;padding:0}ul.hol li{padding:4px 0;font-size:14px
 .bt-facts li.warn svg{color:var(--amber)}
 .bt-ok{font-weight:700;color:var(--green);margin:4px 0 8px}
 .bt-ai{background:color-mix(in srgb,var(--teal) 8%,transparent);border-radius:12px;padding:10px 12px}
+.zt-heard{margin:0 2px 8px;font-size:14px}
+.zt-foot{display:flex;justify-content:flex-end;margin-top:8px}
+.zt-lang{font-size:12px}
+.ap-why.heard{font-style:italic}
