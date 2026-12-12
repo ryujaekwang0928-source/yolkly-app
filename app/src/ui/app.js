@@ -49,8 +49,9 @@ import { CITIES, onlyCity } from '../rules/places.js';
 import { cleanRuleUpdates } from '../rules/updates.js';
 import { emptyState, normalize, DEPARTMENTS, sourceStats, newId, upsertMenu } from '../store/schema.js';
 import { localRepo, memoryRepo, dbRepo, createSaver, demoSafe, photoStore, hasContent } from '../store/repo.js';
-import { apiFetch, probe, apiRepo, serverSample, pushSupport, pushState, pushOn, pushOff, apiPhotoStore, instaInfo, instaConnect, instaUnlink, instaPost, INSTA_BACK, INSTA_ERR, evidenceUpload, evidenceList } from '../store/api.js';
+import { apiFetch, probe, apiRepo, serverSample, pushSupport, pushState, pushOn, pushOff, apiPhotoStore, instaInfo, instaConnect, instaUnlink, instaPost, INSTA_BACK, INSTA_ERR, evidenceUpload, evidenceList, outboxFor } from '../store/api.js';
 import { readEInvoiceFile, draftFromEInvoice } from '../intake/einvoice.js';
+import { decideProposal, INTENT_KO } from '../core/proposals.js';
 import { authView, AUTH_ERR, LOGO } from './views/auth.js';
 import { initLang, setLang, T } from './i18n.js';
 import { marketingView, marketingHomeTile } from './views/marketing.js';
@@ -304,7 +305,7 @@ function render() {
     : isTab ? `<span class="shop">${ui.web ? `<span class="top-logo">${LOGO(22)}</span>` : ''}${esc(state.profile.shopName || '내 가게')}</span><h1 class="t tab-t">${esc(title)}</h1>`
     : `<a class="back" href="#${parent}" aria-label="${esc(TAB_TITLE[parent] || '지금')}으로">${icon('back')}</a><h1 class="t">${esc(title)}</h1>`;
   const nav = ui.inStart || r === 'start' ? '' : navHtml(ctx, r, owner ? approvalCount(ctx) : 0);
-  app.innerHTML = `<div class="shell v6${nav ? '' : ' no-side'}">${nav}<div class="mainwrap"><header class="top">${top}${r === 'start' ? '' : aiButton(ctx)}${ui.demo ? '<span class="save">체험 중</span>' : `<span class="save ${saveStatus}">${SAVE_LABEL[saveStatus]}</span>`}</header><main class="v-${r}">${demoBar(ui)}${body}</main></div></div>`;
+  app.innerHTML = `<div class="shell v6${nav ? '' : ' no-side'}">${nav}<div class="mainwrap"><header class="top">${top}${r === 'start' ? '' : aiButton(ctx)}${ui.demo ? '<span class="save">체험 중</span>' : `<span class="save ${saveStatus}">${SAVE_LABEL[saveStatus]}</span>`}${ui.outboxN ? `<span class="save queued" role="status">${T(`보낼 기록 ${ui.outboxN}건 · 연결되면 보내요`, `${ui.outboxN} Einträge warten · werden gesendet, sobald Netz da ist`)}</span>` : ''}</header><main class="v-${r}">${demoBar(ui)}${body}</main></div></div>`;
   document.title = title ? `${title} · 운영 대시보드` : '운영 대시보드';
   hydratePhotos();
   renderSheet();
@@ -1011,6 +1012,14 @@ document.body.addEventListener('click', async (e) => {
     case 'rt-next': return rtStepDone('done');
     case 'rt-who': return rtWho(t.dataset.id);
     case 'rt-none': ui.sheet.data.say = '없음'; return rtStepDone('done');
+    case 'prop-ok': case 'prop-no': {
+      const ok = t.dataset.act === 'prop-ok';
+      const w = who();
+      const r = decideProposal(state, t.dataset.id, { ok, by: w.by, at: new Date().toISOString() });
+      if (!r.changed) { toast(r.reason === 'engine-error' ? '엔진 검사에 오류가 있어 승인할 수 없어요. 내용을 확인해 주세요.' : '이미 처리된 제안이에요.'); return render(); }
+      const p = r.state.proposals.find((x) => x.id === t.dataset.id);
+      return commitUndoable(withLog(r.state, `${INTENT_KO[p.intentType]} 제안 ${ok ? '승인' : '거절'}`, w), ok ? '승인해서 반영했어요.' : '거절했어요.');
+    }
     case 'idea-set': {
       const box = document.getElementById(`idr-${t.dataset.id}`);
       const w = who();
@@ -1800,7 +1809,11 @@ async function openShop(shop, me) {
     shopId: shop.id, role: r.json.role, memberKey: r.json.memberKey,
     onRemote: (st, msg) => { state = st; render(); if (msg) toast(msg); },
     onNote: (msg) => toast(msg),
+    // 오프라인 발신함에 남은 기록 수 → 위쪽 띠
+    onQueue: (n) => { if (ui.outboxN !== n) { ui.outboxN = n; scheduleRender(); } },
   });
+  if (ui.stopOutbox) ui.stopOutbox();
+  ui.stopOutbox = outboxFor(shop.id).start();
   state = await ar.load();
   // 서버 모드에서는 이름 칩 대신 로그인한 사람이 '나'
   state = { ...state, settings: { ...state.settings, activeMember: r.json.memberKey } };

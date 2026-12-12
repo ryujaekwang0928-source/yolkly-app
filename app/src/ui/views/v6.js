@@ -24,6 +24,7 @@ import { DE_STATES, CITIES, placeName, hebesatz } from '../../rules/places.js';
 import { regionSummary, nextQuestion } from '../../rules/engine.js';
 import { holidaysFor, upcomingHolidays, HOLIDAY_DE } from '../../rules/holidays.js';
 import { T, langSwitch } from '../i18n.js';
+import { INTENT_KO, SOURCE_KO } from '../../core/proposals.js';
 
 // ── 탭 ──
 export const OWNER_TABS = [['now', '지금', 'now'], ['approve', '승인', 'approve'], ['records', '기록', 'records'], ['shop', '가게', 'shop']];
@@ -55,7 +56,45 @@ export function navHtml(ctx, r, approveN) {
 // ── 상태 알약 3개: 돈 · 기한 · 사람 (라벨 + 기호, 색만으로 말하지 않는다) ──
 const MARK = { ok: '✓', warn: '!', bad: '!!' };
 const PEOPLE = new Set(['근무', '휴가', '아이디어']);
-const KIND_ICON = { 근무: 'shifts', 휴가: 'vacation', 발주: 'order', 아이디어: 'idea', 세금: 'tax', 관청: 'tax', 가격: 'price', 영수증: 'intake', 마케팅: 'marketing', 'AI 제안': 'ai', '할 일': 'due' };
+const PROPOSAL_KIND = { purchase: '영수증', order_draft: '발주', review_reply: '마케팅', shift_change: '근무', stock: '재고', hygiene: '위생' };
+const FLAG_KO = {
+  'missing:ingredient': '어느 재료인지 없음', 'new-ingredient': '처음 보는 재료(새로 만들어짐)', 'bad:qty': '양이 맞지 않음', 'bad:unit': '단위를 모름',
+  'bad:amount': '금액이 없음', 'missing:vat-rate': '세율 없음', 'missing:date': '날짜 없음', 'bad:net': '세전 금액이 맞지 않음', 'price-jump': '지난번보다 단가가 30% 넘게 다름',
+  'bad:temp': '온도 값이 맞지 않음', 'temp-out': '기준 온도를 벗어남(조치 적음)', 'temp-out-no-action': '기준 온도를 벗어남 · 조치가 없음', 'missing:device': '어느 기기인지 없음',
+  'empty:lines': '품목이 없음', 'dropped:lines': '양이 없는 품목은 뺐음', 'missing:review': '리뷰를 찾을 수 없음', 'empty:text': '답글이 비어 있음', 'already-replied': '이미 답한 리뷰',
+  'missing:slot': '근무를 찾을 수 없음', 'missing:member': '받을 사람을 찾을 수 없음', 'open-swap': '이 근무에 진행 중인 바꾸기가 있음',
+};
+const ingName = (s, p) => ((s.ingredients || []).find((i) => i.id === p.ingredientId) || {}).name || p.name || '재료';
+const qtyText = (q, u) => (Number.isFinite(q) ? `${String(q).replace('.', ',')} ${u === 'pc' ? '개' : u}` : '');
+function proposalTitle(s, p) {
+  const x = p.payload;
+  if (p.intentType === 'purchase') return `${ingName(s, x)} ${qtyText(x.qty, x.unit)} · ${Number.isInteger(x.grossCents) ? formatEuro(x.grossCents) : '금액 없음'}`;
+  if (p.intentType === 'stock') return `${ingName(s, x)} ${x.qty === 0 ? '다 떨어짐' : `${qtyText(x.qty, x.unit)} 남음`}`;
+  if (p.intentType === 'hygiene') return `${x.device || '기기'} ${Number.isFinite(x.temp) ? `${String(x.temp).replace('.', ',')} °C` : ''}`;
+  if (p.intentType === 'order_draft') return `${x.supplier || '거래처'}에 발주 ${x.lines.length}품목`;
+  if (p.intentType === 'review_reply') return '리뷰 답글';
+  if (p.intentType === 'shift_change') {
+    const sl = s.shiftPlan.slots.find((y) => y.id === x.slotId);
+    return `${sl ? `${koDate(sl.day, false)} ${sl.start}–${sl.end}` : '근무'} · ${x.kind === 'sick' ? '결근' : x.to ? `${memberName(s, x.to)}에게` : '넘기기'}`;
+  }
+  return INTENT_KO[p.intentType] || '제안';
+}
+function proposalBody(s, p) {
+  const x = p.payload;
+  if (p.intentType === 'purchase') return `<p class="ap-why">${esc([x.supplier, x.date ? koDate(x.date, false) : '', x.vatRate !== null ? `세율 ${Math.round(x.vatRate * 100)}%` : '', Number.isInteger(x.netCents) ? `세전 ${formatEuro(x.netCents)}` : ''].filter(Boolean).join(' · '))}${p.evidenceId ? ' · 원본 보관됨' : ''}</p>`;
+  if (p.intentType === 'order_draft') return `<ul class="ap-why">${x.lines.slice(0, 8).map((l) => `<li>${esc(ingName(s, l))} ${esc(qtyText(l.qty, l.unit))}</li>`).join('')}</ul><p class="ap-why">승인하면 보낼 문장이 확정돼요. 보내기는 직접 해요.</p>`;
+  if (p.intentType === 'review_reply') {
+    const rv = (s.guestReviews || []).find((r) => r.id === x.reviewId);
+    return `${rv ? `<p class="ap-why">“${esc(rv.text.slice(0, 140))}”</p>` : ''}<p>${esc(x.text)}</p><p class="ap-why">승인하면 답글 문장이 확정돼요. 올리기는 플랫폼에서 직접 해요.</p>`;
+  }
+  if (p.intentType === 'shift_change' && x.note) return `<p class="ap-why">${esc(x.note)}</p>`;
+  return '';
+}
+function slotDays(s, p, today) {
+  const sl = s.shiftPlan.slots.find((y) => y.id === p.payload.slotId);
+  return sl ? Math.round((Date.parse(`${sl.day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000) : undefined;
+}
+const KIND_ICON = { 재고: 'order', 위생: 'hygiene', 근무: 'shifts', 휴가: 'vacation', 발주: 'order', 아이디어: 'idea', 세금: 'tax', 관청: 'tax', 가격: 'price', 영수증: 'intake', 마케팅: 'marketing', 'AI 제안': 'ai', '할 일': 'due' };
 function pills(ctx) {
   const s = ctx.state;
   const sg = signals(s, ctx.today, { checkPass: Boolean(ctx.check && ctx.check.allPass) });
@@ -127,6 +166,17 @@ export function approvalItems(ctx) {
     const days = d ? Math.round((Date.parse(`${d}T00:00:00Z`) - Date.parse(`${ctx.today}T00:00:00Z`)) / 86400000) : undefined;
     const isLeave = c.includes('data-act="lv-approve"');
     items.push({ key: `sh:${order}`, kind: isLeave ? '휴가' : '근무', days, order: order++, title: (/<b>([^<]+)<\/b>/.exec(c) || [, '근무 승인'])[1], html: `<p class="ap-k">${isLeave ? '휴가' : '근무 바꾸기'}${Number.isFinite(days) ? ` · <b>${days <= 0 ? '오늘' : `${days}일 뒤`}</b>` : ''}</p>${c}` });
+  }
+  // 통합 제안 (사진·음성·전자 인보이스·에이전트): 돈·바깥 발신·근무 변경과, 바로 반영되지 못한 재고·위생
+  for (const p of (s.proposals || []).filter((x) => x.status === 'pending')) {
+    const kind = PROPOSAL_KIND[p.intentType] || '할 일';
+    const err = p.engineCheck.status === 'error';
+    const flags = p.engineCheck.flags.map((f) => FLAG_KO[f] || f);
+    items.push({ key: `pr:${p.id}`, kind, order: order++, title: proposalTitle(s, p), days: p.intentType === 'shift_change' ? slotDays(s, p, ctx.today) : undefined,
+      amountCents: p.intentType === 'purchase' ? p.payload.grossCents : undefined,
+      html: `<p class="ap-k">${esc(INTENT_KO[p.intentType])} 제안 · ${esc(SOURCE_KO[p.source] || '')}${p.actorName ? ` · ${esc(p.actorName)}` : ''}${p.at ? ` · ${esc(hhmm(p.at))}` : ''}</p><h3 class="ap-t">${esc(proposalTitle(s, p))}</h3>${proposalBody(s, p)}
+        ${flags.length ? `<p class="ap-why ${err ? 'warn-t' : ''}">${err ? '엔진 검사 오류: ' : '한 번 볼 것: '}${flags.map(esc).join(' · ')}</p>` : '<p class="ap-why">엔진 검사 통과</p>'}
+        <div class="row-actions">${err ? '' : `<button class="btn primary" data-act="prop-ok" data-id="${esc(p.id)}">승인</button>`}<button class="btn ghost" data-act="prop-no" data-id="${esc(p.id)}">거절</button></div>` });
   }
   const ob = orderBlock(ctx);
   if (ob && s.profile.kind !== 'home') {

@@ -2,10 +2,12 @@
 // 사장: 상태 전체를 저장한다 (버전 충돌이면 서버 것을 다시 받는다).
 // 직원: 상태를 덮어쓸 수 없다 (P7). 바뀐 점을 정해진 동작(op)으로 바꿔 보낸다.
 import { normalize } from './schema.js';
+import { createOutbox, idbStore, memStore } from './outbox.js';
 
-export async function apiFetch(path, { method = 'GET', body } = {}) {
+export async function apiFetch(path, { method = 'GET', body, reqId } = {}) {
   const headers = { Accept: 'application/json' };
   if (method !== 'GET') { headers['X-Gage'] = '1'; headers['Content-Type'] = 'application/json'; }
+  if (reqId) headers['X-Client-Req-Id'] = reqId; // 같은 요청을 다시 보내도 서버가 한 번만 저장한다
   const res = await fetch(path, { method, headers, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body) });
   let json = null;
   try { json = await res.json(); } catch { /* 빈 응답 */ }
@@ -63,11 +65,41 @@ export function diffToOps(prev, next, me) {
   return { ops, unsupported };
 }
 
-export function apiRepo({ shopId, role, memberKey, onRemote = () => {}, onNote = () => {} }) {
+// ── 오프라인 발신함: 가게마다 하나 (직원 동작·사진·제안·사장 저장이 한 줄로 순서를 지킨다) ──
+const boxes = new Map();
+export function outboxFor(shopId, { store } = {}) {
+  if (boxes.has(shopId)) return boxes.get(shopId);
+  const hooks = { sent: new Set(), drop: new Set(), change: new Set() };
+  const box = createOutbox({
+    store: store || (typeof indexedDB !== 'undefined' ? idbStore(shopId) : memStore()),
+    send: (it) => apiFetch(it.url, { method: it.method, body: it.body, reqId: it.id }),
+    onSent: (it, res) => hooks.sent.forEach((f) => f(it, res)),
+    onDrop: (it, res) => hooks.drop.forEach((f) => f(it, res)),
+    onChange: (n) => hooks.change.forEach((f) => f(n)),
+  });
+  box.hooks = hooks;
+  boxes.set(shopId, box);
+  return box;
+}
+export const resetOutboxes = () => boxes.clear(); // 테스트용
+
+export function apiRepo({ shopId, role, memberKey, onRemote = () => {}, onNote = () => {}, onQueue = () => {}, outbox = outboxFor(shopId) }) {
   let version = 0;
   let synced = null;
   const base = `/api/shops/${encodeURIComponent(shopId)}`;
-  return {
+  // 발신함이 나중에 보낸 것의 답: 서버 상태로 맞춘다
+  outbox.hooks.sent.add((it, res) => {
+    if (!res.json) return;
+    if (Number.isFinite(res.json.version)) version = Math.max(version, res.json.version);
+    if ((it.kind === 'ops' || it.kind === 'proposal') && res.json.state) { synced = normalize(res.json.state); onRemote(synced, ''); }
+  });
+  outbox.hooks.drop.add(async (it, res) => {
+    if (it.kind === 'state' && res.status === 409) { onRemote(await this_.load(), '연결이 끊긴 동안 다른 기기에서 저장된 내용이 있어 서버 것을 불러왔어요.'); return; }
+    onNote(res.status === 403 ? '보내지 못한 기록이 있어요 (권한 없음).' : '보내지 못한 기록이 있어요. 내용을 확인해 주세요.');
+  });
+  outbox.hooks.change.add((n) => onQueue(n));
+  const queuedNote = () => onNote('연결이 끊겨 이 기기에 담아 뒀어요. 연결되면 자동으로 보내요.');
+  const this_ = {
     kind: 'api',
     role,
     async load() {
@@ -80,7 +112,10 @@ export function apiRepo({ shopId, role, memberKey, onRemote = () => {}, onNote =
     async save(state) {
       if (role === 'owner') {
         const { wipe, ...clean } = state;
-        const r = await apiFetch(`${base}/state`, { method: 'PUT', body: { baseVersion: version, state: wipe ? { ...clean, wipe } : clean } });
+        // 사장 저장은 '마지막 상태'만 의미가 있다 → 끊겨 있는 동안은 하나로 합친다
+        const q = await outbox.sendOrQueue({ url: `${base}/state`, method: 'PUT', body: { baseVersion: version, state: wipe ? { ...clean, wipe } : clean }, kind: 'state', coalesce: 'state' });
+        if (q.queued) { synced = state; queuedNote(); return true; }
+        const r = q.res;
         if (r.status === 200) { version = r.json.version; synced = state; return true; }
         if (r.status === 409 && r.json && r.json.reason === 'conflict') {
           // 다른 기기에서 저장됨: 서버 것을 받아 화면을 바꾼다
@@ -92,18 +127,33 @@ export function apiRepo({ shopId, role, memberKey, onRemote = () => {}, onNote =
       const { ops, unsupported } = diffToOps(synced || normalize({}), state, memberKey);
       if (unsupported) onNote('이 변경은 사장님만 저장할 수 있어요.');
       if (!ops.length) return true;
-      const r = await apiFetch(`${base}/ops`, { method: 'POST', body: { ops } });
+      const q = await outbox.sendOrQueue({ url: `${base}/ops`, method: 'POST', body: { ops }, kind: 'ops' });
+      // 담아 뒀으면 이 기기 상태를 기준으로 삼는다 (같은 동작을 다음 저장 때 또 만들지 않게)
+      if (q.queued) { synced = normalize(state); queuedNote(); return true; }
+      const r = q.res;
       if (r.status !== 200) return false;
       version = r.json.version;
       synced = normalize(r.json.state);
       onRemote(synced, '');
       return true;
     },
+    // 통합 제안 보내기 (사진·음성·에이전트). 끊겨 있으면 담아 두고 { queued: true }
+    async propose({ source, intentType, payload, evidenceId }) {
+      const q = await outbox.sendOrQueue({ url: `${base}/proposals`, method: 'POST', body: { source, intentType, payload, evidenceId }, kind: 'proposal' });
+      if (q.queued) { queuedNote(); return { queued: true, id: q.id }; }
+      if (q.res.status !== 200) return { queued: false, error: (q.res.json && q.res.json.error) || `http-${q.res.status}` };
+      version = q.res.json.version;
+      synced = normalize(q.res.json.state);
+      onRemote(synced, '');
+      return { queued: false, proposal: q.res.json.proposal, mode: q.res.json.mode };
+    },
+    pending: () => outbox.size(),
     async backups() {
       const r = await apiFetch(`${base}/backups`);
       return r.status === 200 ? r.json.backups : [];
     },
   };
+  return this_;
 }
 
 // 웹앱 모드의 AI: 아티팩트의 window.claude 대신 우리 서버를 거친다 (같은 모양: sample(input) · sample.json(input))
@@ -168,9 +218,11 @@ export function apiPhotoStore(shopId) {
   return {
     async put(id, data) {
       if (!okData(data)) throw new Error('bad image');
-      const r = await apiFetch(base + encodeURIComponent(id), { method: 'PUT', body: { data } });
-      if (r.status !== 200) throw new Error(`photo-${r.status}`);
+      // 끊겨 있으면 발신함에 담는다 (사진 id가 곧 요청 id라 두 번 올라가도 하나)
+      const q = await outboxFor(shopId).sendOrQueue({ id: `ph_${id}`.slice(0, 64).replace(/[^A-Za-z0-9_-]/g, '_'), url: base + encodeURIComponent(id), method: 'PUT', body: { data }, kind: 'photo' });
       mem.set(id, data);
+      if (q.queued) return 'queued';
+      if (q.res.status !== 200) { mem.delete(id); throw new Error(`photo-${q.res.status}`); }
       return 'server';
     },
     async get(id) {

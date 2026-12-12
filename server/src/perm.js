@@ -7,6 +7,7 @@
 // 새 필드가 생겨도 이 파일에 적지 않으면 직원에게 가지 않는다 (기본은 막힘).
 
 import { normalize } from '../../app/src/store/schema.js';
+import { createProposal, checkProposal, applyProposal, cleanPayload, DIRECT_INTENTS, INTENTS } from '../../app/src/core/proposals.js';
 import { newId, nowIso, cleanName } from './util.js';
 
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o && o[k] !== undefined).map((k) => [k, o[k]]));
@@ -39,6 +40,8 @@ export const STAFF_FIELDS = {
   photoPost: ['id', 'at', 'day', 'by', 'role', 'note', 'caption', 'lang', 'status', 'postedAt', 'ai', 'photo', 'subject', 'people', 'draft', 'mediaId'],
   review: ['id', 'at', 'by', 'rating', 'platform', 'lang', 'text', 'themes', 'reply', 'status', 'doneAt'],
   post: ['id', 'week', 'at', 'by', 'key', 'kind', 'caption', 'status'],
+  // 본인이 보낸 제안의 진행 상태만 (내용은 본인 것이니 그대로, 판정 결과 포함)
+  proposal: ['id', 'clientReqId', 'source', 'actorRole', 'intentType', 'payload', 'engineCheck', 'evidenceId', 'status', 'auto', 'at', 'decidedAt'],
 };
 const F = STAFF_FIELDS;
 const mapObj = (o, fn) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, fn(v)]));
@@ -89,6 +92,7 @@ export function projectForStaff(s, member) {
     photoPosts: (marketing ? s.photoPosts : s.photoPosts.filter((p) => p.by === myName)).map((p) => pick(p, F.photoPost)),
     guestReviews: marketing ? s.guestReviews.map((x) => pick(x, F.review)) : [],
     posts: marketing ? s.posts.map((x) => pick(x, F.post)) : [],
+    proposals: s.proposals.filter((x) => x.actor === me).map((x) => ({ ...pick(x, F.proposal), payload: cleanPayload(x.intentType, x.payload), engineCheck: { status: x.engineCheck.status, flags: [...x.engineCheck.flags] } })),
   };
 }
 
@@ -164,6 +168,21 @@ export const OPS = {
     if (!isDay(a.day)) throw opError('dates');
     const cap = str(a.caption, 1000);
     s.photoPosts.push({ id: a.pid, at: who.at, day: a.day, by: who.name, role: who.role, note: str(a.note, 120), caption: cap, draft: cap, lang: a.lang === 'ko' ? 'ko' : 'de', status: 'new', postedAt: '', ai: false, photo: true });
+  },
+  // 재고 보고: 엔진 검사에 오류가 없을 때만 바로 반영 (직원 권한으로 허용된 즉시 반영 항목)
+  'stock.set'(s, a, who) {
+    const payload = cleanPayload('stock', a);
+    if (checkProposal(s, 'stock', payload).status === 'error') throw opError('stock');
+    Object.assign(s, applyProposal(s, { intentType: 'stock', payload, actorRole: who.role, source: 'photo' }, { name: who.name, key: who.key, at: who.at }));
+  },
+  // 통합 제안: 사진·음성·전자 인보이스·에이전트. 경로(바로 반영 | 사장 승인 대기)는 서버가 정한다.
+  // 바로 반영은 그 의도에 짝인 직원 동작(DIRECT_INTENTS → 이 OPS)이 있을 때만. 돈·바깥 발신·근무 변경은 언제나 대기.
+  'proposal.add'(s, a, who) {
+    if (!INTENTS.includes(a.intentType)) throw opError('intent');
+    if (typeof a.clientReqId === 'string' && a.clientReqId && s.proposals.some((x) => x.clientReqId === a.clientReqId && x.actor === who.key)) return; // 같은 요청이 또 오면 그대로
+    const r = createProposal(s, { id: a.id, clientReqId: a.clientReqId, source: a.source, intentType: a.intentType, payload: a.payload, evidenceId: a.evidenceId },
+      { key: who.key, name: who.name, role: who.role, at: who.at }, { allowed: (op) => Boolean(OPS[op]) && Object.values(DIRECT_INTENTS).includes(op) });
+    Object.assign(s, r.state);
   },
   'swap.take'(s, a, who) {
     const w = s.swaps.find((x) => x.id === a.ref);

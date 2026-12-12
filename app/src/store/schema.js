@@ -59,6 +59,7 @@ export function emptyState() {
     waste: [],
     notes: [],
     intake: { queue: [], stats: { receipts: 0, lines: 0, fields: 0, changed: 0 }, articles: {} },
+    proposals: [],
     chat: [],
     advisor: { brief: '', at: null, key: '', unverified: [] },
     updatedAt: null,
@@ -335,6 +336,8 @@ export function normalize(raw) {
   s.notes = (Array.isArray(raw.notes) ? raw.notes : []).slice(-200).filter((n) => n && typeof n.text === 'string').map((n) => ({
     id: str(n.id, 40) || newId('nt'), at: str(n.at, 30), by: str(n.by, 40), role: oneOf(n.role, ['owner', 'staff', 'office', 'ai'], 'owner'), text: str(n.text, 300), done: n.done === true,
   }));
+  // 통합 제안 대기열 (사진·음성·전자 인보이스·에이전트) — 최근 300개
+  s.proposals = (Array.isArray(raw.proposals) ? raw.proposals : []).slice(-300).map(normalizeProposal).filter(Boolean);
   const iq = raw.intake && typeof raw.intake === 'object' ? raw.intake : {};
   const ist = iq.stats || {};
   s.intake = {
@@ -425,3 +428,59 @@ export function sourceStats(state) {
   const soft = counts.estimate + counts.owner;
   return { counts, total, estimateRatio: total ? soft / total : null, rough, lines };
 }
+
+// ── 통합 제안(Proposal) 모양 (판정·반영은 core/proposals.js) ──
+export const SOURCES = ['photo', 'voice', 'einvoice', 'agent'];
+export const INTENTS = ['purchase', 'stock', 'order_draft', 'review_reply', 'shift_change', 'hygiene'];
+export const STATUSES = ['pending', 'approved', 'rejected'];
+export const ACTOR_ROLES = ['owner', 'staff', 'agent'];
+export const REQ_ID = /^[A-Za-z0-9_-]{8,64}$/;
+
+const pstr = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+const pfin = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const pday = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const pone = (v, list, d) => (list.includes(v) ? v : d);
+
+// 의도마다 받는 칸만 남긴다 (모르는 칸은 버린다)
+export function cleanPayload(intent, p) {
+  const x = p && typeof p === 'object' ? p : {};
+  switch (intent) {
+    case 'purchase': return {
+      ingredientId: pstr(x.ingredientId, 40), name: pstr(x.name, 60), qty: pfin(x.qty), unit: pstr(x.unit, 12),
+      grossCents: Number.isInteger(x.grossCents) ? x.grossCents : null, netCents: Number.isInteger(x.netCents) ? x.netCents : null,
+      vatRate: [0, 0.07, 0.19].includes(x.vatRate) ? x.vatRate : null, date: pday(x.date) ? x.date : '', supplier: pstr(x.supplier, 60),
+    };
+    case 'stock': return { ingredientId: pstr(x.ingredientId, 40), name: pstr(x.name, 60), qty: pfin(x.qty), unit: pstr(x.unit, 12) };
+    case 'hygiene': return { device: pstr(x.device, 40), kind: x.kind === 'freezer' ? 'freezer' : 'fridge', temp: pfin(x.temp), action: pstr(x.action, 200) };
+    case 'order_draft': return {
+      supplier: pstr(x.supplier, 60), message: pstr(x.message, 2000),
+      lines: (Array.isArray(x.lines) ? x.lines : []).slice(0, 40).map((l) => ({ ingredientId: pstr(l && l.ingredientId, 40), name: pstr(l && l.name, 60), qty: pfin(l && l.qty), unit: pstr(l && l.unit, 12) })),
+    };
+    case 'review_reply': return { reviewId: pstr(x.reviewId, 40), text: pstr(x.text, 1200) };
+    case 'shift_change': return { slotId: pstr(x.slotId, 40), kind: pone(x.kind, ['swap', 'give', 'sick'], 'give'), to: typeof x.to === 'string' && x.to ? x.to.slice(0, 40) : null, reason: pone(x.reason, ['', 'sick', 'personal'], ''), note: pstr(x.note, 200) };
+    default: return {};
+  }
+}
+
+export function normalizeProposal(p) {
+  if (!p || typeof p !== 'object' || !INTENTS.includes(p.intentType)) return null;
+  const ec = p.engineCheck && typeof p.engineCheck === 'object' ? p.engineCheck : {};
+  return {
+    id: pstr(p.id, 40) || newId('pr'),
+    clientReqId: REQ_ID.test(p.clientReqId || '') ? p.clientReqId : '',
+    source: pone(p.source, SOURCES, 'photo'),
+    actorRole: pone(p.actorRole, ACTOR_ROLES, 'staff'),
+    actor: pstr(p.actor, 40),
+    actorName: pstr(p.actorName, 40),
+    intentType: p.intentType,
+    payload: cleanPayload(p.intentType, p.payload),
+    engineCheck: { status: pone(ec.status, ['ok', 'warn', 'error'], 'error'), flags: (Array.isArray(ec.flags) ? ec.flags : []).filter((f) => typeof f === 'string').map((f) => f.slice(0, 40)).slice(0, 12) },
+    evidenceId: /^ev_[A-Za-z0-9_-]{8,40}$/.test(p.evidenceId || '') ? p.evidenceId : '',
+    status: pone(p.status, STATUSES, 'pending'),
+    auto: p.auto === true,
+    at: pstr(p.at, 30),
+    decidedAt: pstr(p.decidedAt, 30),
+    decidedBy: pstr(p.decidedBy, 40),
+  };
+}
+

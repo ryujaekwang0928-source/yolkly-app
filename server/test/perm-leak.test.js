@@ -36,6 +36,10 @@ function richState() {
   s.team = s.team.map((m) => (m.id === other.id ? { ...m, minijob: true } : m));
   s.agentRuns = [{ agent: 'brief', key: 'k', day: TODAY, at: TODAY, title: 'SECRET_AGENT', lines: ['SECRET_AGENT_LINE'], findings: [], meta: {}, fb: {}, cards: [], acted: {} }];
   s.aiLog = [{ at: TODAY, task: 'SECRET_AILOG', ms: 1, ok: true, codes: [] }];
+  s.proposals = [
+    { id: 'pr_other0001', intentType: 'purchase', source: 'photo', actor: other.id, actorRole: 'staff', payload: { name: 'SECRET_OTHER_PROPOSAL', qty: 1, unit: 'kg', grossCents: 4242, vatRate: 0.07, date: TODAY }, engineCheck: { status: 'ok', flags: [] }, status: 'pending' },
+    { id: 'pr_mine00001', intentType: 'stock', source: 'voice', actor: me.id, actorRole: 'staff', payload: { name: '우유', qty: 2, unit: 'l' }, engineCheck: { status: 'ok', flags: [] }, status: 'approved' },
+  ];
   return { s: normalize(s), me, other };
 }
 
@@ -45,7 +49,7 @@ test('사장 민감 데이터는 직원 응답에 없다 (결근 사유·휴가 
   const { s, me } = richState();
   const out = staffProjection(s, member(me));
   const json = JSON.stringify(out);
-  for (const secret of ['SECRET_ADVISOR', 'SECRET_UNVERIFIED', 'SECRET_CHAT', 'SECRET_OWNER_INBOX', 'SECRET_OTHER_SICK_NOTE', 'SECRET_OTHER_LEAVE', 'SECRET_OTHER_AVAIL', 'SECRET_RENT', 'SECRET_SUPPLIER', 'SECRET_TAXID', 'SECRET_AGENT', 'SECRET_AILOG', '777777', '888888', '654321']) {
+  for (const secret of ['SECRET_OTHER_PROPOSAL', '4242', 'SECRET_ADVISOR', 'SECRET_UNVERIFIED', 'SECRET_CHAT', 'SECRET_OWNER_INBOX', 'SECRET_OTHER_SICK_NOTE', 'SECRET_OTHER_LEAVE', 'SECRET_OTHER_AVAIL', 'SECRET_RENT', 'SECRET_SUPPLIER', 'SECRET_TAXID', 'SECRET_AGENT', 'SECRET_AILOG', '777777', '888888', '654321']) {
     assert.ok(!json.includes(secret), `직원 응답에 ${secret}`);
   }
   for (const k of ['advisor', 'chat', 'cash', 'fixedCosts', 'agentRuns', 'aiLog', 'intake', 'tasks', 'taxSteps', 'adminRefs', 'adminPrep', 'orders', 'log', 'waste']) {
@@ -59,6 +63,7 @@ test('사장 민감 데이터는 직원 응답에 없다 (결근 사유·휴가 
   assert.deepEqual(out.leaves.map((l) => l.id), ['lv2']);
   assert.deepEqual(Object.keys(out.availability), [me.id]);
   assert.deepEqual(out.inbox.map((e) => e.id), ['ib2']);
+  assert.deepEqual(out.proposals.map((p) => p.id), ['pr_mine00001']);
   assert.equal(out.inbox[0].priceCents, null);
   assert.ok(out.team.every((m) => m.minijob === undefined));
   assert.ok(out.menus.every((m) => m.priceCents === null));
@@ -89,5 +94,5 @@ test('스키마에 새 필드가 생겨도 허용 목록에 적기 전까지 직
 test('직원 응답의 최상위 칸은 정해진 것뿐', () => {
   const { s, me } = richState();
   const out = staffProjection(s, member(me));
-  assert.deepEqual(Object.keys(out).sort(), ['availability', 'events', 'guestReviews', 'hygiene', 'ideas', 'inbox', 'ingredients', 'leaves', 'menus', 'notes', 'photoPosts', 'posts', 'profile', 'rhythm', 'sample', 'settings', 'shiftPlan', 'shifts', 'stock', 'swaps', 'team', 'v'].sort());
+  assert.deepEqual(Object.keys(out).sort(), ['availability', 'events', 'guestReviews', 'hygiene', 'ideas', 'inbox', 'ingredients', 'leaves', 'menus', 'notes', 'photoPosts', 'posts', 'profile', 'proposals', 'rhythm', 'sample', 'settings', 'shiftPlan', 'shifts', 'stock', 'swaps', 'team', 'v'].sort());
 });

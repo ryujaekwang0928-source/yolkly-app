@@ -10,8 +10,8 @@ const DEVKEY = 'test-dev-key-1234567890';
 
 function client(env) {
   let cookie = '';
-  const call = async (method, path, body) => {
-    const headers = { 'Content-Type': 'application/json', Origin: ORIGIN };
+  const call = async (method, path, body, extra = {}) => {
+    const headers = { 'Content-Type': 'application/json', Origin: ORIGIN, ...extra };
     if (method !== 'GET') headers['X-Gage'] = '1';
     if (cookie) headers.Cookie = cookie;
     const res = await app.request(`${ORIGIN}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined }, env);
@@ -672,4 +672,111 @@ test('용량 가드: 한도 아래면 아무것도 바꾸지 않는다', async (
   assert.equal(big.state.keep.length, 300);
   assert.ok(big.bytes <= 600);
   assert.ok(big.trimmed.aiLog > 0);
+});
+
+// ── 통합 제안 · 권한 교차 검증 · 멱등성 ──
+const rid = (n) => `req_${String(n).padStart(8, '0')}`;
+const propose = (cl, shopId, body, reqId) => cl.call('POST', `/api/shops/${shopId}/proposals`, body, reqId ? { 'X-Client-Req-Id': reqId } : {});
+
+test('제안: 직원의 재고·위생은 엔진 검사가 통과하면 바로 반영', async () => {
+  const { own, mia, shopId } = await setup();
+  const st = await propose(mia, shopId, { source: 'voice', intentType: 'stock', payload: { ingredientId: 'ing1', qty: 2, unit: 'kg' } }, rid(1));
+  assert.equal(st.status, 200, JSON.stringify(st.json));
+  assert.equal(st.json.mode, 'applied');
+  assert.equal(st.json.proposal.status, 'approved');
+  assert.equal(st.json.proposal.actorRole, 'staff');
+  const hy = await propose(mia, shopId, { source: 'photo', intentType: 'hygiene', payload: { device: '냉장고', kind: 'fridge', temp: 9, action: '문 닫고 다시 잼' } }, rid(2));
+  assert.equal(hy.json.mode, 'applied');
+  assert.equal(hy.json.proposal.engineCheck.status, 'warn');
+  assert.ok(hy.json.proposal.engineCheck.flags.includes('temp-out'));
+  const o = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state;
+  assert.equal(o.stock.ing1.qty, 2);
+  assert.equal(o.hygiene.at(-1).temp, 9);
+  assert.equal(o.hygiene.at(-1).ok, false);
+});
+
+test('제안: 돈·바깥 발신·근무 변경은 직원이 무엇을 보내든 사장 승인 대기', async () => {
+  const { own, mia, shopId } = await setup();
+  const before = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state;
+  const sends = [
+    { intentType: 'purchase', payload: { ingredientId: 'ing1', qty: 250, unit: 'g', grossCents: 950, vatRate: 0.07, date: '2026-12-12' } },
+    { intentType: 'order_draft', payload: { supplier: 'Großmarkt', lines: [{ ingredientId: 'ing1', qty: 2, unit: 'kg' }] } },
+    { intentType: 'shift_change', payload: { slotId: 'sl1', kind: 'give' } },
+  ];
+  let n = 10;
+  for (const b of sends) {
+    // 속이려는 칸(상태·역할·검사 결과)은 무시된다
+    const r = await propose(mia, shopId, { source: 'photo', ...b, status: 'approved', actorRole: 'owner', engineCheck: { status: 'ok', flags: [] }, auto: true }, rid(n++));
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(r.json.mode, 'pending', b.intentType);
+    assert.equal(r.json.proposal.status, 'pending');
+    assert.equal(r.json.proposal.actorRole, 'staff');
+  }
+  const after = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state;
+  assert.equal(after.ingredients[0].purchases.length, before.ingredients[0].purchases.length); // 돈은 안 들어감
+  assert.equal(after.shiftPlan.slots.find((x) => x.id === 'sl1').memberId, 'mb_mia'); // 근무 그대로
+  assert.equal(after.proposals.filter((p) => p.status === 'pending').length, 3);
+  // 직원 응답에는 본인 제안만
+  const mine = (await mia.call('GET', `/api/shops/${shopId}/state`)).json.state.proposals;
+  assert.equal(mine.length, 3);
+});
+
+test('제안: 엔진 오류·에이전트 출처는 재고라도 바로 반영하지 않는다', async () => {
+  const { own, mia, shopId } = await setup();
+  const bad = await propose(mia, shopId, { source: 'voice', intentType: 'stock', payload: { ingredientId: 'ing1', qty: -1, unit: 'kg' } }, rid(20));
+  assert.equal(bad.json.mode, 'pending');
+  assert.equal(bad.json.proposal.engineCheck.status, 'error');
+  const ag = await propose(own, shopId, { source: 'agent', intentType: 'stock', payload: { ingredientId: 'ing1', qty: 3, unit: 'kg' } }, rid(21));
+  assert.equal(ag.json.mode, 'pending');
+  assert.equal(ag.json.proposal.actorRole, 'agent');
+  const o = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state;
+  assert.equal(o.stock.ing1, undefined);
+  assert.equal((await propose(mia, shopId, { source: 'voice', intentType: 'delete_everything', payload: {} }, rid(22))).status, 400);
+});
+
+test('멱등성: 같은 요청 id가 두 번 오면 한 번만 저장하고 첫 응답을 돌려준다', async () => {
+  const { env, own, mia, shopId } = await setup();
+  const body = { source: 'voice', intentType: 'stock', payload: { ingredientId: 'ing1', qty: 1, unit: 'kg' } };
+  const a = await propose(mia, shopId, body, rid(30));
+  const b = await propose(mia, shopId, body, rid(30));
+  assert.equal(b.status, 200);
+  assert.equal(b.headers.get('x-idempotent-replay'), '1');
+  assert.equal(b.json.proposal.id, a.json.proposal.id);
+  // 직원 동작(/ops)도: 위생 기록 재시도 → 한 줄
+  const op = { ops: [{ type: 'hygiene.add', args: { device: '냉장고', kind: 'fridge', temp: 4, ok: true } }] };
+  const h0 = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state.hygiene.length;
+  await mia.call('POST', `/api/shops/${shopId}/ops`, op, { 'X-Client-Req-Id': rid(31) });
+  await mia.call('POST', `/api/shops/${shopId}/ops`, op, { 'X-Client-Req-Id': rid(31) });
+  const o = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state;
+  assert.equal(o.hygiene.length, h0 + 1);
+  assert.equal(o.proposals.filter((p) => p.intentType === 'stock').length, 1);
+  // 같은 id를 다른 길에 쓰면 거절, 다른 사람은 같은 id라도 따로
+  assert.equal((await mia.call('POST', `/api/shops/${shopId}/ops`, op, { 'X-Client-Req-Id': rid(30) })).status, 422);
+  const ownSame = await propose(own, shopId, body, rid(30));
+  assert.equal(ownSame.headers.get('x-idempotent-replay'), null);
+  assert.notEqual(ownSame.json.proposal.id, a.json.proposal.id);
+  // 처리 중인 요청과 겹치면 409 in-flight (발신함이 나중에 다시)
+  const uid = (await env.DB.prepare("SELECT user_id FROM members WHERE member_key = 'mb_mia'").first()).user_id;
+  await env.DB.prepare('INSERT INTO idempotency (shop_id, user_id, req_id, method, path, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(shopId, uid, rid(32), 'POST', `/api/shops/${shopId}/proposals`, new Date().toISOString()).run();
+  const busy = await propose(mia, shopId, body, rid(32));
+  assert.equal(busy.status, 409);
+  assert.equal(busy.json.error, 'in-flight');
+  assert.equal((await propose(mia, shopId, body, 'bad id!')).status, 400);
+  // 사장 상태 저장도: 같은 id로 두 번 → 버전이 한 번만 오른다
+  const cur = (await own.call('GET', `/api/shops/${shopId}/state`)).json;
+  const p1 = await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: cur.version, state: cur.state }, { 'X-Client-Req-Id': rid(33) });
+  const p2 = await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: cur.version, state: cur.state }, { 'X-Client-Req-Id': rid(33) });
+  assert.equal(p1.status, 200);
+  assert.equal(p2.json.version, p1.json.version);
+  assert.equal((await own.call('GET', `/api/shops/${shopId}/state`)).json.version, p1.json.version);
+});
+
+test('멱등성 기록: 2일 뒤 지운다', async () => {
+  const { env, mia, shopId } = await setup();
+  await propose(mia, shopId, { source: 'voice', intentType: 'stock', payload: { ingredientId: 'ing1', qty: 1, unit: 'kg' } }, rid(40));
+  const { housekeep } = await import('../src/housekeep.js');
+  const n = async () => (await env.DB.prepare('SELECT count(*) AS n FROM idempotency').first()).n;
+  assert.equal(await n(), 1);
+  await housekeep(env.DB, new Date(Date.now() + 3 * 86400e3).toISOString());
+  assert.equal(await n(), 0);
 });

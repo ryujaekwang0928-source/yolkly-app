@@ -64,6 +64,42 @@ app.use('/api/*', async (c, next) => {
   }
   await next();
 });
+// ── 같은 요청 두 번 막기 (멱등성) ──
+// 가게 안의 바꾸는 요청에 X-Client-Req-Id가 붙어 오면: 처음이면 처리하고 응답을 저장, 다시 오면 저장한 응답을 그대로.
+// 키는 (가게, 로그인한 사람, 요청 id): 남의 응답을 돌려받을 수 없다. 처리 중에 또 오면 409 in-flight (발신함이 나중에 다시).
+// 서버 오류(5xx)는 저장하지 않는다 → 다시 보내면 다시 처리.
+const IDEM_ID = /^[A-Za-z0-9_-]{8,64}$/;
+app.use('/api/shops/:shop/*', async (c, next) => {
+  const rid = c.req.header('X-Client-Req-Id');
+  if (['GET', 'HEAD'].includes(c.req.method) || !rid || !c.get('user')) return next();
+  if (!IDEM_ID.test(rid)) return c.json({ error: 'req-id' }, 400);
+  const db = c.env.DB;
+  const shop = c.req.param('shop');
+  const uid = c.get('user').id;
+  const path = new URL(c.req.url).pathname;
+  const ins = await db.prepare('INSERT OR IGNORE INTO idempotency (shop_id, user_id, req_id, method, path, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(shop, uid, rid, c.req.method, path, nowIso()).run();
+  if (!ins.meta || ins.meta.changes !== 1) {
+    const row = await db.prepare('SELECT method, path, status, body FROM idempotency WHERE shop_id = ? AND user_id = ? AND req_id = ?').bind(shop, uid, rid).first();
+    if (!row) return c.json({ error: 'in-flight' }, 409);
+    if (row.method !== c.req.method || row.path !== path) return c.json({ error: 'req-id-reused' }, 422);
+    if (row.status === null) return c.json({ error: 'in-flight' }, 409);
+    return new Response(row.body, { status: row.status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Idempotent-Replay': '1' } });
+  }
+  try {
+    await next();
+  } catch (e) {
+    await db.prepare('DELETE FROM idempotency WHERE shop_id = ? AND user_id = ? AND req_id = ?').bind(shop, uid, rid).run();
+    throw e;
+  }
+  const res = c.res;
+  if (res.status >= 500 || !(res.headers.get('Content-Type') || '').includes('json')) {
+    await db.prepare('DELETE FROM idempotency WHERE shop_id = ? AND user_id = ? AND req_id = ?').bind(shop, uid, rid).run();
+    return;
+  }
+  const body = await res.clone().text();
+  await db.prepare('UPDATE idempotency SET status = ?, body = ?, done_at = ? WHERE shop_id = ? AND user_id = ? AND req_id = ?').bind(res.status, body, nowIso(), shop, uid, rid).run();
+});
 const needUser = async (c, next) => (c.get('user') ? next() : c.json({ error: 'login' }, 401));
 
 // 가게 소속 확인 → c.get('member')
@@ -212,6 +248,30 @@ app.put('/api/shops/:shop/state', needUser, needMember, only('state.put'), async
     if (e instanceof Conflict) return c.json({ ok: false, reason: 'conflict', version: e.version }, 409);
     throw e;
   }
+});
+
+// ── 통합 제안: 사진·음성·전자 인보이스·에이전트가 같은 길로 ──
+// 경로(바로 반영 | 사장 승인 대기)와 actorRole은 서버가 세션으로 정한다. 입력의 actorRole·status·engineCheck는 무시한다.
+app.post('/api/shops/:shop/proposals', needUser, needMember, async (c) => {
+  const body = await c.req.json().catch(() => null);
+  if (!body || typeof body !== 'object') return c.json({ error: 'body' }, 400);
+  const m = c.get('member');
+  const shop = c.req.param('shop');
+  const clientReqId = c.req.header('X-Client-Req-Id') || (typeof body.clientReqId === 'string' ? body.clientReqId : '');
+  const id = newId('pr');
+  let last;
+  try {
+    const rop = resolveOp({ type: 'proposal.add', id, args: { source: body.source, intentType: body.intentType, payload: body.payload, evidenceId: body.evidenceId, clientReqId } }, m, c.get('user').name || '');
+    last = await saveOp(c.env.DB, shop, c.get('user').id, rop, { actor: m.member_key, role: m.role });
+  } catch (e) {
+    if (e instanceof OpError) return c.json({ error: 'op', code: e.message }, 400);
+    if (e instanceof Conflict) return c.json({ error: 'busy' }, 409);
+    if (e && e.code === 'intent') return c.json({ error: 'intent' }, 400);
+    throw e;
+  }
+  const p = last.state.proposals.find((x) => x.id === id) || last.state.proposals.find((x) => clientReqId && x.clientReqId === clientReqId && x.actor === m.member_key);
+  if (!p) return c.json({ error: 'not-saved' }, 500);
+  return c.json({ ok: true, version: last.version, proposal: p, mode: p.auto ? 'applied' : 'pending', state: m.role === 'owner' ? last.state : staffProjection(last.state, m) });
 });
 
 app.post('/api/shops/:shop/ops', needUser, needMember, async (c) => {
