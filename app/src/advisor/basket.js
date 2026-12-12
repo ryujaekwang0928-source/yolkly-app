@@ -39,7 +39,7 @@ export function priceProposals(state) {
     .sort((a, b) => b.costRatio - a.costRatio);
 }
 
-function deadlines(state, today, horizon) {
+export function deadlines(state, today, horizon) {
   const out = [];
   for (const x of obligationPlan(state, today)) {
     if (!x.open || !x.due) continue;

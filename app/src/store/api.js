@@ -60,6 +60,10 @@ export function diffToOps(prev, next, me) {
   for (const w of added(prev.swaps, next.swaps)) if (w.from === me) ops.push({ type: 'swap.ask', args: { slotId: w.slotId, kind: w.kind, to: w.to, reason: w.reason, note: w.note } });
   const pw = byId(prev.swaps);
   for (const w of next.swaps || []) { const p = pw.get(w.id); if (p && p.status === 'asked' && w.status === 'accepted' && w.taker === me) ops.push({ type: 'swap.take', args: { ref: w.id } }); }
+  for (const [day, h] of Object.entries(next.handovers || {})) {
+    const fresh = added(((prev.handovers || {})[day] || {}).notes, h.notes);
+    if (fresh.length) ops.push({ type: 'handover.add', args: { day, items: fresh.map((n) => ({ text: n.text, kind: n.kind })), source: fresh[0].source || 'text' } });
+  }
   for (const p of added(prev.photoPosts, next.photoPosts)) ops.push({ type: 'photo.add', args: { pid: p.id, day: p.day, note: p.note, caption: p.caption, lang: p.lang } });
   // 그 밖의 변화(설정·메뉴 등)는 직원이 서버에 저장할 수 없다
   for (const k of ['menus', 'ingredients', 'fixedCosts', 'team', 'shiftPlan', 'profile']) if (JSON.stringify(prev[k]) !== JSON.stringify(next[k])) unsupported += 1;

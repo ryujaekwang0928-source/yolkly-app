@@ -10,6 +10,20 @@ import { saveOp, loadState } from './store.js';
 import { nowIso, newId } from './util.js';
 import { intentContext, intentsPrompt, parseIntents } from '../../app/src/inbox/intents.js';
 import { parseText } from '../../app/src/inbox/parse.js';
+import { splitNotes } from '../../app/src/advisor/baton.js';
+import { matchBlock, toMin } from '../../app/src/rhythm/blocks.js';
+import { localParts } from './notify.js';
+
+// 마감 시간대(또는 마감 블록이 시작된 뒤)에 남긴 말은 다음 오픈 조에게 가는 바통 메모로도 꽂는다
+export function inClosing(state, at) {
+  const { day, hour, minute } = localParts(at);
+  const m = hour * 60 + minute;
+  const blocks = (state.settings && state.settings.timeBlocks) || [];
+  const b = matchBlock(blocks, m);
+  if (b && b.mode === 'closing') return day;
+  const closing = blocks.filter((x) => x.mode === 'closing').sort((a, c) => toMin(c.startTime) - toMin(a.startTime))[0];
+  return closing && m >= toMin(closing.startTime) ? day : '';
+}
 
 // large-v3-turbo: 한국어·독일어 정확도가 기본 whisper보다 높고, 가게 낱말(initial_prompt)·무음 거르기(vad_filter)를 받는다. 입력은 base64.
 export const STT_MODEL = '@cf/openai/whisper-large-v3-turbo';
@@ -77,8 +91,8 @@ async function addOp(env, shopId, member, userId, userName, type, args, id) {
 }
 
 // 뒤에서 정리. 결과 요약을 돌려준다 (테스트·로그용)
-export async function processCapture(env, { shopId, member, userId, userName, checked, clientReqId = '', today = nowIso().slice(0, 10), fetcher = fetch }) {
-  const out = { kind: checked.kind, evidenceId: '', transcript: '', proposals: [], inbox: 0, error: '' };
+export async function processCapture(env, { shopId, member, userId, userName, checked, clientReqId = '', now = nowIso(), today = localParts(now).day, fetcher = fetch }) {
+  const out = { kind: checked.kind, evidenceId: '', transcript: '', proposals: [], inbox: 0, handover: 0, error: '' };
   try {
     let text = checked.kind === 'text' ? checked.text : '';
     let image = null;
@@ -93,6 +107,13 @@ export async function processCapture(env, { shopId, member, userId, userName, ch
       out.transcript = text;
       if (isHallucination(text)) text = '';
       if (!text) { out.error = 'empty-speech'; await addOp(env, shopId, member, userId, userName, 'note.add', { text: '음성 메모를 알아듣지 못했어요. 다시 말하거나 적어 주세요.' }); return out; }
+    }
+    // 마감 시간대의 말·글 → 바통 메모 (AI가 없어도: 나누기·분류는 규칙 엔진)
+    if (text && checked.kind !== 'photo') {
+      const { state: stH } = await loadState(env.DB, shopId);
+      const day = inClosing(stH, now);
+      const items = day ? splitNotes(text) : [];
+      if (items.length) { await addOp(env, shopId, member, userId, userName, 'handover.add', { day, items, source: checked.kind === 'voice' ? 'voice' : 'text' }); out.handover = items.length; }
     }
     if (env.ANTHROPIC_API_KEY) {
       const { state } = await loadState(env.DB, shopId);

@@ -54,6 +54,9 @@ import { compressPhoto, startRecording, canRecord } from './capture.js';
 import { captureBar } from './views/capture.js';
 import { blockNow, blocksView, currentBlock } from './views/blocks.js';
 import { checkItem, buildPreset, PRESET_LABEL } from '../rhythm/blocks.js';
+import { batonCards } from './views/baton.js';
+import { addHandover, splitNotes, openingBriefing, briefingFacts } from '../advisor/baton.js';
+import { fence, UNTRUSTED_RULE } from '../guard/guard.js';
 import { readEInvoiceFile, draftFromEInvoice } from '../intake/einvoice.js';
 import { decideProposal, editProposal, INTENT_KO } from '../core/proposals.js';
 
@@ -432,7 +435,23 @@ function nowBody() {
   const b = currentBlock(ctx);
   const peak = Boolean(b && b.mode === 'peak' && ui.peakOpen !== b.id);
   if (peak) return blockNow(ctx, { peakCollapsed: true }) + captureBar(ctx, { big: true });
-  return blockNow(ctx) + nowView(ctx) + captureBar(ctx);
+  loadAcks();
+  return batonCards(ctx) + blockNow(ctx) + nowView(ctx) + captureBar(ctx);
+}
+// 바통 카드 '확인'은 이 기기에만 남긴다 (누가 읽었는지를 가게에 모으지 않는다 — 기록을 평가에 쓰지 않는다)
+const ackKey = () => `yk-ack:${(ui.web && ui.web.shopId) || 'local'}`;
+function loadAcks() {
+  if (ui.acks) return;
+  try { ui.acks = JSON.parse(localStorage.getItem(ackKey()) || '{}') || {}; } catch { ui.acks = {}; }
+}
+function setAck(card, on) {
+  loadAcks();
+  const k = `${ctx.today}|${card}`;
+  if (on) ui.acks[k] = new Date().toISOString(); else delete ui.acks[k];
+  // 열흘 넘은 확인은 지운다
+  const cut = new Date(Date.now() - 10 * 864e5).toISOString().slice(0, 10);
+  for (const x of Object.keys(ui.acks)) if (x.slice(0, 10) < cut) delete ui.acks[x];
+  try { localStorage.setItem(ackKey(), JSON.stringify(ui.acks)); } catch { /* 저장 못 해도 이번 화면에서는 접힌다 */ }
 }
 // 시간대가 바뀌면 화면도 바뀌게: 1분마다 (입력 중이면 건너뜀)
 setInterval(() => {
@@ -1111,6 +1130,31 @@ document.body.addEventListener('click', async (e) => {
     case 'rt-who': return rtWho(t.dataset.id);
     case 'rt-none': ui.sheet.data.say = '없음'; return rtStepDone('done');
     case 'cap-voice': return captureVoice();
+    case 'bt-ack': setAck(t.dataset.card, true); return render();
+    case 'bt-reopen': setAck(t.dataset.card, false); return render();
+    case 'ho-add': {
+      const el = document.getElementById('ho-text');
+      const text = el ? el.value.trim() : '';
+      if (!text) return toast(T('남길 말을 적어 주세요.', 'Bitte etwas eintragen.'));
+      const w = who();
+      const items = splitNotes(text);
+      const next = addHandover(state, ctx.today, items.length ? items : [{ text }], { name: w.by, role: w.role, at: new Date().toISOString(), idBase: newId('ho') }, 'text');
+      ctx.commit(next);
+      return toast(T('내일 오픈 조에게 전달돼요.', 'Geht an die Frühschicht.'));
+    }
+    case 'ob-ai': {
+      // 선택: 엔진이 만든 사실을 한 문단으로. 숫자는 엔진 것만, 직원 메모는 데이터 칸에. 엔진에 없는 숫자는 표시
+      if (!sample) return;
+      const b = openingBriefing(state, ctx.today, { role: 'owner', name: who().by });
+      const facts = briefingFacts(b);
+      const prompt = [UNTRUSTED_RULE, '음식점 사장에게 오늘 아침 브리핑을 한국어 한 문단(3문장 이내)으로 써 주세요. 아래 사실에 없는 숫자·일은 쓰지 않습니다. 직원 평가는 하지 않습니다.', facts, fence('baton', b.baton.notes.map((n) => n.text).join('\n'), 1200)].join('\n');
+      try {
+        aiTask = 'brief';
+        const r = await sample(prompt);
+        ui.obAi = { text: String(r.text || '').trim().slice(0, 800), unverified: unverifiedNumbers(r.text, facts) };
+      } catch { toast('AI 요약을 만들지 못했어요. 엔진 요약은 그대로 볼 수 있어요.'); }
+      return render();
+    }
     case 'peak-open': { const b = currentBlock(ctx); ui.peakOpen = b ? b.id : null; return render(); }
     case 'tb-check': {
       const w = who();

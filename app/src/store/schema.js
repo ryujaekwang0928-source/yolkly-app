@@ -60,6 +60,7 @@ export function emptyState() {
     notes: [],
     intake: { queue: [], stats: { receipts: 0, lines: 0, fields: 0, changed: 0 }, articles: {} },
     proposals: [],
+    handovers: {},
     chat: [],
     advisor: { brief: '', at: null, key: '', unverified: [] },
     updatedAt: null,
@@ -341,6 +342,13 @@ export function normalize(raw) {
   s.notes = (Array.isArray(raw.notes) ? raw.notes : []).slice(-200).filter((n) => n && typeof n.text === 'string').map((n) => ({
     id: str(n.id, 40) || newId('nt'), at: str(n.at, 30), by: str(n.by, 40), role: oneOf(n.role, ['owner', 'staff', 'office', 'ai'], 'owner'), text: str(n.text, 300), done: n.done === true,
   }));
+  // 바통 터치 메모: 날짜별, 마감 조 → 다음 오픈 조 (최근 14일, 하루 30개)
+  s.handovers = Object.fromEntries(Object.entries(raw.handovers && typeof raw.handovers === 'object' ? raw.handovers : {})
+    .filter(([d, v]) => /^\d{4}-\d{2}-\d{2}$/.test(d) && v && Array.isArray(v.notes)).sort(([a], [b]) => a.localeCompare(b)).slice(-14)
+    .map(([d, v]) => [d, { notes: v.notes.filter((n) => n && typeof n.text === 'string' && n.text.trim()).slice(-30).map((n) => ({
+      id: str(n.id, 40) || newId('ho'), at: str(n.at, 30), by: str(n.by, 40), role: oneOf(n.role, ['owner', 'staff'], 'staff'),
+      text: str(n.text, 200).trim(), kind: oneOf(n.kind, ['out', 'equip', 'note'], 'note'), source: oneOf(n.source, ['voice', 'text', 'ritual'], 'text'),
+    })) }]));
   // 통합 제안 대기열 (사진·음성·전자 인보이스·에이전트) — 최근 300개
   s.proposals = (Array.isArray(raw.proposals) ? raw.proposals : []).slice(-300).map(normalizeProposal).filter(Boolean);
   const iq = raw.intake && typeof raw.intake === 'object' ? raw.intake : {};

@@ -7,6 +7,7 @@ import { nowIso, addMin, randomToken, newId, sha256, normEmail, isEmail, cleanNa
 import { sendMail, loginMail } from './mail.js';
 import { loadState, saveFull, saveOp, backups, Conflict } from './store.js';
 import { staffProjection, resolveOp, can, OpError } from './perm.js';
+import { batonNotices } from './notify.js';
 import { runAi, DAILY } from './ai.js';
 import { noticesFromOp, noticesFromSave, saveNotices, deliverDue, getVapid } from './notify.js';
 import { housekeep, closeShop, purgeUser } from './housekeep.js';
@@ -577,5 +578,5 @@ export { app };
 export default {
   fetch: app.fetch,
   // 10분마다: 피크가 끝나 보낼 때가 된 알림을 깨운다
-  async scheduled(event, env, ctx) { ctx.waitUntil(Promise.allSettled([deliverDue(env, env.DB), instaMaintain(env, env.DB), (async () => { await baselineLedger(env.DB); await sealLedger(env.DB); await housekeep(env.DB); })()])); },
+  async scheduled(event, env, ctx) { ctx.waitUntil(Promise.allSettled([(async () => { await batonNotices(env.DB).catch(() => 0); await deliverDue(env, env.DB); })(), instaMaintain(env, env.DB), (async () => { await baselineLedger(env.DB); await sealLedger(env.DB); await housekeep(env.DB); })()])); },
 };

@@ -1391,3 +1391,17 @@ ul.hol{list-style:none;margin:0;padding:0}ul.hol li{padding:4px 0;font-size:14px
 .sw input:checked + span{background:var(--teal)}
 .sw input:checked + span::after{transform:translateX(18px)}
 .sw input:focus-visible + span{outline:3px solid var(--blue);outline-offset:2px}
+/* 바통 터치 카드 */
+.bt-card{border-left:6px solid var(--amber);padding-left:14px}
+.bt-card.folded{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:8px;padding-bottom:8px}
+.bt-card.folded .ap-k{margin:0}
+.bt-notes,.bt-check,.bt-facts{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
+.bt-notes li{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:baseline}
+.bt-notes li.bt-out,.bt-notes li.bt-equip{font-weight:700}
+.bt-check li::before{content:"☐ ";color:var(--soft)}
+.bt-facts li{display:flex;gap:8px;align-items:center}
+.bt-facts li svg{width:18px;height:18px;flex:none;color:var(--soft)}
+.bt-facts li.warn{font-weight:700}
+.bt-facts li.warn svg{color:var(--amber)}
+.bt-ok{font-weight:700;color:var(--green);margin:4px 0 8px}
+.bt-ai{background:color-mix(in srgb,var(--teal) 8%,transparent);border-radius:12px;padding:10px 12px}

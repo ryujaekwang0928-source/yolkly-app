@@ -120,3 +120,44 @@ export async function deliverDue(env, db, fetcher = fetch, at = nowIso()) {
   }
   return { sent };
 }
+
+// ── 바통 터치 알림: 첫 오픈 블록 30분 전 · 마감 블록 끝나고 10분 뒤, 가게 시각(베를린) 기준 ──
+// 10분 cron이 조금 늦어도 놓치지 않게 20분 창. 같은 날 같은 사람에게는 한 번만 (알림 id를 정해 두고 INSERT OR IGNORE).
+// 푸시 본문에는 내용이 없다: 앱을 열어 그때 기록으로 만든 브리핑을 본다.
+export const BATON = {
+  open: { before: 30, title: '오픈 브리핑 · Briefing', body: '어제 마감 바통과 오늘 할 일 · In der App ansehen' },
+  close: { after: 10, title: '마감 바통 터치 · Übergabe', body: '오늘 남긴 기록 확인 · In der App ansehen' },
+};
+const hm = (t) => (/^\d{2}:\d{2}$/.test(t || '') ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) : null);
+export function batonMoments(state) {
+  const blocks = ((state.settings && state.settings.timeBlocks) || []).filter((b) => hm(b.startTime) !== null && hm(b.endTime) !== null);
+  if (!blocks.length) return [];
+  const first = [...blocks].filter((b) => b.target !== 'owner').sort((a, b) => hm(a.startTime) - hm(b.startTime))[0] || blocks[0];
+  const closing = [...blocks].filter((b) => b.mode === 'closing').sort((a, b) => hm(b.endTime) - hm(a.endTime))[0];
+  const out = [{ kind: 'open', at: hm(first.startTime) - BATON.open.before }];
+  if (closing) out.push({ kind: 'close', at: Math.min(hm(closing.endTime) + BATON.close.after, 23 * 60 + 59) });
+  return out.filter((m) => m.at >= 0);
+}
+export async function batonNotices(db, at = nowIso()) {
+  const { day, hour, minute } = localParts(at);
+  const now = hour * 60 + minute;
+  const { results } = await db.prepare('SELECT ss.shop_id, ss.state FROM shop_state ss JOIN shops s ON s.id = ss.shop_id WHERE s.deleted_at IS NULL LIMIT 500').all();
+  let made = 0;
+  for (const row of results || []) {
+    let state;
+    try { state = JSON.parse(row.state); } catch { continue; }
+    if (state.profile && state.profile.kind === 'home') continue;
+    const due = batonMoments(state).filter((m) => now >= m.at && now < m.at + 20);
+    if (!due.length) continue;
+    const members = (await db.prepare('SELECT member_key FROM members WHERE shop_id = ?').bind(row.shop_id).all()).results || [];
+    for (const m of due) {
+      const t = BATON[m.kind];
+      for (const mem of members) {
+        const r = await db.prepare('INSERT OR IGNORE INTO notices (id, shop_id, member_key, title, body, link, urgent, created_at, deliver_after) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)')
+          .bind(`bt:${m.kind}:${row.shop_id}:${day}:${mem.member_key}`, row.shop_id, mem.member_key, t.title, t.body, '#now', at, at).run();
+        if (r.meta && r.meta.changes === 1) made += 1;
+      }
+    }
+  }
+  return made;
+}

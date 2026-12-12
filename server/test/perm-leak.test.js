@@ -94,5 +94,5 @@ test('스키마에 새 필드가 생겨도 허용 목록에 적기 전까지 직
 test('직원 응답의 최상위 칸은 정해진 것뿐', () => {
   const { s, me } = richState();
   const out = staffProjection(s, member(me));
-  assert.deepEqual(Object.keys(out).sort(), ['availability', 'events', 'guestReviews', 'hygiene', 'ideas', 'inbox', 'ingredients', 'leaves', 'menus', 'notes', 'photoPosts', 'posts', 'profile', 'proposals', 'rhythm', 'sample', 'settings', 'shiftPlan', 'shifts', 'stock', 'swaps', 'team', 'v'].sort());
+  assert.deepEqual(Object.keys(out).sort(), ['availability', 'events', 'guestReviews', 'handovers', 'hygiene', 'ideas', 'inbox', 'ingredients', 'leaves', 'menus', 'notes', 'photoPosts', 'posts', 'profile', 'proposals', 'rhythm', 'sample', 'settings', 'shiftPlan', 'shifts', 'stock', 'swaps', 'team', 'v'].sort());
 });

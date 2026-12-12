@@ -9,6 +9,7 @@
 import { normalize } from '../../app/src/store/schema.js';
 import { createProposal, checkProposal, applyProposal, cleanPayload, DIRECT_INTENTS, INTENTS } from '../../app/src/core/proposals.js';
 import { receiptCrossCheck } from '../../app/src/intake/receipt.js';
+import { addHandover } from '../../app/src/advisor/baton.js';
 import { newId, nowIso, cleanName } from './util.js';
 
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o && o[k] !== undefined).map((k) => [k, o[k]]));
@@ -44,6 +45,7 @@ export const STAFF_FIELDS = {
   review: ['id', 'at', 'by', 'rating', 'platform', 'lang', 'text', 'themes', 'reply', 'status', 'doneAt'],
   post: ['id', 'week', 'at', 'by', 'key', 'kind', 'caption', 'status'],
   // 본인이 보낸 제안의 진행 상태만 (내용은 본인 것이니 그대로, 판정 결과 포함)
+  handoverNote: ['id', 'at', 'by', 'role', 'text', 'kind', 'source'],
   proposal: ['id', 'clientReqId', 'source', 'actorRole', 'intentType', 'payload', 'engineCheck', 'evidenceId', 'status', 'auto', 'edited', 'group', 'at', 'decidedAt'],
 };
 const F = STAFF_FIELDS;
@@ -97,6 +99,8 @@ export function projectForStaff(s, member) {
     photoPosts: (marketing ? s.photoPosts : s.photoPosts.filter((p) => p.by === myName)).map((p) => pick(p, F.photoPost)),
     guestReviews: marketing ? s.guestReviews.map((x) => pick(x, F.review)) : [],
     posts: marketing ? s.posts.map((x) => pick(x, F.post)) : [],
+    // 바통 메모는 다음 조를 위해 남긴 것이라 직원 모두에게 (허용 필드만)
+    handovers: Object.fromEntries(Object.entries(s.handovers || {}).filter(([d, v]) => isDay(d) && v && Array.isArray(v.notes)).map(([d, v]) => [d, { notes: v.notes.map((n) => pick(n, F.handoverNote)) }])),
     proposals: s.proposals.filter((x) => x.actor === me).map((x) => ({ ...pick(x, F.proposal), payload: cleanPayload(x.intentType, x.payload), engineCheck: { status: x.engineCheck.status, flags: [...x.engineCheck.flags] } })),
   };
 }
@@ -207,6 +211,13 @@ export const OPS = {
       cur = r.state;
     });
     Object.assign(s, cur);
+  },
+  // 바통 터치 메모 (마감 조 → 다음 오픈 조). 누가 남겼는지는 서버가 세션으로 채운다
+  'handover.add'(s, a, who) {
+    if (!isDay(a.day)) throw opError('dates');
+    const items = (Array.isArray(a.items) ? a.items : []).slice(0, 8);
+    if (!items.some((x) => x && typeof x.text === 'string' && x.text.trim())) throw opError('empty');
+    Object.assign(s, addHandover(s, a.day, items, { name: who.name, role: who.role, at: who.at, idBase: a.id }, ['voice', 'text', 'ritual'].includes(a.source) ? a.source : 'text'));
   },
   'swap.take'(s, a, who) {
     const w = s.swaps.find((x) => x.id === a.ref);

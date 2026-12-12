@@ -961,3 +961,46 @@ test('시간표 가드: 직원 손으로 시간표가 바뀌는 동작은 서버
     assert.deepEqual(applyOp(st, { type: 'test.evil', args: { id: 'x' }, who: { key: 'mb_o', name: '루크', role: 'owner', at: 'now' } }).settings.timeBlocks, []);
   } finally { delete OPS['test.evil']; }
 });
+
+// ── 바통 터치: 알림·마감 음성 ──
+test('바통 알림: 오픈 30분 전·마감 10분 뒤에 사람마다 한 번만 (cron이 여러 번 돌아도)', async () => {
+  const { env, shopId } = await setup();
+  const { batonNotices, batonMoments } = await import('../src/notify.js');
+  const st = (await env.DB.prepare('SELECT state FROM shop_state WHERE shop_id = ?').bind(shopId).first()).state;
+  assert.deepEqual(batonMoments(normalize(JSON.parse(st))), [{ kind: 'open', at: 8 * 60 + 30 }, { kind: 'close', at: 23 * 60 + 10 }]);
+  // 시간표가 저장된 상태에서 (저장 전 옛 상태엔 timeBlocks 칸이 없을 수 있어 정리해서 다시 씀)
+  await env.DB.prepare('UPDATE shop_state SET state = ? WHERE shop_id = ?').bind(JSON.stringify(normalize(JSON.parse(st))), shopId).run();
+  const n = async () => (await env.DB.prepare("SELECT count(*) AS n FROM notices WHERE id LIKE 'bt:%'").first()).n;
+  assert.equal(await batonNotices(env.DB, '2026-12-12T07:35:00.000Z'), 2); // 베를린 08:35 · 사장+직원
+  assert.equal(await batonNotices(env.DB, '2026-12-12T07:45:00.000Z'), 0); // 10분 뒤 다시 돌아도
+  assert.equal(await batonNotices(env.DB, '2026-12-12T09:00:00.000Z'), 0); // 창 밖
+  assert.equal(await batonNotices(env.DB, '2026-12-12T22:12:00.000Z'), 2); // 베를린 23:12 마감 뒤
+  assert.equal(await batonNotices(env.DB, '2026-12-13T07:31:00.000Z'), 2); // 다음 날은 다시
+  assert.equal(await n(), 6);
+  const one = await env.DB.prepare("SELECT title, body, link FROM notices WHERE id LIKE 'bt:open:%' LIMIT 1").first();
+  assert.equal(one.link, '#now');
+  assert.doesNotMatch(one.body, /\d/); // 푸시 본문에 숫자·내용 없음
+});
+
+test('마감 시간대에 남긴 말 → 다음 오픈 조 바통 메모로 (AI 키 없이, 규칙으로 나누고 분류)', async () => {
+  const { env, own, mia, shopId } = await setup();
+  const { processCapture } = await import('../src/capture.js');
+  env.AI = { run: async () => ({ text: '얼음기계 물 샘, 바질 품절' }) };
+  const member = { role: 'staff', member_key: 'mb_mia', delegated: [] };
+  const checked = { ok: true, kind: 'voice', mime: 'audio/webm', data: AUDIO, lang: 'ko' };
+  const out = await processCapture(env, { shopId, member, userId: 'us_test', userName: 'Mia', checked, now: '2026-12-12T21:30:00.000Z' }); // 베를린 22:30 = 마감
+  assert.equal(out.handover, 2);
+  const st = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state;
+  assert.deepEqual(st.handovers['2026-12-12'].notes.map((x) => [x.text, x.kind, x.source, x.by]), [['얼음기계 물 샘', 'equip', 'voice', 'Mia'], ['바질 품절', 'out', 'voice', 'Mia']]);
+  // 낮(점심 피크)에 남긴 말은 바통이 아니다
+  const day = await processCapture(env, { shopId, member, userId: 'us_test', userName: 'Mia', checked, now: '2026-12-12T11:00:00.000Z' });
+  assert.equal(day.handover, 0);
+  // 직원 화면에도 바통 메모는 보인다 (허용 필드만), 직접 적어 남길 수도 있다
+  const add = await mia.call('POST', `/api/shops/${shopId}/ops`, { ops: [{ type: 'handover.add', args: { day: '2026-12-12', items: [{ text: '후드 필터 교체', kind: 'evil' }], source: 'text' } }] });
+  assert.equal(add.status, 200);
+  const sv = (await mia.call('GET', `/api/shops/${shopId}/state`)).json.state.handovers['2026-12-12'].notes;
+  assert.equal(sv.length, 3);
+  assert.equal(sv[2].kind, 'note'); // 모르는 분류는 엔진이 다시
+  assert.equal(sv[2].by, 'Mia');
+  assert.deepEqual(Object.keys(sv[0]).sort(), ['at', 'by', 'id', 'kind', 'role', 'source', 'text']);
+});
