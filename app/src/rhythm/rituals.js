@@ -3,6 +3,7 @@
 // 위생·근무·현금 기록은 '초안·증빙 모음'이다. 법적 장부라고 말하지 않는다(설계기준 4절, 출시 전 전문가 확인).
 import { newId } from '../store/schema.js';
 import { correctCash, effectiveCash } from '../core/storno.js';
+import { shopDay } from '../core/clock.js';
 
 // step.type: who-in | who-out | temps | say | photo | cash | orders | idea | today
 export const RITUALS = {
@@ -131,7 +132,7 @@ export function finishRitual(state, day, ritualId, { by, at }) {
 
 // 오늘 기록이 얼마나 채워졌나 (점검 대비의 '빈칸'을 보여 주는 용도)
 export function todayCoverage(state, today) {
-  const temps = (state.hygiene || []).filter((h) => h.at.slice(0, 10) === today && h.context === 'open').length;
+  const temps = (state.hygiene || []).filter((h) => shopDay(h.at) === today && h.context === 'open').length;
   const cash = effectiveCash(state.cash).some((c) => c.day === today);
   const shiftsOpen = (state.shifts || []).filter((s) => !s.end).length;
   return { temps, cash, shiftsOpen };

@@ -1,6 +1,7 @@
 // 시간대별 운영 시간표 (timeBlocks): 업종 프리셋 하나로 하루가 다 깔리고, 사장은 켜기/끄기·시간·문구·대상만 다듬는다.
 // '지금' 화면은 지금 시각이 속한 블록을 맨 위에 띄우고, 피크(peak)에는 찍기·말하기와 급한 경고만 남긴다.
 // 이 파일은 순수 함수만 둔다 (schema.js가 불러 쓰므로 schema를 불러오지 않는다).
+import { shopDay } from '../core/clock.js';
 // 체크는 rhythm[날짜][블록 id].steps[항목 id] = 'done'으로 남고 (직원 동작 rhythm.set), 사건 장부에 기록된다.
 // 연결된 일(온도·현금·납품·재고)은 실제 기록이 있으면 엔진이 '끝남'으로 본다 — 체크만 하고 기록을 안 하는 일이 없게.
 
@@ -143,10 +144,8 @@ export function visibleBlock(block, role) {
 export const blocksFor = (blocks, role) => (blocks || []).map((b) => visibleBlock(b, role)).filter(Boolean);
 
 const dayRec = (s, day, id) => (((s.rhythm || {})[day] || {})[id]) || null;
-const inWindow = (iso, day, block) => {
-  if (typeof iso !== 'string' || !iso) return false;
-  return iso.slice(0, 10) === day; // 하루 안의 기록이면 인정 (시각대 경계에서 놓치지 않게)
-};
+// 가게(베를린) 날짜로 같은 날의 기록이면 인정 (UTC 날짜로 자르면 자정 무렵 하루가 어긋난다)
+const inWindow = (iso, day) => typeof iso === 'string' && Boolean(iso) && shopDay(iso) === day;
 // 항목이 끝났나: 직접 체크했거나, 연결된 일이 실제로 기록됐으면
 export function itemDone(s, day, block, item) {
   const r = dayRec(s, day, block.id);

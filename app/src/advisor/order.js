@@ -3,6 +3,7 @@
 // 원칙: 숫자는 기록에서만 나온다. 양을 모르면 지어내지 않고 '얼마나?'로 묻는다. 보내는 건 사람이 한다(메시지 복사).
 import { isSnoozed } from './basket.js';
 import { activePurchases } from '../core/cost.js';
+import { shopDay } from '../core/clock.js';
 
 const day = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
 const diff = (a, b) => Math.round((day(b) - day(a)) / 86400000);
@@ -18,7 +19,7 @@ export function buyHistory(state, ing, unit) {
   }
   for (const e of state.events || []) {
     if (e.kind !== 'purchase' || e.status !== 'confirmed' || e.name !== ing.name || e.unit !== unit || !Number.isFinite(e.qty) || e.qty <= 0) continue;
-    out.push({ date: e.at.slice(0, 10), qty: e.qty, supplier: '' });
+    out.push({ date: shopDay(e.at), qty: e.qty, supplier: '' });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }

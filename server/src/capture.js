@@ -27,6 +27,7 @@ export function inClosing(state, at) {
 
 // large-v3-turbo: 한국어·독일어 정확도가 기본 whisper보다 높고, 가게 낱말(initial_prompt)·무음 거르기(vad_filter)를 받는다. 입력은 base64.
 export const STT_MODEL = '@cf/openai/whisper-large-v3-turbo';
+export const STT_FALLBACK = '@cf/openai/whisper';
 // 무음·잡음일 때 Whisper가 지어내는 흔한 문장 (그대로면 '못 알아들음'으로 본다)
 const HALLUCINATIONS = /^(thank you( very much)?|thanks for watching|you|bye|시청해 ?주셔서 감사합니다|감사합니다|구독과 좋아요|untertitel( im auftrag des zdf)?.*|vielen dank( fürs zuschauen)?|mbc 뉴스.*)[.!。 ]*$/i;
 export const isHallucination = (t) => HALLUCINATIONS.test(String(t || '').trim());
@@ -83,7 +84,14 @@ export async function transcribe(env, db, shopId, audioB64, { lang = '', prompt 
   const used = await sttToday(db, shopId);
   if (used.calls >= STT_DAILY) { const e = new Error('stt-limit'); e.code = 'stt-limit'; throw e; }
   // 기기 언어를 힌트로 (섞어 말해도 낱말 힌트가 돕는다). 언어를 모르면 모델이 스스로 고른다
-  const out = await env.AI.run(STT_MODEL, { audio: audioB64, vad_filter: true, ...(lang ? { language: lang } : {}), ...(prompt ? { initial_prompt: prompt } : {}) });
+  let out;
+  try {
+    out = await env.AI.run(STT_MODEL, { audio: audioB64, vad_filter: true, ...(lang ? { language: lang } : {}), ...(prompt ? { initial_prompt: prompt } : {}) });
+  } catch (e) {
+    // 큰 모델이 이 형식(예: iPhone mp4/aac)을 못 풀거나 실패하면 기본 Whisper로 한 번 더 (바이트 배열 입력)
+    const bin = atob(audioB64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i += 1) u[i] = bin.charCodeAt(i);
+    out = await env.AI.run(STT_FALLBACK, { audio: [...u] });
+  }
   await db.prepare('INSERT INTO ai_usage (shop_id, day, calls, input_tokens, output_tokens) VALUES (?, ?, 1, 0, 0) ON CONFLICT(shop_id, day) DO UPDATE SET calls = calls + 1').bind(shopId, used.day).run();
   return String((out && out.text) || '').trim().slice(0, 2000);
 }
@@ -131,7 +139,12 @@ export async function processCapture(env, { shopId, member, userId, userName, ch
       const { state } = await loadState(env.DB, shopId);
       const prompt = intentsPrompt(intentContext(state, today), { text, photo: Boolean(image) });
       const r = await runAi(env, env.DB, shopId, member, { task: 'intents', input: prompt, json: true, images: image ? [image] : [] }, fetcher);
-      if (r.status !== 200) throw Object.assign(new Error('ai'), { code: r.json && r.json.error });
+      if (r.status !== 200) {
+        const code = (r.json && r.json.error) || 'ai';
+        // AI가 없거나 실패(하루 한도·서버 오류)해도 말은 버리지 않는다: 규칙 해석으로 '남기기'에 (사장 확인 흐름)
+        if (text) { out.error = code; out.inbox = await ruleBased(env, shopId, member, userId, userName, text, state); return out; }
+        throw Object.assign(new Error('ai'), { code });
+      }
       const { items, receipt } = parseIntents(r.json.data);
       if (!items.length) {
         if (text) { out.inbox = await ruleBased(env, shopId, member, userId, userName, text, state); return out; }

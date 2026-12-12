@@ -1,6 +1,6 @@
 // 하루 리듬 화면: 홈 맨 위의 '지금 루틴' 카드 + 단계별 시트 + 팀 아이디어 타일.
 // 루틴 한 단계 = 한 화면, 1~2탭. '건너뛰기'는 언제나 있다. 빠진 것은 벌주지 않고 한 줄로만.
-import { esc, koDate, hhmm, localDay } from '../dom.js';
+import { esc, koDate, hhmm, localDay, shopHour } from '../dom.js';
 import { effectiveCash } from '../../core/storno.js';
 import { icon } from '../icons.js';
 import { RITUALS, ritualsFor, currentRitual, missedRituals, isDone, DEFAULT_DEVICES, tempOk, LIMIT, openShift, shiftHours } from '../../rhythm/rituals.js';
@@ -19,7 +19,7 @@ export const devicesOf = (s) => (s.settings.devices && s.settings.devices.length
 // ---------- 홈: 지금 루틴 ----------
 export function ritualTile(ctx) {
   const s = ctx.state;
-  const hour = new Date().getHours();
+  const hour = shopHour();
   const cur = currentRitual(s, ctx.today, hour);
   const manual = ritualsFor(s).filter(([, r]) => r.manual);
   const missed = missedRituals(s, ctx.today, hour);

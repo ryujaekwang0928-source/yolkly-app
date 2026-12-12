@@ -3,14 +3,13 @@
 // - 피크 시간에는 급한 것(아파서 빠짐)만 바로, 나머지는 피크가 끝난 뒤에 모아서.
 // - 푸시에는 내용을 싣지 않는다. 휴대폰이 깨어나면 로그인한 상태로 우리 서버에서 읽는다.
 import { newId, nowIso } from './util.js';
+import { shopClock } from '../../app/src/core/clock.js';
 
-const TZ = 'Europe/Berlin';
 
 // 가게 시각(베를린)의 시·날짜
-export function localParts(iso, tz = TZ) {
-  const f = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  const p = Object.fromEntries(f.formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
-  return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour), minute: Number(p.minute) };
+export function localParts(iso) {
+  // 화면·엔진과 같은 가게 시계(app/src/core/clock.js) — 서머타임 포함
+  return shopClock(new Date(iso));
 }
 
 // 피크 중이면 피크가 끝나는 시각(UTC ISO), 아니면 지금

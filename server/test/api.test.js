@@ -907,15 +907,26 @@ test('AI 키가 없으면: 받아쓴 말은 기존 규칙 해석으로 남기기
   assert.equal(st.proposals.length, 0);
 });
 
-test('정리하다 실패하면 조용히 버리지 않고 메모로 남긴다', async () => {
+test('AI가 실패하면(서버 오류·하루 한도) 말은 버리지 않고 규칙 해석으로 남기기에 · 들은 말과 오류는 기록', async () => {
   const { env, own, mia, shopId } = await capSetup();
   env.AI = { run: async () => ({ text: 'Bitte 3 kg Reis bestellen' }) };
   env.ANTHROPIC_API_KEY = 'test-key-not-real';
   env.AI_FETCH = async () => new Response('{}', { status: 500 });
   await mia.call('POST', `/api/shops/${shopId}/captures`, { kind: 'voice', audio: { mime: 'audio/webm', data: AUDIO } });
-  const st = await waitFor(async () => { const s = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state; return s.notes.some((n) => n.text.includes('정리하지 못했어요')) ? s : null; });
+  const st = await waitFor(async () => { const s = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state; return s.captureLog.length ? s : null; });
   assert.ok(st);
-  assert.match(st.notes.at(-1).text, /Bitte 3 kg Reis bestellen/);
+  assert.match(st.inbox.at(-1).text, /Bitte 3 kg Reis bestellen/);
+  assert.equal(st.captureLog.at(-1).error, 'upstream');
+  // 하루 한도(80회)를 넘었을 때도 같은 폴백
+  const day = new Date().toISOString().slice(0, 10);
+  await env.DB.prepare('INSERT INTO ai_usage (shop_id, day, calls, input_tokens, output_tokens) VALUES (?, ?, 80, 0, 0) ON CONFLICT(shop_id, day) DO UPDATE SET calls = 80').bind(shopId, day).run();
+  let called = 0;
+  env.AI_FETCH = async () => { called += 1; return new Response('{}', { status: 200 }); };
+  await mia.call('POST', `/api/shops/${shopId}/captures`, { kind: 'voice', audio: { mime: 'audio/webm', data: AUDIO } });
+  const st2 = await waitFor(async () => { const s = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state; return s.captureLog.length >= 2 ? s : null; });
+  assert.equal(called, 0); // 한도를 넘으면 Anthropic을 부르지 않는다
+  assert.equal(st2.captureLog.at(-1).error, 'daily-limit');
+  assert.equal(st2.inbox.length, 2);
 });
 
 test('무음·잡음일 때 Whisper가 지어낸 문장("Thank you very much")은 남기지 않고 다시 말해 달라고 메모', async () => {
@@ -1035,6 +1046,7 @@ test('받아쓴 글: 처리 끝에 기록돼 본인과 사장이 본다 (다른 
   const st2 = await waitFor(async () => { const s = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state; return s.captureLog.length >= 2 ? s : null; });
   assert.equal(st2.captureLog.at(-1).error, 'upstream');
   assert.equal(st2.captureLog.at(-1).lang, 'ko');
+  assert.ok(st2.inbox.length >= 1); // 실패해도 남기기로
   assert.equal(inputs[1].language, 'ko'); // 사람이 고정하면 그 언어
 });
 
@@ -1049,4 +1061,131 @@ test('말로 남긴 숫자 상식 검사: 평소 양의 10배를 넘으면 직�
   assert.equal(p.status, 'pending');
   assert.ok(p.engineCheck.flags.includes('qty-implausible'));
   assert.equal(st.stock.ing_milk, undefined);
+});
+
+// ════════ 베타 전 전수 점검 (Pre-Beta Audit) 회귀 테스트 ════════
+test('점검1 시간대: 알림·마감 바통은 베를린 시각 (겨울 CET·여름 CEST 모두)', async () => {
+  const { env, shopId } = await setup();
+  const { batonNotices } = await import('../src/notify.js');
+  const { inClosing } = await import('../src/capture.js');
+  const st = normalize(JSON.parse((await env.DB.prepare('SELECT state FROM shop_state WHERE shop_id = ?').bind(shopId).first()).state));
+  await env.DB.prepare('UPDATE shop_state SET state = ? WHERE shop_id = ?').bind(JSON.stringify(st), shopId).run();
+  // 오픈 09:00 → 알림 08:30 (베를린). 겨울 UTC+1, 여름 UTC+2
+  assert.equal(await batonNotices(env.DB, '2026-12-12T06:35:00.000Z'), 0); // UTC 06:35 = 베를린 07:35 (아직)
+  assert.equal(await batonNotices(env.DB, '2026-12-12T07:35:00.000Z'), 2); // 베를린 08:35
+  assert.equal(await batonNotices(env.DB, '2027-07-01T07:35:00.000Z'), 0); // 여름: UTC 07:35 = 베를린 09:35 (지남)
+  assert.equal(await batonNotices(env.DB, '2027-07-01T06:35:00.000Z'), 2); // 여름: 베를린 08:35
+  // 서머타임 바뀌는 날(2027-03-28): 베를린 08:35 = UTC 06:35
+  assert.equal(await batonNotices(env.DB, '2027-03-28T06:35:00.000Z'), 2);
+  // 마감 블록(21:00–23:00) 판정도 베를린 시각
+  assert.equal(inClosing(st, '2026-12-12T20:30:00.000Z'), '2026-12-12'); // 겨울 21:30
+  assert.equal(inClosing(st, '2027-07-01T19:30:00.000Z'), '2027-07-01'); // 여름 21:30
+  assert.equal(inClosing(st, '2027-07-01T18:30:00.000Z'), ''); // 여름 20:30 = 아직 저녁 피크
+});
+
+test('점검2 유출: 직원 계정의 실제 응답 JSON(/state·/ops·/proposals)에 사장 전용 값이 하나도 없다', async () => {
+  const { own, mia, shopId } = await setup();
+  const cur = (await own.call('GET', `/api/shops/${shopId}/state`)).json;
+  const s = cur.state;
+  s.advisor = { brief: 'SECRET_BRIEF', at: '2026-12-12', key: 'k', unverified: [] };
+  s.chat = [{ role: 'user', content: 'SECRET_CHAT_Q', at: '2026-12-12' }, { role: 'assistant', content: 'SECRET_CHAT_A', at: '2026-12-12' }];
+  s.inbox = [{ id: 'ib_o', kind: 'note', text: 'SECRET_OWNER_INBOX', by: '루크', role: 'owner' }];
+  s.captureLog = [{ id: 'cl_o', at: '2026-12-12T10:00:00Z', actor: s.team[0].id, kind: 'voice', transcript: 'SECRET_OWNER_SPEECH', counts: { proposals: 0, inbox: 0, handover: 0 } }];
+  assert.equal((await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: cur.version, state: s })).status, 200);
+  const SECRETS = ['병원 진료', '열이 나요', '45210', '45000', '1290', '899', '210000', 'SECRET_BRIEF', 'SECRET_CHAT_Q', 'SECRET_CHAT_A', 'SECRET_OWNER_INBOX', 'SECRET_OWNER_SPEECH', 'closingFeedback', 'openingBriefing', 'costRatio', 'minijob'];
+  const check = (label, json) => { const t = JSON.stringify(json); for (const x of SECRETS) assert.ok(!t.includes(x), `${label}: ${x}`); };
+  check('GET /state', (await mia.call('GET', `/api/shops/${shopId}/state`)).json);
+  check('POST /ops', (await mia.call('POST', `/api/shops/${shopId}/ops`, { ops: [{ type: 'note.add', args: { text: '안녕' } }] })).json);
+  check('POST /proposals', (await mia.call('POST', `/api/shops/${shopId}/proposals`, { source: 'voice', intentType: 'stock', payload: { ingredientId: 'ing1', qty: 100, unit: 'g' } })).json);
+  // 시간표·업종 프리셋: 직원은 저장 자체가 403, 동작으로도 못 바꾼다
+  const v = (await own.call('GET', `/api/shops/${shopId}/state`)).json;
+  const put = await mia.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: v.version, state: { ...v.state, settings: { ...v.state.settings, businessPreset: 'cafe', timeBlocks: [] } } });
+  assert.equal(put.status, 403);
+  const after = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state.settings;
+  assert.equal(after.businessPreset, 'restaurant');
+  assert.equal(after.timeBlocks.length, 5);
+  // 사장 전용 경로들
+  for (const p of ['/ledger', '/ledger/verify', '/evidence', '/backups', '/export', '/members', '/ai/usage']) assert.equal((await mia.call('GET', `/api/shops/${shopId}${p}`)).status, 403, p);
+  assert.equal((await mia.call('GET', `/api/shops/${shopId}/reports/month?month=2026-12&format=csv`)).status, 403);
+});
+
+test('점검3 멱등성: 같은 요청 id가 3번 연속 와도 1건만 (직원 동작·찍기·말하기)', async () => {
+  const { env, own, mia, shopId } = await capSetup();
+  const op = { ops: [{ type: 'hygiene.add', args: { device: '냉장고', kind: 'fridge', temp: 5, ok: true } }] };
+  const h0 = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state.hygiene.length;
+  const rs = [];
+  for (let i = 0; i < 3; i += 1) rs.push(await mia.call('POST', `/api/shops/${shopId}/ops`, op, { 'X-Client-Req-Id': 'req_triple01' }));
+  assert.deepEqual(rs.map((r) => r.status), [200, 200, 200]);
+  assert.deepEqual(rs.map((r) => r.headers.get('x-idempotent-replay')), [null, '1', '1']);
+  assert.equal((await own.call('GET', `/api/shops/${shopId}/state`)).json.state.hygiene.length, h0 + 1);
+  let runs = 0;
+  env.AI = { run: async () => { runs += 1; return { text: '우유 2팩 남음' }; } };
+  for (let i = 0; i < 3; i += 1) await mia.call('POST', `/api/shops/${shopId}/captures`, { kind: 'voice', audio: { mime: 'audio/mp4', data: AUDIO } }, { 'X-Client-Req-Id': 'req_triple02' });
+  await waitFor(async () => (await own.call('GET', `/api/shops/${shopId}/state`)).json.state.captureLog.length);
+  assert.equal(runs, 1);
+});
+
+test('점검3 iPhone 녹음 형식: mp4·aac 받음, 큰 모델이 못 풀면 기본 Whisper로 다시', async () => {
+  const { env, own, mia, shopId } = await capSetup();
+  const calls = [];
+  env.AI = { run: async (model, input) => { calls.push(model); if (model.endsWith('large-v3-turbo')) throw new Error('unsupported format'); return { text: '바질 품절' }; } };
+  for (const mime of ['audio/aac', 'audio/mp4;codecs=mp4a.40.2', 'audio/x-m4a']) assert.equal((await mia.call('POST', `/api/shops/${shopId}/captures`, { kind: 'voice', audio: { mime, data: AUDIO } })).status, 202, mime);
+  const st = await waitFor(async () => { const s = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state; return s.captureLog.length >= 3 ? s : null; });
+  assert.ok(st);
+  assert.ok(calls.includes('@cf/openai/whisper'));
+  assert.ok(st.captureLog.every((c) => c.transcript === '바질 품절'));
+  assert.equal((await mia.call('POST', `/api/shops/${shopId}/captures`, { kind: 'voice', audio: { mime: 'video/quicktime', data: AUDIO } })).status, 400);
+});
+
+test('점검6 CSV: 세 문서 모두 맨 앞 UTF-8 BOM(EF BB BF) + 독일어 특수문자·€가 UTF-8 그대로', async () => {
+  const { env, own, mia, shopId } = await setup();
+  await mia.call('POST', `/api/shops/${shopId}/ops`, { ops: [{ type: 'hygiene.add', args: { device: 'Kühlschrank Größe', kind: 'fridge', temp: 4, ok: true } }] });
+  for (const kind of ['hygiene', 'hours', 'month']) {
+    const res = await app.request(`${ORIGIN}/api/shops/${shopId}/reports/${kind}?month=${new Date().toISOString().slice(0, 7)}&format=csv`, { headers: { Cookie: own.cookie } }, env);
+    assert.equal(res.status, 200, kind);
+    assert.match(res.headers.get('content-type'), /text\/csv; charset=utf-8/);
+    const u = new Uint8Array(await res.arrayBuffer());
+    assert.deepEqual([...u.slice(0, 3)], [0xef, 0xbb, 0xbf], `${kind}: BOM`);
+    const txt = new TextDecoder('utf-8').decode(u.slice(3));
+    if (kind !== 'hours') assert.ok(/[äöüß€]/.test(txt), `${kind}: 특수문자`); // 근무시간 문서는 이 가게 데이터에 특수문자가 없을 수 있다
+    assert.ok(!txt.includes('\uFFFD'), `${kind}: 깨진 글자 없음`);
+  }
+});
+
+test('점검6 장부: 1~5단계 동작(제안·바통·시간표 체크·Storno·사장 저장) 뒤에도 위조 검사 통과, 고치면 잡힌다', async () => {
+  const { env, own, mia, shopId } = await setup();
+  await mia.call('POST', `/api/shops/${shopId}/proposals`, { source: 'voice', intentType: 'stock', payload: { ingredientId: 'ing1', qty: 100, unit: 'g' } });
+  await mia.call('POST', `/api/shops/${shopId}/proposals`, { source: 'photo', intentType: 'purchase', payload: { ingredientId: 'ing1', qty: 250, unit: 'g', grossCents: 950, vatRate: 0.07, date: '2026-12-12' } });
+  await mia.call('POST', `/api/shops/${shopId}/ops`, { ops: [{ type: 'handover.add', args: { day: '2026-12-12', items: [{ text: '바질 품절' }] } }, { type: 'rhythm.set', args: { day: '2026-12-12', rid: 'r-open', steps: { 'r-open-temp': 'done' } } }] });
+  const cur = (await own.call('GET', `/api/shops/${shopId}/state`)).json;
+  const { stornoPurchase } = await import('../../app/src/core/storno.js');
+  const { decideProposal } = await import('../../app/src/core/proposals.js');
+  let s = stornoPurchase(cur.state, 'ing1', 'p1', { at: '2026-12-12T12:00:00Z', by: '루크', reason: '잘못 입력' });
+  s = decideProposal(normalize(s), s.proposals.find((p) => p.intentType === 'purchase').id, { ok: true, by: '루크', at: '2026-12-12T12:01:00Z' }).state;
+  assert.equal((await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: cur.version, state: s })).status, 200);
+  const v = await own.call('GET', `/api/shops/${shopId}/ledger/verify`);
+  assert.equal(v.json.ok, true, JSON.stringify(v.json));
+  assert.ok(v.json.count > 10);
+  const led = JSON.stringify((await own.call('GET', `/api/shops/${shopId}/ledger`)).json);
+  for (const x of ['proposals', 'handovers', 'rhythm', 'stornoOf']) assert.ok(led.includes(x), x);
+  await env.DB.prepare("UPDATE ledger SET after = '\"forged\"' WHERE seq = (SELECT max(seq) FROM ledger WHERE shop_id = ?)").bind(shopId).run();
+  assert.equal((await own.call('GET', `/api/shops/${shopId}/ledger/verify`)).json.ok, false);
+});
+
+test('점검7 개발 모드 잠금: DEV가 없으면 맞는 개발 키를 줘도 화면 링크가 없다 · 마이그레이션의 모든 가게 표는 가게 삭제 때 지운다', async () => {
+  const env = { DB: makeDb(), DEV_KEY: DEVKEY };
+  const c = client(env);
+  assert.equal((await c.call('POST', '/api/auth/request', { email: 'a@b.de', devKey: DEVKEY })).json.devLink, undefined);
+  env.DEV = '0';
+  assert.equal((await c.call('POST', '/api/auth/request', { email: 'a2@b.de', devKey: DEVKEY })).json.devLink, undefined);
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const dir = new URL('../migrations/', import.meta.url);
+  const shopTables = [];
+  for (const f of readdirSync(dir).filter((x) => x.endsWith('.sql'))) {
+    const sql = readFileSync(new URL(f, dir), 'utf8');
+    for (const m of sql.matchAll(/CREATE TABLE (\w+) \(([\s\S]*?)\n\);/g)) if (/\bshop_id\b/.test(m[2])) shopTables.push(m[1]);
+  }
+  const hk = readFileSync(new URL('../src/housekeep.js', import.meta.url), 'utf8');
+  const listed = (hk.match(/const tables = \[([^\]]*)\]/) || [, ''])[1];
+  for (const t of shopTables.filter((x) => x !== 'shops')) assert.ok(listed.includes(`'${t}'`), `purgeShop에 ${t} 없음`);
 });

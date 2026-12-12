@@ -1,5 +1,6 @@
 // 시간대별 운영: '지금' 맨 위 블록 카드 + 사장용 '시간대별 운영 설정' 화면
-import { esc, hhmm } from '../dom.js';
+import { esc, hhmm, shopClock } from '../dom.js';
+import { shopDay } from '../../core/clock.js';
 import { icon } from '../icons.js';
 import { T } from '../i18n.js';
 import { matchBlock, nextBlock, visibleBlock, itemDone, blockProgress, toMin, PRESET_KINDS, PRESET_LABEL, BLOCK_MODES, BLOCK_TARGETS } from '../../rhythm/blocks.js';
@@ -9,7 +10,8 @@ const MODE_KO = { routine: '루틴', peak: '피크', closing: '마감' };
 const TARGET_KO = { all: '전체', owner: '사장', staff: '직원' };
 const LINK_KO = { get temp() { return T('온도 적기', 'Temperatur'); }, get cash() { return T('현금 세기', 'Kasse zählen'); }, get delivery() { return T('납품 받기', 'Lieferung'); }, get stock() { return T('재고 남기기', 'Bestand'); } };
 const isOwnerView = (ctx) => (ctx.ui.web ? ctx.ui.web.role === 'owner' : true);
-export const nowMinutes = (date = new Date()) => date.getHours() * 60 + date.getMinutes();
+// 가게(베를린) 시각의 분 — 휴대폰 시간대와 무관
+export const nowMinutes = (date = new Date()) => { const c = shopClock(date); return c.hour * 60 + c.minute; };
 
 // 지금 블록 (보는 사람 기준으로 거른 것)
 export function currentBlock(ctx, minutes = ctx.ui.nowMin ?? nowMinutes()) {
@@ -27,7 +29,7 @@ export function urgentAlerts(ctx) {
     const f = staffing(s, day);
     if (f && !f.closed && f.st === 'short') out.push(T(`오늘 인원 모자람: ${f.rows.filter((r) => r.st === 'short').map((r) => `${r.tpl.label} ${r.short}명`).join(' · ')}`, 'Heute zu wenig Personal'));
   }
-  const badTemp = (s.hygiene || []).filter((h) => String(h.at).slice(0, 10) === day && h.ok === false && !h.action);
+  const badTemp = (s.hygiene || []).filter((h) => shopDay(h.at) === day && h.ok === false && !h.action);
   if (badTemp.length) out.push(T(`온도 기준 벗어남 ${badTemp.length}건 · 조치를 적어 주세요`, `Temperatur außerhalb: ${badTemp.length}`));
   const outN = Object.values(s.stock || {}).filter((v) => v.qty === 0).length;
   if (outN) out.push(T(`다 떨어진 재료 ${outN}개`, `${outN} Artikel leer`));

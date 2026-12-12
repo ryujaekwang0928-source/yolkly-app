@@ -47,8 +47,23 @@ export const SCALE_STEPS = [1, 0.85, 0.72, 0.6];
 
 const blobToB64 = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = no; r.readAsDataURL(blob); });
 
+// 사진 열기: createImageBitmap(방향 옵션) → 옵션 없이 → <img> 순서로. 셋 다 안 되면 'photo' 오류(화면은 안내만, 멈추지 않음)
+export async function loadImage(file) {
+  if (typeof createImageBitmap === 'function') {
+    try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { /* 옵션을 모르는 Safari */ }
+    try { return await createImageBitmap(file); } catch { /* 아래 */ }
+  }
+  if (typeof Image !== 'function' || typeof URL === 'undefined') throw Object.assign(new Error('photo'), { code: 'photo' });
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('photo')); i.src = url; });
+    return { width: img.naturalWidth, height: img.naturalHeight, src: img, close() {} };
+  } catch { throw Object.assign(new Error('photo'), { code: 'photo' }); } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+}
+
 export async function compressPhoto(file, { maxW = PHOTO_MAX_W, maxBytes = PHOTO_MAX_BYTES } = {}) {
-  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const bmp = await loadImage(file);
+  if (!(bmp.width > 0 && bmp.height > 0)) throw Object.assign(new Error('photo'), { code: 'photo' });
   const base = fitSize(bmp.width, bmp.height, maxW);
   let best = null;
   for (const sc of SCALE_STEPS) {
@@ -57,7 +72,8 @@ export async function compressPhoto(file, { maxW = PHOTO_MAX_W, maxBytes = PHOTO
     const cv = document.createElement('canvas');
     cv.width = w; cv.height = h;
     const g = cv.getContext('2d', { willReadFrequently: true });
-    g.drawImage(bmp, 0, 0, w, h);
+    if (!g) throw Object.assign(new Error('photo'), { code: 'photo' });
+    g.drawImage(bmp.src || bmp, 0, 0, w, h);
     const img = g.getImageData(0, 0, w, h);
     grayContrast(img.data);
     g.putImageData(img, 0, 0);
@@ -73,8 +89,10 @@ export async function compressPhoto(file, { maxW = PHOTO_MAX_W, maxBytes = PHOTO
   throw Object.assign(new Error('too-big'), { code: 'too-big' });
 }
 
+// iPhone Safari는 webm을 못 쓰는 버전이 있다 → mp4(AAC)·aac를 차례로. 지원 여부는 MediaRecorder.isTypeSupported로 묻는다
+export const AUDIO_CANDIDATES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/aac', 'audio/ogg;codecs=opus'];
 export function pickAudioType(isSupported) {
-  for (const t of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']) if (isSupported(t)) return t;
+  for (const t of AUDIO_CANDIDATES) { try { if (isSupported(t)) return t; } catch { /* 묻는 것 자체가 실패하면 다음 */ } }
   return '';
 }
 export const canRecord = () => typeof window !== 'undefined' && typeof window.MediaRecorder === 'function' && Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);

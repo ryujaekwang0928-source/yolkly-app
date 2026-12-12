@@ -1,5 +1,5 @@
 // 앱의 뼈대: 상태, 저장, 화면 전환, 이벤트.
-import { esc, bang, acc, carousel, openKeys, trackAccordions, todayIso, koDate, daysBetween, dday, hhmm, localDay } from './dom.js';
+import { esc, bang, acc, carousel, openKeys, trackAccordions, todayIso, koDate, daysBetween, dday, hhmm, localDay, shopHour } from './dom.js';
 import { icon } from './icons.js';
 import { mountOrbit } from './orbit.js';
 import { costView, newMenuDraft, menuEditorHtml, saveMenuDraft, newIngDraft, ingEditorHtml, saveIngDraft } from './views/cost.js';
@@ -1295,7 +1295,7 @@ document.body.addEventListener('click', async (e) => {
       const at = new Date().toISOString();
       let next = withLog(clockIn(state, me, at), `${me.name} 출근`, { by: me.name, role: me.role });
       // 오픈 루틴 시간이고 아직 안 했으면: 출근 단계는 끝난 채로 루틴을 이어서 연다 (온도 → 오늘 할 일)
-      const cur = currentRitual(next, ctx.today, new Date().getHours());
+      const cur = currentRitual(next, ctx.today, shopHour());
       if (cur === 'open') {
         state = next;
         const steps = RITUALS.open.steps;
@@ -2284,14 +2284,14 @@ function runAgents() {
   // 저장소에서 진짜 기록을 다 받아온 뒤에만 돈다 (2026-12-07 사고: 빈 상태가 기록을 덮어씀)
   if (ui.demo || !ui.ready || ui.inStart || agentBusy || !state || !state.profile || route() === 'start' || !hasContent(state)) return;
   if (activeMember(state).role !== 'owner') return;
-  const due = dueAgents(state, ctx.today, new Date().getHours());
+  const due = dueAgents(state, ctx.today, shopHour());
   if (!due.length) return;
   agentBusy = true;
   setTimeout(() => {
     agentBusy = false;
     const at = new Date().toISOString();
     const t0 = performance.now();
-    const fresh = dueAgents(state, ctx.today, new Date().getHours()).map((r) => ({ ...r, meta: { ...(r.meta || {}), ms: Math.round(performance.now() - t0) } }));
+    const fresh = dueAgents(state, ctx.today, shopHour()).map((r) => ({ ...r, meta: { ...(r.meta || {}), ms: Math.round(performance.now() - t0) } }));
     if (!fresh.length) return;
     ctx.commit(applyAgentRuns(state, fresh, at));
   }, 0);

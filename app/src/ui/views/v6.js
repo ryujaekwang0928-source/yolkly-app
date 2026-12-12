@@ -1,7 +1,7 @@
 // v6 "한 문": 탭 넷 + 가운데 남기기 하나 (설계기준 v6.0 §2)
 // 사장: 지금 · 승인 · 기록 · 가게  /  직원: 지금 · 근무 · 맡은 일 · 나
 // 화면은 지금 할 것 하나를 가장 크게. 나머지는 한 번 누르면 나온다.
-import { esc, hhmm, koDate, localDay } from '../dom.js';
+import { esc, hhmm, koDate, localDay, shopHour } from '../dom.js';
 import { icon, fi } from '../icons.js';
 import { flowSection } from './flow.js';
 import { menuEconomics, indexById, vatModeOf } from '../../core/cost.js';
@@ -330,7 +330,7 @@ export function placeOnboard(ctx) {
 }
 
 // 지금 시각 (테스트는 ctx.hour 로 고정)
-const hourOf = (ctx) => (Number.isInteger(ctx && ctx.hour) ? ctx.hour : new Date().getHours());
+const hourOf = (ctx) => (Number.isInteger(ctx && ctx.hour) ? ctx.hour : shopHour());
 
 // ── 다가오는 공휴일 (주·도시 기준, 2주 안) ──
 export function holidayNotice(ctx) {

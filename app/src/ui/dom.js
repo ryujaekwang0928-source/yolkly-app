@@ -49,9 +49,10 @@ export function trackAccordions(root) {
 }
 
 const pad = (n) => String(n).padStart(2, '0');
-export function todayIso(d = new Date()) {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
+import { shopClock, SHOP_TZ } from '../core/clock.js';
+export { shopClock, SHOP_TZ };
+export function todayIso(d = new Date()) { return shopClock(d).day; }
+export const shopHour = (d = new Date()) => shopClock(d).hour;
 export function daysBetween(aIso, bIso) {
   const [ay, am, ad] = aIso.split('-').map(Number);
   const [by, bm, bd] = bIso.split('-').map(Number);
@@ -86,10 +87,11 @@ export function carousel(id, slides, { start = 0, sync = '', label = '' } = {}) 
 export function localDay(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return String(iso || '').slice(0, 10);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return shopClock(d).day; // 가게(베를린) 날짜
 }
 export function hhmm(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return String(iso || '').slice(11, 16);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const c = shopClock(d); // 가게(베를린) 시각
+  return `${String(c.hour).padStart(2, '0')}:${String(c.minute).padStart(2, '0')}`;
 }

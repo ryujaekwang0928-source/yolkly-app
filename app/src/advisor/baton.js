@@ -6,6 +6,7 @@
 // - 직원용 결과는 직원 화면 상태(perm.js 허용 목록)만으로도 만들 수 있게, 돈·결근 사유를 읽지 않는다.
 // 저장되는 것은 사람이 남긴 바통 메모(state.handovers)뿐. 피드백·브리핑은 볼 때마다 그때 기록으로 다시 만든다 (오래된 숫자가 남지 않게).
 import { splitSegments } from '../inbox/parse.js';
+import { shopDay } from '../core/clock.js';
 import { effectiveCash } from '../core/storno.js';
 import { menuEconomics, indexById, vatModeOf } from '../core/cost.js';
 import { pendingAll } from '../core/proposals.js';
@@ -54,7 +55,7 @@ export function pendingCount(s) {
     + (s.ideas || []).filter((i) => i.status === 'new').length;
 }
 
-const sameDay = (iso, day) => typeof iso === 'string' && iso.slice(0, 10) === day;
+const sameDay = (iso, day) => shopDay(iso) === day; // 가게(베를린) 날짜
 
 // ── 마감 피드백 ──
 export function closingFeedback(s, day, viewer) {
@@ -92,7 +93,7 @@ export function openingBriefing(s, day, viewer) {
   const ids = new Set(slotsToday.map((x) => x.id));
   const nameOf = (id) => ((s.team || []).find((m) => m.id === id) || {}).name || '?';
   const shift = [
-    ...(s.swaps || []).filter((w) => ids.has(w.slotId) && ['asked', 'accepted', 'approved'].includes(w.status) && (w.decidedAt || w.at || '').slice(0, 10) >= prevDay(day, 2))
+    ...(s.swaps || []).filter((w) => ids.has(w.slotId) && ['asked', 'accepted', 'approved'].includes(w.status) && shopDay(w.decidedAt || w.at || '') >= prevDay(day, 2))
       .map((w) => ({ kind: w.kind, status: w.status, from: nameOf(w.from), to: w.taker ? nameOf(w.taker) : w.to ? nameOf(w.to) : '' })),
     ...(s.leaves || []).filter((l) => l.status === 'approved' && l.from <= day && l.to >= day).map((l) => ({ kind: 'leave', status: 'approved', from: nameOf(l.memberId), to: '' })),
   ];
