@@ -80,3 +80,15 @@ test('사진 열기 폴백: 방향 옵션 실패 → 옵션 없이 → 그래도
     await assert.rejects(loadImage({}), (e) => e.code === 'photo'); // Image가 없는 환경: 오류로 끝난다
   } finally { delete globalThis.createImageBitmap; }
 });
+
+test('막다른 화면 없음: 앱 안 링크는 새 창·날 CSV로 내보내지 않고, 법률 문서엔 앱으로 돌아가는 줄이 있다', async () => {
+  const src = ['views/v6.js', 'views/auth.js', 'app.js'].map((f) => readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8')).join('\n');
+  assert.ok(!/reports\/[^"]*"[^>]*target="_blank"/.test(src) && !/repLink\([^)]*\)}" target="_blank"/.test(src), '보고서를 새 창으로 열지 않는다');
+  assert.ok(!/format=csv'\)}" download/.test(src), 'CSV를 날 화면으로 열지 않는다');
+  assert.ok(!/href="\/(datenschutz|impressum)" target="_blank"/.test(src));
+  assert.match(src, /a\[data-csv\]/);
+  for (const f of ['datenschutz', 'impressum']) {
+    const h = readFileSync(new URL(`../public/${f}.html`, import.meta.url), 'utf8');
+    assert.match(h, /<nav class="backbar"><a href="\/"[^\n]*">← Yolkly · 앱으로 돌아가기<\/a><\/nav>/, f);
+  }
+});

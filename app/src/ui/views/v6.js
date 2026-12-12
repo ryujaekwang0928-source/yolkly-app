@@ -484,7 +484,7 @@ function exportBlock(ctx) {
   const m = ctx.ui.repMonth || monthOpts(ctx.today)[1];
   const pick = `<label class="field rep-m"><span>달</span><select class="in" data-rep-month>${monthOpts(ctx.today).map((x) => `<option value="${x}"${x === m ? ' selected' : ''}>${monthLabel(x)}</option>`).join('')}</select></label>`;
   const row = (kind, title, who, why) => `<li class="rep"><div><p class="ob-t">${title}</p><p class="ob-sub">${who} · ${why}</p></div>
-    <div class="rep-a"><a class="btn small" href="${repLink(ctx, kind, m)}" target="_blank" rel="noopener">보기·인쇄</a><a class="btn small ghost" href="${repLink(ctx, kind, m, '&format=csv')}" download>CSV</a></div></li>`;
+    <div class="rep-a"><a class="btn small" href="${repLink(ctx, kind, m, '&back=records')}">보기·인쇄</a><a class="btn small ghost" href="${repLink(ctx, kind, m, '&format=csv')}" data-csv>CSV</a></div></li>`;
   return `<section class="band"><h2 class="tb-h">바깥으로 꺼내기</h2>
     <p class="muted small">검사·세무사·직원에게 그대로 건넬 수 있는 독일어 문서예요. 인쇄 화면에서 PDF로 저장할 수 있어요. 지금 상태에서 밀려난 옛 기록도 변경 기록에서 찾아 넣어요.</p>
     ${pick}<ul class="reps">
@@ -498,7 +498,7 @@ export function myHoursBlock(ctx) {
   const m = ctx.ui.repMonth || monthOpts(ctx.today)[0];
   return `<section class="band"><h2 class="tb-h">${T('내 근무시간 기록', 'Meine Arbeitszeiten')}</h2>
     <label class="field rep-m"><span>${T('달', 'Monat')}</span><select class="in" data-rep-month>${monthOpts(ctx.today, 6).map((x) => `<option value="${x}"${x === m ? ' selected' : ''}>${monthLabel(x)}</option>`).join('')}</select></label>
-    <div class="rep-a"><a class="btn small" href="${repLink(ctx, 'hours', m)}" target="_blank" rel="noopener">${T('보기·인쇄', 'Ansehen · Drucken')}</a><a class="btn small ghost" href="${repLink(ctx, 'hours', m, '&format=csv')}" download>CSV</a></div>
+    <div class="rep-a"><a class="btn small" href="${repLink(ctx, 'hours', m, '&back=me')}">${T('보기·인쇄', 'Ansehen · Drucken')}</a><a class="btn small ghost" href="${repLink(ctx, 'hours', m, '&format=csv')}" data-csv>CSV</a></div>
     <p class="muted small">${T('출퇴근을 누른 기록 그대로예요. 문서는 독일어로 나와요.', 'Genau so, wie du ein- und ausgestempelt hast.')}</p></section>`;
 }
 
@@ -558,7 +558,7 @@ function accountBlock(ctx, owner) {
       : '<button class="btn small ghost" data-act="del-ask" data-kind="shop">가게 지우기</button>') : ''}
     ${d === 'acct' ? box('acct', T('계정 지우기', 'Konto löschen'), w.email, owner ? `이 계정(${esc(w.email)})과 로그인·알림 기록이 바로 지워져요. 사장으로 있는 가게가 있으면 가게부터 지워야 해요. 확인을 위해 이메일을 적어 주세요.` : T(`이 계정(${esc(w.email)})과 로그인·알림 기록이 바로 지워져요. 가게 기록에 적힌 내 이름은 사장님 가게에 남아요. 확인을 위해 이메일을 적어 주세요.`, `Dein Konto (${esc(w.email)}) mit Anmeldungen und Mitteilungen wird sofort gelöscht. Dein Name in den Einträgen des Ladens bleibt beim Laden. Zur Bestätigung gib deine E-Mail ein.`))
       : `<button class="btn small ghost" data-act="del-ask" data-kind="acct">${T('계정 지우기', 'Konto löschen')}</button>`}
-    <p class="muted small"><a href="/datenschutz" target="_blank" rel="noopener">${T('개인정보 처리방침', 'Datenschutz')}</a> · <a href="/impressum" target="_blank" rel="noopener">Impressum</a></p></section>`;
+    <p class="muted small"><a href="/datenschutz">${T('개인정보 처리방침', 'Datenschutz')}</a> · <a href="/impressum">Impressum</a></p></section>`;
 }
 
 function pushBlock(ctx) {

@@ -414,8 +414,8 @@ app.get('/api/shops/:shop/reports/:kind', needUser, needMember, async (c) => {
   }
   await sealLedger(c.env.DB, 500);
   const v = await verifyLedger(c.env.DB, shopId);
-  c.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'");
-  return c.html(toHtml(rep, { ledgerOk: v.ok }));
+  c.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'; connect-src 'self'");
+  return c.html(toHtml(rep, { ledgerOk: v.ok, back: c.req.query('back') }));
 });
 
 app.get('/api/shops/:shop/backups', needUser, needMember, only('backups'), async (c) => c.json({ backups: await backups(c.env.DB, c.req.param('shop')) }));

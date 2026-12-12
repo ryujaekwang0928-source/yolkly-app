@@ -1189,3 +1189,17 @@ test('점검7 개발 모드 잠금: DEV가 없으면 맞는 개발 키를 줘도
   const listed = (hk.match(/const tables = \[([^\]]*)\]/) || [, ''])[1];
   for (const t of shopTables.filter((x) => x !== 'shops')) assert.ok(listed.includes(`'${t}'`), `purgeShop에 ${t} 없음`);
 });
+
+test('앱 밖 문서에서도 늘 앱으로 돌아오는 길: 보고서 3종 맨 위 "앱으로" + CSV는 화면을 떠나지 않고 받기', async () => {
+  const { env, own, mia, shopId } = await setup();
+  const m = new Date().toISOString().slice(0, 7);
+  for (const [kind, who, back, want] of [['hygiene', own, 'records', 'records'], ['month', own, 'records', 'records'], ['hours', own, 'evil"><script>', 'records'], ['hours', mia, 'me', 'me']]) {
+    const res = await app.request(`${ORIGIN}/api/shops/${shopId}/reports/${kind}?month=${m}&back=${encodeURIComponent(back)}`, { headers: { Cookie: who.cookie } }, env);
+    assert.equal(res.status, 200, kind);
+    const html = await res.text();
+    assert.ok(html.includes(`<a class="home" href="/#${want}" onclick="ykBack(event)">`), `${kind}: 앱으로 돌아가기`);
+    assert.ok(!html.includes('evil'), '되돌아갈 곳은 정해진 화면만');
+    assert.match(html, /onclick="ykCsv\(event\)">CSV</);
+    assert.match(res.headers.get('content-security-policy'), /connect-src 'self'/); // CSV를 페이지 안에서 받을 수 있게
+  }
+});

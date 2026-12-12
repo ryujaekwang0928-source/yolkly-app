@@ -143,16 +143,22 @@ export function toCsv(rep) {
   }
   return `﻿${lines.map((l) => l.map(csvCell).join(';')).join('\r\n')}\r\n`;
 }
-export function toHtml(rep, { generatedAt = new Date().toISOString(), ledgerOk = null } = {}) {
+// 앱 밖 문서에서 늘 앱으로 돌아오는 길: 이전 화면이 앱이면 뒤로, 새 창이면 앱 화면으로 연다
+export const BACK_ROUTES = ['records', 'me', 'now', 'shop'];
+export const backRoute = (r) => (BACK_ROUTES.includes(r) ? r : 'records');
+export const BACK_SCRIPT = `function ykBack(e){try{if(history.length>1&&document.referrer&&new URL(document.referrer).origin===location.origin){e.preventDefault();history.back();}}catch(x){}}
+async function ykCsv(e){e.preventDefault();var a=e.currentTarget,u=a.href,m=document.getElementById('yk-msg');try{var r=await fetch(u,{credentials:'same-origin'});if(!r.ok)throw new Error(String(r.status));var b=await r.blob();var cd=r.headers.get('Content-Disposition')||'';var n=(cd.match(/filename="([^"]+)"/)||[])[1]||'yolkly.csv';var f=typeof File==='function'?new File([b],n,{type:'text/csv'}):null;if(f&&navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});}catch(x){if(!x||x.name!=='AbortError')throw x;}return;}var o=URL.createObjectURL(b),d=document.createElement('a');d.href=o;d.download=n;document.body.appendChild(d);d.click();setTimeout(function(){URL.revokeObjectURL(o);d.remove();},1500);}catch(x){if(m)m.textContent='CSV konnte nicht geladen werden · CSV를 받지 못했어요';}}`;
+export function toHtml(rep, { generatedAt = new Date().toISOString(), ledgerOk = null, back = 'records' } = {}) {
   const tbl = (sec) => `<h2>${esc(sec.heading)}</h2>${sec.rows.length ? `<table><thead><tr>${sec.columns.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${sec.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody>${sec.foot ? `<tfoot><tr>${sec.foot.map((c) => `<td>${esc(c)}</td>`).join('')}</tr></tfoot>` : ''}</table>` : '<p class="empty">Keine Einträge in diesem Zeitraum.</p>'}${sec.extra ? `<p class="small">${esc(sec.extra)}</p>` : ''}`;
   return `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(rep.title)} · ${esc(rep.period)} · ${esc(rep.shop)}</title>
 <style>@page{size:A4;margin:14mm}body{font:12px/1.45 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#111;margin:0;padding:16px;max-width:900px}
 header{border-bottom:2px solid #111;padding-bottom:8px;margin-bottom:12px}h1{font-size:18px;margin:0}h2{font-size:14px;margin:18px 0 6px}.meta{color:#444}
 table{border-collapse:collapse;width:100%;font-size:11px}th,td{border:1px solid #bbb;padding:4px 6px;text-align:left;vertical-align:top}th{background:#f2f2f2}tfoot td{font-weight:700;background:#fafafa}
 .small{font-size:11px;color:#444}.empty{color:#666;font-style:italic}.sum{margin:6px 0}.sig{display:flex;gap:40px;margin-top:36px}.sig div{flex:1;border-top:1px solid #111;padding-top:4px;font-size:11px}
-.bar{position:sticky;top:0;background:#fff;padding:8px 0;margin-bottom:8px;display:flex;gap:8px}.bar button,.bar a{font:inherit;font-size:13px;padding:8px 12px;border:1px solid #111;border-radius:8px;background:#111;color:#fff;text-decoration:none}.bar a{background:#fff;color:#111}
+.bar{position:sticky;top:0;background:#fff;padding:8px 0;margin-bottom:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;z-index:2}.bar .home{font-weight:700}#yk-msg{font-size:12px;color:#a00}.bar button,.bar a{font:inherit;font-size:13px;padding:8px 12px;border:1px solid #111;border-radius:8px;background:#111;color:#fff;text-decoration:none}.bar a{background:#fff;color:#111}
 @media print{.bar{display:none}body{padding:0}}</style></head><body>
-<div class="bar"><button type="button" onclick="window.print()">Drucken / als PDF</button><a href="?${esc(new URLSearchParams({ month: rep.monthKey || '', format: 'csv', ...(rep.member ? { member: rep.member } : {}) }))}">CSV</a></div>
+<div class="bar"><a class="home" href="/#${backRoute(back)}" onclick="ykBack(event)">← Yolkly · 앱으로</a><button type="button" onclick="window.print()">Drucken / als PDF</button><a href="?${esc(new URLSearchParams({ month: rep.monthKey || '', format: 'csv', ...(rep.member ? { member: rep.member } : {}) }))}" onclick="ykCsv(event)">CSV</a><span id="yk-msg" role="status"></span></div>
+<script>${BACK_SCRIPT}</script>
 <header><h1>${esc(rep.title)}</h1><div class="meta"><b>${esc(rep.shop)}</b>${rep.address ? ` · ${esc(rep.address)}` : ''}<br>Zeitraum: ${esc(rep.period)}</div></header>
 <p class="sum">${rep.summary.map(esc).join(' · ')}</p>
 ${rep.sections.map(tbl).join('')}

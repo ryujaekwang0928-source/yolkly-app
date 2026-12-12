@@ -485,6 +485,26 @@ function fkey(el) {
   const a = [...el.attributes].find((x) => x.name.startsWith('data-') && x.name !== 'data-line');
   return a ? `${line ? line.dataset.line : ''}|${su ? su.dataset.su : ''}|${a.name}=${a.value}` : null;
 }
+// CSV는 화면을 떠나지 않고 받는다: 휴대폰은 공유 시트(파일에 저장·메일), 컴퓨터는 바로 내려받기.
+// 날 CSV 화면으로 넘어가면 홈 화면 앱에선 돌아올 길이 없다.
+async function saveCsv(url) {
+  try {
+    const r = await fetch(url, { credentials: 'same-origin' });
+    if (!r.ok) throw new Error(String(r.status));
+    const blob = await r.blob();
+    const name = ((r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/) || [])[1] || 'yolkly.csv';
+    const file = typeof File === 'function' ? new File([blob], name, { type: 'text/csv' }) : null;
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); } catch (err) { if (!err || err.name !== 'AbortError') throw err; }
+      return;
+    }
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = href; a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(href); a.remove(); }, 1500);
+  } catch { toast(T('CSV를 받지 못했어요. 다시 눌러 주세요.', 'CSV konnte nicht geladen werden.')); }
+}
+
 function renderSheet() {
   const d = ui.sheet;
   if (!d) {
@@ -904,6 +924,8 @@ trackAccordions(document.body);
 window.addEventListener('hashchange', () => { ui.sheet = null; render(); window.scrollTo(0, 0); });
 
 document.body.addEventListener('click', async (e) => {
+  const csv = e.target.closest('a[data-csv]');
+  if (csv) { e.preventDefault(); return saveCsv(csv.href); }
   const t = e.target.closest('[data-ib-rate],[data-ib-pick],[data-ib-kind],[data-ib-step],[data-act],[data-legal],[data-p-bool],[data-p-tri],[data-p-vat],[data-l-prec],[data-d-tax],[data-task],[data-place]');
   if (!t || t.disabled) return;
   if (t.matches('select')) return;

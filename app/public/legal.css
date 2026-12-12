@@ -18,3 +18,7 @@ td, th { border-bottom: 1px solid var(--line); padding: 6px 8px 6px 0; text-alig
 nav.legal { margin-top: 36px; display: flex; gap: 16px; flex-wrap: wrap; }
 a { color: inherit; }
 .todo { background: var(--yolk); color: #1d1b16; padding: 0 4px; border-radius: 3px; }
+
+.backbar { position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line); padding: calc(10px + env(safe-area-inset-top)) 18px 10px; }
+.backbar a { display: inline-block; font-weight: 700; text-decoration: none; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; }
+@media print { .backbar { display: none; } }
