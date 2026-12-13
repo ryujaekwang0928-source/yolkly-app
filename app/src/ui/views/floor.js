@@ -28,7 +28,7 @@ export function floorView(ctx) {
   if (!s.floorMap) return `<section class="band"><p class="muted">${T('집 모드에는 가게 지도가 없어요.', 'Im Haushalt-Modus gibt es keine Karte.')}</p></section>`;
   return `<section class="fl3" id="fl3">
     <div class="fl3-stage">
-      <canvas class="fl3-cv" role="img" aria-label="${T('3D 가게 지도', '3D-Karte des Betriebs')}"></canvas>
+      <canvas class="fl3-cv" style="touch-action:none" role="img" aria-label="${T('3D 가게 지도', '3D-Karte des Betriebs')}"></canvas>
       <div class="fl3-banner" data-fl-banner hidden></div>
       <div class="fl3-cam">
         <button type="button" data-fl="tilt" aria-label="${T('탑뷰와 입체 보기 바꾸기', 'Draufsicht / 3D')}">${T('탑뷰', '2D')}</button>
@@ -559,6 +559,14 @@ export function mountFloor(root, api) {
       st.photo.files = files.slice(0, PHOTO_MAX); paint();
     }
   });
+  // 두 손가락 핀치는 지도 안에서만: 페이지 확대·스크롤로 새지 않게 (iPhone Safari는 gesture* 이벤트로도 확대한다)
+  const stage = root.querySelector('.fl3-stage');
+  const stopTouch = (e) => { if (e.touches && e.touches.length > 1) e.preventDefault(); };
+  const stopGesture = (e) => e.preventDefault();
+  stage.addEventListener('touchstart', stopTouch, { passive: false });
+  stage.addEventListener('touchmove', stopTouch, { passive: false });
+  cv.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false }); // 지도 위 한 손가락도 회전·옮기기 (페이지 스크롤 아님)
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) stage.addEventListener(ev, stopGesture, { passive: false });
   const onResize = () => redraw();
   window.addEventListener('resize', onResize);
   const onVis = () => { if (!document.hidden) redraw(); };
@@ -567,7 +575,7 @@ export function mountFloor(root, api) {
   paint();
   if (st.sheetId && !st.draft) openSheet(st.sheetId);
   redraw();
-  return () => { alive = false; cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', onVis); };
+  return () => { alive = false; cancelAnimationFrame(raf); for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) stage.removeEventListener(ev, stopGesture); window.removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', onVis); };
 }
 
 // 지금 화면의 한 줄 입구: 설비 상태 요약 + 1탭으로 3D 지도

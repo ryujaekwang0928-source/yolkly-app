@@ -1412,7 +1412,9 @@ ul.hol{list-style:none;margin:0;padding:0}ul.hol li{padding:4px 0;font-size:14px
 /* 3D 가게 지도 */
 .fl3{display:flex;flex-direction:column;gap:10px}
 .fl3-stage{position:relative;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:light-dark(#eef1f4,#0b0f14)}
-.fl3-cv{display:block;width:100%;height:min(62vh,520px);touch-action:none;cursor:grab}
+.fl3-cv{display:block;width:100%;height:min(62vh,520px);touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:grab}
+.fl3-stage{touch-action:none;overscroll-behavior:contain}
+.fl3-cam,.fl3-banner{touch-action:manipulation}
 .fl3-cv:active{cursor:grabbing}
 .fl3-cam{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:6px}
 .fl3-cam button{min-width:44px;min-height:40px;border-radius:12px;border:1px solid var(--line);background:light-dark(rgba(255,255,255,.9),rgba(22,27,34,.9));color:var(--ink);font:inherit;font-weight:700;cursor:pointer}

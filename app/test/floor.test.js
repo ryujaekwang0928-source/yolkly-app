@@ -205,3 +205,14 @@ test('3D 투영: 바닥 역투영은 투영의 역 (어느 각도든) · 누른 
   // 먼 것부터 그린다
   for (let i = 1; i < scene.length; i += 1) assert.ok(scene[i - 1].depth >= scene[i].depth);
 });
+
+test('핀치 줌은 지도 안에서만: 캔버스·무대 touch-action:none + iPhone gesture 이벤트 막기', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../src/ui/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.fl3-cv\{[^}]*touch-action:none/);
+  assert.match(css, /\.fl3-stage\{touch-action:none;overscroll-behavior:contain\}/);
+  const js = readFileSync(new URL('../src/ui/views/floor.js', import.meta.url), 'utf8');
+  assert.match(js, /<canvas class="fl3-cv" style="touch-action:none"/);
+  assert.match(js, /'gesturestart', 'gesturechange', 'gestureend'/);
+  assert.match(js, /addEventListener\('touchmove', stopTouch, \{ passive: false \}\)/);
+});
