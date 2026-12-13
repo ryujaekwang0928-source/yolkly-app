@@ -1419,7 +1419,8 @@ ul.hol{list-style:none;margin:0;padding:0}ul.hol li{padding:4px 0;font-size:14px
 .fl3-cam{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:6px}
 .fl3-cam button{min-width:44px;min-height:40px;border-radius:12px;border:1px solid var(--line);background:light-dark(rgba(255,255,255,.9),rgba(22,27,34,.9));color:var(--ink);font:inherit;font-weight:700;cursor:pointer}
 .fl3-banner{position:absolute;left:8px;right:60px;top:8px;padding:8px 12px;border-radius:12px;display:flex;flex-direction:column;gap:6px;background:light-dark(rgba(255,255,255,.92),rgba(22,27,34,.92));font-size:13px;line-height:1.35}
-.fl3-banner[hidden]{display:none}
+.fl3-banner[hidden],.fl3-sheet[hidden]{display:none}
+.fl3-pending{border:1.5px solid var(--amber);border-radius:14px;padding:8px 12px;margin:6px 0}
 .fl3-presets{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
 .fl3-presets .chip{border:1.5px solid var(--line);white-space:nowrap;cursor:pointer;font:inherit;font-size:14px}
 .fl3-presets .chip.on{border-color:var(--ink);font-weight:700}

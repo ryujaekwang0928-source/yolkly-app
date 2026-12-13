@@ -216,3 +216,21 @@ test('핀치 줌은 지도 안에서만: 캔버스·무대 touch-action:none + i
   assert.match(js, /'gesturestart', 'gesturechange', 'gestureend'/);
   assert.match(js, /addEventListener\('touchmove', stopTouch, \{ passive: false \}\)/);
 });
+
+test('보기 ↔ 시뮬레이션 전환: 바꾼 뒤 보기로 갔다가 다시 시뮬레이션을 눌러도 들어간다 (고치던 초안 그대로), 안 바꾼 초안은 버린다', async () => {
+  const { switchMode } = await import('../src/floor/model.js');
+  let made = 0;
+  const fresh = () => { made += 1; return { preset: { id: 'fp_base', items: [], flows: [] }, room: {}, changed: false }; };
+  let st = { mode: 'view', draft: null, sel: '', drawing: null, sheetId: '' };
+  st = switchMode(st, 'sim', fresh); assert.equal(st.mode, 'sim'); assert.equal(made, 1);
+  st = switchMode(st, 'view', fresh); assert.equal(st.mode, 'view'); assert.equal(st.draft, null); // 안 바꿈 → 버림
+  st = switchMode(st, 'sim', fresh); assert.equal(st.mode, 'sim'); assert.equal(made, 2);
+  st.draft.changed = true; st.draft.preset.items.push({ id: 'x' }); st.sel = 'x'; st.drawing = { kind: 'serving', points: [] };
+  for (let i = 0; i < 5; i += 1) {
+    st = switchMode(st, 'view', fresh); assert.equal(st.mode, 'view'); assert.ok(st.draft.changed);
+    assert.equal(st.sel, ''); assert.equal(st.drawing, null);
+    st = switchMode(st, 'sim', fresh); assert.equal(st.mode, 'sim', `${i}번째 다시 시뮬레이션`);
+    assert.equal(st.draft.preset.items.length, 1); // 고치던 것 그대로
+  }
+  assert.equal(made, 2); // 초안을 새로 만들어 덮지 않는다
+});

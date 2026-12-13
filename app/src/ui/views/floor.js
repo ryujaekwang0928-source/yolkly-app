@@ -7,7 +7,7 @@ import { T } from '../i18n.js';
 import { icon } from '../icons.js';
 import {
   ITEM_TYPES, TYPE_KO, TYPE_DE, FLOW_KO, LIMITS, activePreset, newItem, snap, guideFor, itemStatus,
-  savePreset, removePreset, useAsActive, normalizePreset, normalizeRoom, newFloorId,
+  savePreset, removePreset, useAsActive, normalizePreset, normalizeRoom, newFloorId, switchMode,
 } from '../../floor/model.js';
 import { PHOTO_MAX, PHOTO_BYTES, photosToDraft } from '../../floor/vision.js';
 import { camera, project, unproject, buildScene, hitTest, footprint, LIGHT, PITCH, ZOOM, clamp } from '../../floor/project.js';
@@ -61,8 +61,9 @@ export function mountFloor(root, api) {
 
   const fm = () => ctx.state.floorMap;
   const viewPreset = () => activePreset(fm(), st.viewId);
-  const preset = () => (st.draft ? st.draft.preset : viewPreset());
-  const room = () => (st.draft ? st.draft.room : fm().room);
+  const simOn = () => st.mode === 'sim' && Boolean(st.draft);
+  const preset = () => (simOn() ? st.draft.preset : viewPreset());
+  const room = () => (simOn() ? st.draft.room : fm().room);
   if (!fm().presets.some((p) => p.id === st.viewId)) st.viewId = fm().activePresetId;
   const statusOf = () => {
     if (statusCache) return statusCache;
@@ -380,8 +381,8 @@ export function mountFloor(root, api) {
   function paintBanner() {
     let msg = '';
     if (st.drawing) msg = `${T(`바닥을 차례로 눌러 ${FLOW_KO[st.drawing.kind]} 동선을 그리세요`, 'Tippe nacheinander auf den Boden')} · ${st.drawing.points.length}/${LIMITS.points}`;
-    else if (st.draft && st.draft.source === 'photo') msg = T('AI가 사진으로 만든 초안이에요. 틀어진 가구만 손가락으로 옮긴 뒤 저장하세요.', 'Entwurf aus Fotos. Verschiebe, was nicht stimmt, und speichere.');
-    else if (st.draft && st.draft.source === 'template') msg = T('사진으로 만들지 못해 업종 기본 배치에서 시작해요. 손으로 옮겨 맞춰 주세요.', 'Aus den Fotos ließ sich nichts lesen – Start mit der Standardvorlage.');
+    else if (simOn() && st.draft.source === 'photo') msg = T('AI가 사진으로 만든 초안이에요. 틀어진 가구만 손가락으로 옮긴 뒤 저장하세요.', 'Entwurf aus Fotos. Verschiebe, was nicht stimmt, und speichere.');
+    else if (simOn() && st.draft.source === 'template') msg = T('사진으로 만들지 못해 업종 기본 배치에서 시작해요. 손으로 옮겨 맞춰 주세요.', 'Aus den Fotos ließ sich nichts lesen – Start mit der Standardvorlage.');
     banner.hidden = !msg;
     // 그리는 중에는 지도 위에서 바로 끝낼 수 있게 (아래로 내려가지 않아도)
     banner.innerHTML = esc(msg) + (st.drawing ? `<span class="row-actions"><button type="button" class="btn small primary" data-fl="draw-done" ${st.drawing.points.length < 2 ? 'disabled' : ''}>${T('완료', 'Fertig')}</button><button type="button" class="btn small" data-fl="draw-undo" ${st.drawing.points.length ? '' : 'disabled'}>${T('점 빼기', 'Zurück')}</button><button type="button" class="btn small ghost" data-fl="draw-cancel">${T('그만', 'Abbrechen')}</button></span>` : '');
@@ -392,7 +393,7 @@ export function mountFloor(root, api) {
     const f = fm();
     const s = ctx.state;
     const p = preset();
-    const chips = st.draft
+    const chips = simOn()
       ? `<span class="chip on">${esc(p.name)}${st.draft.isNew ? ` · ${T('새 배치', 'neu')}` : ''}</span>`
       : f.presets.map((x) => `<button type="button" class="chip${x.id === st.viewId ? ' on' : ''}" data-fl="view-preset" data-id="${esc(x.id)}" aria-pressed="${x.id === st.viewId}">${esc(x.name)}${x.id === f.activePresetId ? ` <span class="muted small">${T('지금', 'aktiv')}</span>` : ''}</button>`).join('');
     const seg = `<div class="seg" role="group" aria-label="${T('모드', 'Modus')}">
@@ -403,7 +404,8 @@ export function mountFloor(root, api) {
       const stat = statusOf();
       const equip = p.items.filter((x) => x.type !== 'wall' && x.type !== 'table');
       const chip = (s0) => [s0.ring === 'ok' ? '🟢' : s0.ring === 'alert' ? '🔴' : s0.ring === 'none' ? '⚪' : '', s0.badge ? '🟡' : '', s0.pins && s0.pins.length ? '📌' : ''].join('');
-      body = `
+      const pending = st.draft && st.draft.changed ? `<div class="fl3-pending"><p class="small"><b>${T('저장하지 않은 시뮬레이션이 있어요', 'Ungespeicherte Simulation')}</b> · ${esc(st.draft.preset.name)}</p><div class="row-actions">${btn('mode', T('이어서 하기', 'Weitermachen'), 'data-v="sim"', 'btn small primary')}${btn('cancel', T('버리기', 'Verwerfen'), '', 'btn small ghost')}</div></div>` : '';
+      body = `${pending}
         ${api.owner && st.viewId !== f.activePresetId ? `<p>${btn('use-active', T('이 배치를 지금 쓰는 배치로', 'Diese Aufstellung verwenden'))}</p>` : ''}
         <p class="small muted fl3-legend">🟢 ${T('온도 정상', 'ok')} · 🔴 ${T('기준 벗어남', 'außerhalb')} · ⚪ ${T('오늘 미기록', 'offen')} · 🟡 ${T('재고', 'Bestand')} · 📌 ${T('어제 마감 메모', 'Übergabe')} · <span style="color:#3b82f6">━</span> ${T('서빙', 'Service')} · <span style="color:#f58c1e">━</span> ${T('퇴식', 'Abräumen')}</p>
         <ul class="fl3-list">${equip.map((x) => `<li><button type="button" data-fl="open" data-id="${esc(x.id)}"><span>${esc(x.label)}</span><span class="muted small">${esc(typeName(x.type))}</span><span class="fl3-chip">${chip(stat[x.id] || {})}</span></button></li>`).join('')}</ul>
@@ -436,9 +438,10 @@ export function mountFloor(root, api) {
         </div>` : `<p class="small muted">${T('연습용 시뮬레이션이에요. 바꾼 배치는 이 화면에만 있고 저장되지 않아요 (저장은 사장님만).', 'Nur zum Ausprobieren – wird nicht gespeichert.')}</p><p>${btn('cancel', T('처음대로', 'Zurücksetzen'), '', 'btn ghost')}</p>`}`;
     }
     panel.innerHTML = `<div class="fl3-presets">${chips}</div><div class="fl3-modes">${seg}</div>${body}`;
-    const tilt = root.querySelector('[data-fl="tilt"]');
-    if (tilt) tilt.textContent = st.pitch > 80 ? T('입체', '3D') : T('탑뷰', '2D');
+    tiltLabel();
   }
+  // 탑뷰/입체 버튼 글자만 바꾼다 (아래 패널을 다시 그리지 않아 누르던 버튼이 사라지지 않게)
+  function tiltLabel() { const tilt = root.querySelector('[data-fl="tilt"]'); if (tilt && alive) tilt.textContent = st.pitch > 80 ? T('입체', '3D') : T('탑뷰', '2D'); }
   function photoBlock() {
     const ph = st.photo;
     if (!ph) return `<p>${btn('photo-open', `📷 ${T('실제 공간 사진으로 3D 지도 만들기', 'Karte aus Fotos erstellen')}`, '', 'btn')}</p>`;
@@ -497,15 +500,19 @@ export function mountFloor(root, api) {
     const it = st.sel ? itemById(st.sel) : null;
     const touch = () => { if (st.draft) st.draft.changed = true; dirty(); paint(); redraw(); };
     switch (k) {
-      case 'tilt': tweenTo({ pitch: st.pitch > 80 ? PITCH.tilt : PITCH.top }); setTimeout(paint, 450); return;
+      case 'tilt': tweenTo({ pitch: st.pitch > 80 ? PITCH.tilt : PITCH.top }); setTimeout(tiltLabel, 450); return;
       case 'zoom': tweenTo({ zoom: clamp(st.zoom * (Number(b.dataset.v) > 0 ? 1.25 : 0.8), ZOOM.min, ZOOM.max) }); return;
-      case 'reset': tweenTo({ yaw: -28, pitch: PITCH.tilt, zoom: 1.25 }); setTimeout(paint, 450); return;
+      case 'reset': tweenTo({ yaw: -28, pitch: PITCH.tilt, zoom: 1.25 }); setTimeout(tiltLabel, 450); return;
       case 'view-preset': st.viewId = b.dataset.id; closeSheet(); dirty(); paint(); redraw(); return;
       case 'use-active': if (api.owner) { ctx.commit(useAsActive(ctx.state, st.viewId)); api.toast(T('이 배치를 지금 쓰는 배치로 바꿨어요.', 'Aufstellung aktiv.')); } return;
-      case 'mode':
-        if (b.dataset.v === 'sim') { if (!st.draft) startDraft(); setTimeout(toStage, 0); } else { st.mode = 'view'; st.drawing = null; st.sel = ''; if (st.draft && !st.draft.changed) st.draft = null; }
-        dirty(); paint(); redraw(); return;
-      case 'sim-start': startDraft(); paint(); redraw(); return;
+      case 'mode': {
+        const next = switchMode(st, b.dataset.v === 'sim' ? 'sim' : 'view', () => ({ preset: clone(viewPreset()), room: clone(fm().room), source: 'edit', isNew: false, changed: false }));
+        Object.assign(st, next);
+        closeSheet(); dirty(); paint(); redraw();
+        if (st.mode === 'sim') setTimeout(toStage, 0);
+        return;
+      }
+      case 'sim-start': Object.assign(st, switchMode(st, 'sim', () => ({ preset: clone(viewPreset()), room: clone(fm().room), source: 'edit', isNew: false, changed: false }))); dirty(); paint(); redraw(); return;
       case 'open': openSheet(b.dataset.id); return;
       case 'sheet-close': closeSheet(); return;
       case 'rot': if (it) { it.rotation = (it.rotation + 90) % 360; clampItem(it); touch(); } return;
@@ -534,6 +541,7 @@ export function mountFloor(root, api) {
         touch(); return;
       }
       case 'cancel': st.draft = null; st.mode = 'view'; st.sel = ''; st.drawing = null; dirty(); paint(); redraw(); return;
+      case 'noop': return;
       case 'save': if (api.owner && st.draft) commitSave({}); return;
       case 'save-new': if (api.owner && st.draft) commitSave({ asNew: true, name: st.newName.trim() || `${st.draft.preset.name} 2` }); return;
       case 'preset-del':

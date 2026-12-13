@@ -120,3 +120,18 @@ export function removePreset(s, id) {
   return { ...s, floorMap: { ...fm, presets, activePresetId: presets.some((p) => p.id === fm.activePresetId) ? fm.activePresetId : presets[0].id } };
 }
 export const useAsActive = (s, id) => (s.floorMap.presets.some((p) => p.id === id) ? { ...s, floorMap: { ...s.floorMap, activePresetId: id } } : s);
+
+// ── 보기 ↔ 시뮬레이션 전환 (화면 상태만, 순수 함수) ──
+// - 시뮬레이션으로 가면: 고치던 초안이 있으면 그대로 이어서, 없으면 지금 보는 배치를 복사해 새 초안.
+// - 보기로 가면: 바꾼 것이 없는 초안은 버리고, 바꾼 초안은 남겨 둔다 (보기 화면은 저장된 배치를 보여 준다).
+export function switchMode(st, mode, freshDraft) {
+  const out = { ...st, sel: '', drawing: null, sheetId: '' };
+  if (mode === 'sim') {
+    out.mode = 'sim';
+    if (!out.draft) out.draft = freshDraft();
+    return out;
+  }
+  out.mode = 'view';
+  if (out.draft && !out.draft.changed) out.draft = null;
+  return out;
+}
