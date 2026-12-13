@@ -51,6 +51,8 @@ import { emptyState, normalize, DEPARTMENTS, sourceStats, newId, upsertMenu } fr
 import { localRepo, memoryRepo, dbRepo, createSaver, demoSafe, photoStore, hasContent } from '../store/repo.js';
 import { apiFetch, probe, apiRepo, serverSample, pushSupport, pushState, pushOn, pushOff, apiPhotoStore, instaInfo, instaConnect, instaUnlink, instaPost, INSTA_BACK, INSTA_ERR, evidenceUpload, evidenceList, outboxFor, captureCaps, sendCapture, sttLang, setSttLang } from '../store/api.js';
 import { compressPhoto, startRecording, canRecord } from './capture.js';
+import { floorView, mountFloor, floorEntry } from './views/floor.js';
+import { floorStatus } from '../floor/model.js';
 import { captureBar, lastHeard, heardSummary } from './views/capture.js';
 import { blockNow, blocksView, currentBlock } from './views/blocks.js';
 import { checkItem, buildPreset, PRESET_LABEL } from '../rhythm/blocks.js';
@@ -150,7 +152,7 @@ function onStatus(s) {
 }
 
 // ---------- 화면들 ----------
-const ROUTE_TITLE = { marketing: '마케팅', shifts: '근무표', trends: '가게 신문', map: '기록실', stock: '재고·기록', ai: 'AI 참모', prefs: '설정', today: '관제실', cost: '메뉴원가', tax: '세금 루프', admin: '행정·일정', verify: '검증', intake: '구입 증빙', blocks: '시간대별 운영 설정', start: '시작하기' };
+const ROUTE_TITLE = { marketing: '마케팅', shifts: '근무표', trends: '가게 신문', map: '기록실', stock: '재고·기록', ai: 'AI 참모', prefs: '설정', today: '관제실', cost: '메뉴원가', tax: '세금 루프', admin: '행정·일정', verify: '검증', intake: '구입 증빙', blocks: '시간대별 운영 설정', floor: '3D 가게 지도', start: '시작하기' };
 const DEPT_ROUTE = { marketing: 'marketing', stock: 'stock', control: 'today', cost: 'cost', tax: 'tax', admin: 'admin', verify: 'verify', intake: 'intake', ai: 'ai' };
 
 // 세금·행정 일정을 하나로 모은 "다가오는 일"
@@ -319,6 +321,7 @@ function render() {
   else if (r === 'ai') { model = advisorModel(ctx); body = advisorView(ctx, model); }
   else if (r === 'prefs') body = prefsView(ctx);
   else if (r === 'blocks') body = blocksView(ctx);
+  else if (r === 'floor') body = floorView(ctx);
   else if (r === 'start') body = startView();
   else { r = 'now'; body = nowBody(); }
   const TAB_TITLE = Object.fromEntries([...OWNER_TABS, ...STAFF_TABS].map(([id, l]) => [id, owner ? l : tabLabel(id, l)]));
@@ -337,6 +340,10 @@ function render() {
   renderSheet();
   wireCarousels(app);
   wireStack(app);
+  if (r === 'floor' && state.floorMap) {
+    const el = app.querySelector('#fl3');
+    if (el) ui.unmount = mountFloor(el, { ctx, owner, toast, ai: sample, compressPhoto, canPhotos: () => Boolean(ui.web && ui.caps && ui.caps.photo && sample) });
+  }
   if (model && sample && !ui.briefBusy && state.advisor.key !== model.key && !ui.briefTried.has(model.key)) runBrief(model, false);
 }
 
@@ -436,7 +443,7 @@ function nowBody() {
   const peak = Boolean(b && b.mode === 'peak' && ui.peakOpen !== b.id);
   if (peak) return blockNow(ctx, { peakCollapsed: true }) + captureBar(ctx, { big: true });
   loadAcks();
-  return batonCards(ctx) + blockNow(ctx) + nowView(ctx) + captureBar(ctx);
+  return batonCards(ctx) + blockNow(ctx) + (state.floorMap ? floorEntry(ctx, floorStatus(state, ctx.today).counts) : '') + nowView(ctx) + captureBar(ctx);
 }
 // 바통 카드 '확인'은 이 기기에만 남긴다 (누가 읽었는지를 가게에 모으지 않는다 — 기록을 평가에 쓰지 않는다)
 const ackKey = () => `yk-ack:${(ui.web && ui.web.shopId) || 'local'}`;

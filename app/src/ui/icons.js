@@ -41,6 +41,7 @@ const P = {
   h_open: '<path d="M3 18h18M6.5 18a5.5 5.5 0 0 1 11 0"/><path d="M12 4.5v3M5 9l1.8 1.8M19 9l-1.8 1.8"/>',
   h_handover: '<path d="M6.5 7.5h12M15 4l3.5 3.5L15 11M17.5 16.5h-12M9 20l-3.5-3.5L9 13"/>',
   h_close: '<path d="M19 14.5A7.5 7.5 0 1 1 9.5 5a6 6 0 0 0 9.5 9.5z" fill="currentColor" fill-opacity=".15"/>',
+  h_floor: '<path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8z"/><path d="M3.5 12.5L12 17l8.5-4.5M3.5 16.5L12 21l8.5-4.5"/>',
   back: '<path d="M14.5 5.5L8 12l6.5 6.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -67,7 +68,7 @@ export const LINE_COLOR = {
 
 // 기능 → 습관 아이콘. 같은 기능은 어디서나 같은 실루엣 (탭 · 알약 · 승인 카드 · 기록 줄 · 루틴 · 알림)
 export const FEAT = {
-  now: 'h_now', approve: 'h_approve', records: 'h_records', shop: 'h_shop', leave: 'h_leave',
+  floor: 'h_floor', map: 'h_floor', now: 'h_now', approve: 'h_approve', records: 'h_records', shop: 'h_shop', leave: 'h_leave',
   shifts: 'h_shifts', duty: 'h_duty', me: 'h_me',
   money: 'h_money', due: 'h_due', people: 'h_people',
   hygiene: 'h_hygiene', cost: 'h_cost', stock: 'h_stock', tax: 'h_tax', marketing: 'marketing', trends: 'news', mail: 'h_mail', intake: 'intake',

@@ -47,6 +47,12 @@ export const STAFF_FIELDS = {
   // 본인이 보낸 제안의 진행 상태만 (내용은 본인 것이니 그대로, 판정 결과 포함)
   handoverNote: ['id', 'at', 'by', 'role', 'text', 'kind', 'source'],
   captureLog: ['id', 'at', 'actor', 'kind', 'transcript', 'lang', 'group', 'error'],
+  // 3D 가게 지도: 공간·설비·테이블·동선만 (사람 위치 필드는 지도에 아예 없다). 직원은 보기·연습용 시뮬레이션만, 저장은 사장
+  floorRoom: ['width', 'depth', 'wallHeight'],
+  floorPreset: ['id', 'name'],
+  floorItem: ['id', 'type', 'label', 'x', 'y', 'w', 'd', 'h', 'rotation', 'seats', 'linkedEntity', 'guide'],
+  floorFlow: ['id', 'kind', 'label', 'points'],
+  floorNotice: ['day', 'presetName'],
   proposal: ['id', 'clientReqId', 'source', 'actorRole', 'intentType', 'payload', 'engineCheck', 'evidenceId', 'status', 'auto', 'edited', 'group', 'at', 'decidedAt'],
 };
 const F = STAFF_FIELDS;
@@ -104,6 +110,14 @@ export function projectForStaff(s, member) {
     handovers: Object.fromEntries(Object.entries(s.handovers || {}).filter(([d, v]) => isDay(d) && v && Array.isArray(v.notes)).map(([d, v]) => [d, { notes: v.notes.map((n) => pick(n, F.handoverNote)) }])),
     // 내가 찍고 말한 것의 결과만 (무엇으로 들렸는지 확인용)
     captureLog: (s.captureLog || []).filter((x) => x.actor === me).map((x) => ({ ...pick(x, F.captureLog), counts: { proposals: x.counts.proposals, inbox: x.counts.inbox, handover: x.counts.handover } })),
+    floorMap: s.floorMap ? {
+      room: pick(s.floorMap.room, F.floorRoom),
+      activePresetId: s.floorMap.activePresetId,
+      presets: s.floorMap.presets.map((p) => ({ ...pick(p, F.floorPreset),
+        items: p.items.map((x) => ({ ...pick(x, F.floorItem), ...(x.linkedEntity ? { linkedEntity: pick(x.linkedEntity, ['kind', 'refId']) } : {}), ...(x.guide ? { guide: { summary: x.guide.summary, steps: [...x.guide.steps] } } : {}) })),
+        flows: p.flows.map((f) => ({ ...pick(f, F.floorFlow), points: f.points.map((pt) => ({ x: pt.x, y: pt.y })) })) })),
+      notice: s.floorMap.notice ? pick(s.floorMap.notice, F.floorNotice) : null,
+    } : null,
     proposals: s.proposals.filter((x) => x.actor === me).map((x) => ({ ...pick(x, F.proposal), payload: cleanPayload(x.intentType, x.payload), engineCheck: { status: x.engineCheck.status, flags: [...x.engineCheck.flags] } })),
   };
 }
@@ -252,15 +266,17 @@ export function resolveOp(op, member, name) {
 
 export function applyOp(state, rop) {
   const s = normalize(JSON.parse(JSON.stringify(state)));
-  const before = JSON.stringify([s.settings.businessPreset, s.settings.timeBlocks]);
+  const guarded = (x) => JSON.stringify([x.settings.businessPreset, x.settings.timeBlocks, x.floorMap]);
+  const before = guarded(s);
   OPS[rop.type](s, { ...rop.args, id: rop.args.id }, rop.who);
   const out = normalize(s);
-  // 시간표는 사장만: 어떤 동작도 직원 손으로 시간표를 바꾸지 못한다 (기본은 막힘)
-  if (rop.who.role !== 'owner' && JSON.stringify([out.settings.businessPreset, out.settings.timeBlocks]) !== before) throw opError('owner-only');
+  // 시간표·3D 지도는 사장만: 어떤 동작도 직원 손으로 시간표·지도·배치 프리셋·동선을 바꾸지 못한다 (기본은 막힘)
+  if (rop.who.role !== 'owner' && guarded(out) !== before) throw opError('owner-only');
   return out;
 }
 
 // 사장만 하는 일 (직원이 부르면 403)
 // settings.timeBlocks: 시간대별 운영 시간표(프리셋 바꾸기·블록 고치기·켜고 끄기·더하기·지우기)는 사장만 — 사장 저장(state.put)으로만 바뀌고, 직원 동작은 applyOp에서 막는다
-export const OWNER_ONLY = new Set(['settings.timeBlocks', 'state.put', 'invite', 'member.update', 'member.remove', 'export', 'shop.delete', 'backups', 'insta.link', 'ledger', 'reports.owner', 'evidence']);
+// floorMap: 3D 지도·배치 프리셋·동선 저장은 사장만 (사장 저장 state.put으로만, 직원 동작은 applyOp에서 막는다)
+export const OWNER_ONLY = new Set(['settings.timeBlocks', 'floorMap', 'state.put', 'invite', 'member.update', 'member.remove', 'export', 'shop.delete', 'backups', 'insta.link', 'ledger', 'reports.owner', 'evidence']);
 export const can = (member, action) => Boolean(member) && (member.role === 'owner' || !OWNER_ONLY.has(action));

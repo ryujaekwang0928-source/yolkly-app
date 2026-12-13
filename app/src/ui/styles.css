@@ -1409,3 +1409,39 @@ ul.hol{list-style:none;margin:0;padding:0}ul.hol li{padding:4px 0;font-size:14px
 .zt-foot{display:flex;justify-content:flex-end;margin-top:8px}
 .zt-lang{font-size:12px}
 .ap-why.heard{font-style:italic}
+/* 3D 가게 지도 */
+.fl3{display:flex;flex-direction:column;gap:10px}
+.fl3-stage{position:relative;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:light-dark(#eef1f4,#0b0f14)}
+.fl3-cv{display:block;width:100%;height:min(62vh,520px);touch-action:none;cursor:grab}
+.fl3-cv:active{cursor:grabbing}
+.fl3-cam{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:6px}
+.fl3-cam button{min-width:44px;min-height:40px;border-radius:12px;border:1px solid var(--line);background:light-dark(rgba(255,255,255,.9),rgba(22,27,34,.9));color:var(--ink);font:inherit;font-weight:700;cursor:pointer}
+.fl3-banner{position:absolute;left:8px;right:60px;top:8px;padding:8px 12px;border-radius:12px;display:flex;flex-direction:column;gap:6px;background:light-dark(rgba(255,255,255,.92),rgba(22,27,34,.92));font-size:13px;line-height:1.35}
+.fl3-banner[hidden]{display:none}
+.fl3-presets{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
+.fl3-presets .chip{border:1.5px solid var(--line);white-space:nowrap;cursor:pointer;font:inherit;font-size:14px}
+.fl3-presets .chip.on{border-color:var(--ink);font-weight:700}
+.fl3-modes{margin:8px 0}
+.fl3-panel{background:var(--card);border-radius:16px;padding:12px}
+.fl3-panel .row-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+.fl3-legend{line-height:1.7}
+.fl3-list{list-style:none;margin:6px 0;padding:0;display:grid;gap:6px}
+.fl3-list button{width:100%;display:flex;gap:8px;align-items:center;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.fl3-list .fl3-chip{margin-left:auto}
+.fl3-flows{list-style:none;padding:0;margin:4px 0}
+.fl3-flows li{display:flex;align-items:center;gap:8px;min-height:40px}
+.fl3-save{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+.fl3-save .check{display:flex;gap:8px;align-items:center;min-height:40px}
+.fl3-photo{border:1.5px dashed var(--line);border-radius:14px;padding:10px 12px;margin-top:8px}
+.fl3-sheet{position:fixed;left:0;right:0;bottom:0;z-index:40;display:flex;justify-content:center;pointer-events:none}
+.fl3-sh{pointer-events:auto;width:min(760px,100%);max-height:62vh;overflow:auto;background:var(--card);border-radius:20px 20px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.18);padding:12px 16px calc(16px + env(safe-area-inset-bottom))}
+.fl3-sh header{display:flex;align-items:center;gap:8px}
+.fl3-sh h2{font-size:18px;margin:4px 0;flex:1}
+.fl3-st{list-style:none;padding:0;margin:4px 0 8px;display:grid;gap:4px}
+.fl3-st .bad{color:var(--red);font-weight:600}.fl3-st .ok{color:var(--green)}
+.fl3-guide{margin:4px 0 8px;padding-left:20px}
+.fl3-entry{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--ink)}
+.fl3-entry>span:nth-child(2){display:flex;flex-direction:column;flex:1}
+.fl3-entry .ico{width:28px;height:28px}
+.bt-layout{display:flex;gap:8px;align-items:flex-start;background:var(--warn);border-radius:12px;padding:8px 10px;margin:6px 0}
+.bt-layout .ico{flex:none;width:20px;height:20px}

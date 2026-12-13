@@ -86,7 +86,10 @@ export function openingBriefing(s, day, viewer) {
   const role = viewer.role === 'owner' ? 'owner' : 'staff';
   const ob = openingBlock(s, role);
   const checklist = ob ? ob.items.filter((x) => x.required).map((x) => ({ text: x.text, linkedAction: x.linkedAction || '' })) : [];
-  if (role !== 'owner') return { audience: 'staff', day, baton, block: ob ? { label: ob.label, startTime: ob.startTime } : null, checklist };
+  // 사장이 배치·동선을 바꾸며 '내일 오픈 브리핑에 알리기'를 골랐으면 한 줄 (3D 지도)
+  const n = s.floorMap && s.floorMap.notice;
+  const layout = n && n.day === day ? { presetName: n.presetName, text: `가게 배치/동선이 변경되었습니다(${n.presetName}). 3D 지도를 확인하세요.` } : null;
+  if (role !== 'owner') return { audience: 'staff', day, baton, block: ob ? { label: ob.label, startTime: ob.startTime } : null, checklist, layout };
   const due = deadlines(s, day, 0).map((x) => ({ title: x.title, late: x.late, kind: x.kind }));
   const orders = orderSuggestions(s, day).map((o) => o.name).filter(Boolean);
   const slotsToday = (s.shiftPlan.slots || []).filter((x) => x.day === day);
@@ -98,7 +101,7 @@ export function openingBriefing(s, day, viewer) {
     ...(s.leaves || []).filter((l) => l.status === 'approved' && l.from <= day && l.to >= day).map((l) => ({ kind: 'leave', status: 'approved', from: nameOf(l.memberId), to: '' })),
   ];
   const openSlots = slotsToday.filter((x) => x.open).length;
-  return { audience: 'owner', day, baton, block: ob ? { label: ob.label, startTime: ob.startTime } : null, checklist, due, orders, shift, openSlots };
+  return { audience: 'owner', day, baton, block: ob ? { label: ob.label, startTime: ob.startTime } : null, checklist, due, orders, shift, openSlots, layout };
 }
 
 // AI로 다듬을 때 넘기는 사실 (엔진 숫자만, 직원 메모는 데이터 칸에)
@@ -109,5 +112,6 @@ export function briefingFacts(b) {
     `발주 제안: ${b.orders.length ? b.orders.slice(0, 6).join(', ') : '없음'}`,
     `근무 변동: ${b.shift.length ? b.shift.map((x) => `${x.from}${x.kind === 'leave' ? ' 휴가' : x.kind === 'sick' ? ' 결근' : ` → ${x.to || '?'}`}`).join(', ') : '없음'}${b.openSlots ? ` · 빈 근무 ${b.openSlots}개` : ''}`,
     `어제 마감 메모 ${b.baton.notes.length}개`,
+    ...(b.layout ? [`배치 변경: ${b.layout.presetName}`] : []),
   ].join('\n');
 }

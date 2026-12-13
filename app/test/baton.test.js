@@ -77,7 +77,8 @@ test('오픈 브리핑: 사장은 기한·발주·근무 변동, 직원은 어�
   assert.match(briefingFacts(ob), /발주 제안: .*바질/);
   const staffState = staffProjection(s, { role: 'staff', member_key: 'mb_mia', name: 'Mia', delegated: [] });
   const sb = openingBriefing(staffState, tomorrow, { role: 'staff', name: 'Mia' });
-  assert.deepEqual(Object.keys(sb).sort(), ['audience', 'baton', 'block', 'checklist', 'day']);
+  assert.deepEqual(Object.keys(sb).sort(), ['audience', 'baton', 'block', 'checklist', 'day', 'layout']);
+  assert.equal(sb.layout, null); // 배치 변경 알림이 없는 날
   assert.deepEqual(sb.baton.notes.map((n) => n.text), ['얼음기계 물 샘', '바질 품절']);
   assert.equal(sb.block.label, '오픈');
   assert.ok(sb.checklist.length >= 1);

@@ -42,7 +42,8 @@ function openingCard(ctx, b, v, acked) {
     owner = `${lines ? `<ul class="bt-facts">${lines}</ul>` : '<p class="small muted">오늘 기한·발주 제안·근무 변동이 없어요.</p>'}
       ${ai ? `<p class="bt-ai">${esc(ai.text)}</p>${ai.unverified && ai.unverified.length ? `<p class="small"><span class="stag st-soon">! 가게 숫자에 없는 값: ${esc(ai.unverified.join(', '))}</span></p>` : ''}` : ''}`;
   }
-  return `<section class="band bt-card">${head}${owner}${notes}${list}
+  const layout = b.layout ? `<p class="bt-layout">${icon('h_floor')}<span>${esc(T(b.layout.text, `Einrichtung / Laufwege geändert (${b.layout.presetName}). Bitte die 3D-Karte ansehen.`))} <a href="#floor">${T('3D 지도 열기', '3D-Karte öffnen')}</a></span></p>` : '';
+  return `<section class="band bt-card">${head}${layout}${owner}${notes}${list}
     <div class="row-actions"><button type="button" class="btn primary" data-act="bt-ack" data-card="open">${T('확인했어요', 'Gelesen')}</button>${v.role === 'owner' && ctx.ai && !ctx.ui.obAi ? '<button type="button" class="btn ghost" data-act="ob-ai">AI로 한 문단 요약</button>' : ''}</div></section>`;
 }
 

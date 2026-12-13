@@ -18,6 +18,8 @@ export const AI_TASKS = {
   'photo-post': { model: QUICK, max: 700, who: 'marketing', images: true },
   // 무타자 입력: 말·사진 하나 → 여러 의도 (원시 값만, 숫자 판정은 엔진)
   intents: { model: SMART, max: 2500, who: 'any', images: true },
+  // 3D 가게 지도: 주방·홀 사진 2~4장 → 공간 초안 (사장만, 사진 4장까지). 초안은 사장이 옮겨 보고 저장해야 들어간다
+  floor: { model: SMART, max: 3000, who: 'owner', images: 4 },
 };
 
 export const DAILY = { calls: 80, inputTokens: 400000 };
@@ -33,7 +35,7 @@ export function allowedTask(task, member) {
 }
 
 // 화면이 보낸 입력(문자열 또는 대화 목록)을 Anthropic 메시지 형식으로 다듬는다
-export function buildMessages(input, images = []) {
+export function buildMessages(input, images = [], maxImages = 2) {
   let msgs;
   if (typeof input === 'string') msgs = [{ role: 'user', content: input }];
   else if (Array.isArray(input)) {
@@ -43,7 +45,7 @@ export function buildMessages(input, images = []) {
   } else throw new Error('input');
   if (!msgs.length || msgs[msgs.length - 1].role !== 'user') throw new Error('input');
   if (JSON.stringify(msgs).length > MAX_INPUT_CHARS) throw new Error('too-long');
-  const imgs = (Array.isArray(images) ? images : []).slice(0, 2).map((d) => {
+  const imgs = (Array.isArray(images) ? images : []).slice(0, maxImages).map((d) => {
     const m = typeof d === 'string' && d.match(/^data:(image\/(jpeg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/);
     if (!m || m[3].length > MAX_IMAGE_B64) throw new Error('image');
     return { type: 'image', source: { type: 'base64', media_type: m[1], data: m[3] } };
@@ -84,7 +86,7 @@ export async function runAi(env, db, shopId, member, body, fetcher = fetch) {
   const used = await usageToday(db, shopId);
   if (used.calls >= DAILY.calls || used.inputTokens >= DAILY.inputTokens) return { status: 429, json: { error: 'daily-limit' } };
   let messages;
-  try { messages = buildMessages(body.input, spec.images ? body.images : []); } catch (e) { return { status: 400, json: { error: e.message } }; }
+  try { messages = buildMessages(body.input, spec.images ? body.images : [], typeof spec.images === 'number' ? spec.images : 2); } catch (e) { return { status: 400, json: { error: e.message } }; }
   const r = await fetcher('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },

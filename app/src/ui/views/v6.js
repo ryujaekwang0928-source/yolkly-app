@@ -41,6 +41,7 @@ export const tabLabel = (id, ko) => T(ko, TAB_DE[id] || ko);
 export function tabOf(s, r) {
   const own = tabsFor(s).map((t) => t[0]);
   if (own.includes(r)) return r;
+  if (r === 'floor') return isOwner(s) ? 'shop' : 'now';
   if (!isOwner(s) && r === 'marketing') return 'duty';
   return PARENT[r] || 'now';
 }
@@ -606,6 +607,7 @@ export function shopView(ctx) {
     ${ctx.ui.web ? `<section class="band"><div class="sec-head"><h2 class="tb-h">이 기기의 언어</h2>${langSwitch()}</div><p class="muted small">독일어로 바꾸면 첫 화면과 직원용 화면(근무·휴가·출퇴근·루틴·알림)이 독일어로 나와요. 사장님 화면은 한국어 그대로예요. 직원 휴대폰은 폰 언어를 따라 처음부터 독일어로 열려요.</p></section>` : ''}
     ${ctx.ui.web ? accountBlock(ctx, true) : soonBlock(false)}
     <section class="band"><h2 class="tb-h">더 보기</h2><ul class="areas">
+      ${s.floorMap ? `<li><a class="area" href="#floor"><span class="ar-ic">${fi('floor')}</span><span class="ar-n">3D 가게 지도</span><span class="ar-why">배치 프리셋 ${s.floorMap.presets.length}개 · 설비 상태 · 동선 시뮬레이션</span><span class="ar-go">›</span></a></li>` : ''}
       ${s.profile.kind === 'home' ? '' : `<li><a class="area" href="#blocks"><span class="ar-ic">${fi('now')}</span><span class="ar-n">시간대별 운영 설정</span><span class="ar-why">${esc(PRESET_LABEL[s.settings.businessPreset] || '')} · 시간대 ${(s.settings.timeBlocks || []).length}개 · 지금 화면이 시간에 따라 바뀌어요</span><span class="ar-go">›</span></a></li>`}
       <li><a class="area" href="#verify"><span class="ar-ic">${fi('verify')}</span><span class="ar-n">숫자 검증</span><span class="ar-why">원가 계산이 맞는지 스스로 검산</span><span class="ar-go">›</span></a></li>
       <li><a class="area" href="#prefs"><span class="ar-ic">${fi('prefs')}</span><span class="ar-n">설정</span><span class="ar-why">가게 정보 · 백업 · 내보내기 · AI 일지</span><span class="ar-go">›</span></a></li></ul>

@@ -62,6 +62,7 @@ export function emptyState() {
     proposals: [],
     handovers: {},
     captureLog: [],
+    floorMap: null,
     chat: [],
     advisor: { brief: '', at: null, key: '', unverified: [] },
     updatedAt: null,
@@ -70,6 +71,7 @@ export function emptyState() {
 }
 
 import { PRESET_KINDS, presetFor, normalizeBlocks, buildPreset } from '../rhythm/blocks.js';
+import { normalizeFloorMap } from '../floor/shape.js';
 const num = (x) => (Number.isFinite(x) ? x : null);
 
 // 구입 기록의 금액 (센트, 부호 있음: 크레딧 노트·취소 전표는 마이너스)
@@ -150,6 +152,8 @@ export function normalize(raw) {
   s.settings.businessPreset = PRESET_KINDS.includes(st.businessPreset) ? st.businessPreset : presetFor(s.profile);
   s.settings.timeBlocks = s.profile.kind === 'home' ? [] : normalizeBlocks(st.timeBlocks);
   if (s.profile.kind !== 'home' && !Array.isArray(st.timeBlocks)) s.settings.timeBlocks = buildPreset(s.settings.businessPreset, { openHour: s.settings.openHour, closeHour: s.settings.closeHour });
+  // 3D 가게 지도: 비어 있으면 업종 기본 공간 1개 (30KB 상한은 shape.js)
+  s.floorMap = normalizeFloorMap(raw.floorMap, s.settings.businessPreset, s.profile.kind);
   s.settings.placeSeen = st.placeSeen === true;
   s.settings.holSeen = Array.isArray(st.holSeen) ? st.holSeen.filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(-20) : [];
   s.settings.receipt = Object.fromEntries(Object.entries(st.receipt && typeof st.receipt === 'object' ? st.receipt : {}).filter(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && Number.isFinite(v) && v >= 0 && v <= 2400).slice(-60));

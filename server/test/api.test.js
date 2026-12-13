@@ -1203,3 +1203,67 @@ test('앱 밖 문서에서도 늘 앱으로 돌아오는 길: 보고서 3종 맨
     assert.match(res.headers.get('content-security-policy'), /connect-src 'self'/); // CSV를 페이지 안에서 받을 수 있게
   }
 });
+
+// ════════ 6단계: 3D 가게 지도 ════════
+test('3D 지도: 직원은 지도·프리셋·동선을 저장할 수 없다 (403) · 직원 동작으로도 안 바뀐다 · 사장 저장은 된다', async () => {
+  const { own, mia, shopId } = await setup();
+  const cur = (await own.call('GET', `/api/shops/${shopId}/state`)).json;
+  assert.equal(cur.state.floorMap.presets[0].name, '평소 배치'); // 처음부터 업종 기본 공간
+  const fm = JSON.parse(JSON.stringify(cur.state.floorMap));
+  fm.presets[0].items[0].x = 1;
+  fm.presets.push({ id: 'fp_group', name: '12명 단체석', items: fm.presets[0].items, flows: [] });
+  // 직원: 상태 저장 자체가 막힘
+  const sv = (await mia.call('GET', `/api/shops/${shopId}/state`)).json;
+  assert.equal((await mia.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: sv.version, state: { ...sv.state, floorMap: fm } })).status, 403);
+  // 직원 동작 뒤에도 지도는 그대로
+  await mia.call('POST', `/api/shops/${shopId}/ops`, { ops: [{ type: 'note.add', args: { text: '냉장고 소리' } }, { type: 'handover.add', args: { day: '2026-12-13', items: [{ text: '냉장고 문 샘' }] } }] });
+  const after = (await own.call('GET', `/api/shops/${shopId}/state`)).json;
+  assert.deepEqual(after.state.floorMap, cur.state.floorMap);
+  // 사장 저장
+  const put = await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: after.version, state: { ...after.state, floorMap: { ...fm, activePresetId: 'fp_group', notice: { day: '2026-12-14', presetName: '12명 단체석' } } } });
+  assert.equal(put.status, 200);
+  const s2 = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state;
+  assert.equal(s2.floorMap.activePresetId, 'fp_group');
+  assert.equal(s2.floorMap.presets.length, 2);
+  // 장부: 지도 저장도 같은 사슬로, 위조 검사 통과
+  assert.equal((await own.call('GET', `/api/shops/${shopId}/ledger/verify`)).json.ok, true);
+});
+
+test('3D 지도: 직원 응답은 허용 목록 그대로 (보기·연습용 데이터만, 사장 전용 값 없음) · 배치 변경 알림은 직원에게도', async () => {
+  const { own, mia, shopId } = await setup();
+  const cur = (await own.call('GET', `/api/shops/${shopId}/state`)).json;
+  const fm = JSON.parse(JSON.stringify(cur.state.floorMap));
+  fm.presets[0].items[0].guide = { summary: '먼저 확인', steps: ['문 닫기'] };
+  fm.notice = { day: '2026-12-14', presetName: '주말 만석', at: '2026-12-13T20:00:00.000Z' };
+  await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: cur.version, state: { ...cur.state, floorMap: fm } });
+  const sm = (await mia.call('GET', `/api/shops/${shopId}/state`)).json.state.floorMap;
+  const { STAFF_FIELDS } = await import('../src/perm.js');
+  assert.deepEqual(Object.keys(sm).sort(), ['activePresetId', 'notice', 'presets', 'room']);
+  assert.deepEqual(sm.notice, { day: '2026-12-14', presetName: '주말 만석' }); // 저장 시각은 안 감
+  for (const p of sm.presets) {
+    assert.deepEqual(Object.keys(p).sort(), ['flows', 'id', 'items', 'name']);
+    for (const it of p.items) for (const k of Object.keys(it)) assert.ok(STAFF_FIELDS.floorItem.includes(k), k);
+    for (const f of p.flows) assert.deepEqual(Object.keys(f).sort(), ['id', 'kind', 'label', 'points']);
+  }
+  assert.deepEqual(sm.presets[0].items[0].guide, { summary: '먼저 확인', steps: ['문 닫기'] });
+  // 직원 화면에서도 같은 공간 (좌표·높이 그대로)
+  assert.deepEqual(sm.presets.map((p) => p.items.map((x) => [x.id, x.x, x.y, x.h])), fm.presets.map((p) => p.items.map((x) => [x.id, x.x, x.y, x.h])));
+  const { openingBriefing } = await import('../../app/src/advisor/baton.js');
+  const staffState = normalize((await mia.call('GET', `/api/shops/${shopId}/state`)).json.state);
+  assert.match(openingBriefing(staffState, '2026-12-14', { role: 'staff', name: 'Mia' }).layout.text, /주말 만석/);
+});
+
+test('3D 지도 사진 → AI: 사장만 (직원 403), 사진 4장까지만 보낸다, 키 없으면 503 (화면은 기본 템플릿으로)', async () => {
+  const { env, own, mia, shopId } = await setup();
+  const img = `data:image/jpeg;base64,${Buffer.from('jpeg').toString('base64')}`;
+  const body = { task: 'floor', input: '배치 초안', json: true, images: [img, img, img, img, img] };
+  assert.equal((await own.call('POST', `/api/shops/${shopId}/ai`, body)).status, 503);
+  env.ANTHROPIC_API_KEY = 'test-key-not-real';
+  let sent = null;
+  env.AI_FETCH = async (url, init) => { sent = JSON.parse(init.body); return new Response(JSON.stringify({ content: [{ type: 'text', text: '{"room":{"width":10,"depth":8},"items":[{"type":"fridge","x":1,"y":7}]}' }], usage: { input_tokens: 10, output_tokens: 10 } }), { status: 200 }); };
+  assert.equal((await mia.call('POST', `/api/shops/${shopId}/ai`, body)).status, 403);
+  const r = await own.call('POST', `/api/shops/${shopId}/ai`, body);
+  assert.equal(r.status, 200);
+  assert.equal(r.json.data.items[0].type, 'fridge');
+  assert.equal(sent.messages[0].content.filter((p) => p.type === 'image').length, 4);
+});
