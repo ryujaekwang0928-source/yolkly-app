@@ -486,7 +486,9 @@ export function mountFloor(root, api) {
     if (!alive) return;
     st.photo = null;
     startDraft(d.source, { preset: d.preset, room: d.room, source: d.source });
-    if (d.error) api.toast(T('사진으로 만들지 못해 기본 배치로 시작해요.', 'Fotos nicht lesbar – Standardvorlage.'));
+    if (d.error === 'floor-limit') api.toast(T('사진으로 3D 지도 만들기는 하루 2번까지예요. 내일 다시 돼요. 지금은 기본 배치를 손으로 옮겨 맞춰 주세요.', 'Heute schon 2× genutzt – morgen wieder.'));
+    else if (d.error === 'daily-limit') api.toast(T('오늘 AI 정리는 다 썼어요. 내일 다시 돼요. 지금은 기본 배치를 손으로 옮겨 맞춰 주세요.', 'KI-Tageslimit erreicht.'));
+    else if (d.error) api.toast(T('사진으로 만들지 못해 기본 배치로 시작해요.', 'Fotos nicht lesbar – Standardvorlage.'));
     paint(); redraw();
   }
 

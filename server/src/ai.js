@@ -1,6 +1,6 @@
 // AI 호출 대행: 가게 화면 → 우리 서버 → Anthropic API (우리 키). 키는 브라우저에 절대 가지 않는다.
 // 아무 질문이나 대신 보내 주는 통로가 되지 않게: 정해진 작업만, 작업별 최대 길이·모델, 역할 제한, 가게별 하루 한도.
-import { nowIso } from './util.js';
+import { shopClock } from '../../app/src/core/clock.js';
 
 const QUICK = 'claude-haiku-5-5';
 const SMART = 'claude-sonnet-5-5';
@@ -22,7 +22,19 @@ export const AI_TASKS = {
   floor: { model: SMART, max: 3000, who: 'owner', images: 4 },
 };
 
-export const DAILY = { calls: 80, inputTokens: 400000 };
+// 가게당 하루 AI 한도 (베타: 30번 · 입력 15만 토큰 · 3D 지도 사진 2번). 하루는 가게 시각(베를린) 자정에 바뀐다.
+// Cloudflare 설정값으로 코드 없이 바꿀 수 있다: AI_DAILY_CALLS · AI_DAILY_INPUT_TOKENS · AI_DAILY_FLOOR
+export const DAILY = { calls: 30, inputTokens: 150000, floor: 2 };
+const posInt = (v, d, max) => { const x = Number(v); return Number.isFinite(x) && x >= 1 ? Math.min(Math.floor(x), max) : d; };
+export function dailyLimits(env = {}) {
+  return {
+    calls: posInt(env.AI_DAILY_CALLS, DAILY.calls, 500),
+    inputTokens: posInt(env.AI_DAILY_INPUT_TOKENS, DAILY.inputTokens, 5000000),
+    floor: posInt(env.AI_DAILY_FLOOR, DAILY.floor, 20),
+  };
+}
+// 기능별 하루 횟수: ai_usage의 day 칸을 '기능-날짜'로 따로 센다 (전체 한도에도 함께 들어간다)
+const TASK_LIMIT = { floor: 'floor' };
 const MAX_INPUT_CHARS = 60000;
 const MAX_IMAGE_B64 = 1_500_000; // 약 1.1MB
 
@@ -66,8 +78,8 @@ export function parseJsonLoose(text) {
   throw new Error('json');
 }
 
-async function usageToday(db, shopId) {
-  const day = nowIso().slice(0, 10);
+async function usageToday(db, shopId, prefix = '') {
+  const day = `${prefix}${shopClock().day}`;
   const row = await db.prepare('SELECT calls, input_tokens FROM ai_usage WHERE shop_id = ? AND day = ?').bind(shopId, day).first();
   return { day, calls: row ? row.calls : 0, inputTokens: row ? row.input_tokens : 0 };
 }
@@ -83,8 +95,12 @@ export async function runAi(env, db, shopId, member, body, fetcher = fetch) {
   if (!allowedTask(task, member)) return { status: 403, json: { error: 'task' } };
   if (!env.ANTHROPIC_API_KEY) return { status: 503, json: { error: 'no-ai-key' } };
   const spec = AI_TASKS[task];
+  const lim = dailyLimits(env);
   const used = await usageToday(db, shopId);
-  if (used.calls >= DAILY.calls || used.inputTokens >= DAILY.inputTokens) return { status: 429, json: { error: 'daily-limit' } };
+  if (used.calls >= lim.calls || used.inputTokens >= lim.inputTokens) return { status: 429, json: { error: 'daily-limit' } };
+  const per = TASK_LIMIT[task];
+  const perUsed = per ? await usageToday(db, shopId, `${task}-`) : null;
+  if (per && perUsed.calls >= lim[per]) return { status: 429, json: { error: `${task}-limit` } };
   let messages;
   try { messages = buildMessages(body.input, spec.images ? body.images : [], typeof spec.images === 'number' ? spec.images : 2); } catch (e) { return { status: 400, json: { error: e.message } }; }
   const r = await fetcher('https://api.anthropic.com/v1/messages', {
@@ -95,6 +111,7 @@ export async function runAi(env, db, shopId, member, body, fetcher = fetch) {
   if (!r.ok) return { status: 502, json: { error: 'upstream', code: r.status } };
   const out = await r.json();
   await addUsage(db, shopId, used.day, out.usage || {});
+  if (perUsed) await addUsage(db, shopId, perUsed.day, {});
   const text = (out.content || []).filter((p) => p.type === 'text').map((p) => p.text).join('');
   if (body.json) {
     try { return { status: 200, json: { data: parseJsonLoose(text) } }; } catch { return { status: 502, json: { error: 'bad-json' } }; }

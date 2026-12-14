@@ -234,3 +234,12 @@ test('보기 ↔ 시뮬레이션 전환: 바꾼 뒤 보기로 갔다가 다시 �
   }
   assert.equal(made, 2); // 초안을 새로 만들어 덮지 않는다
 });
+
+test('3D 지도 사진 하루 한도에 걸리면: 멈추지 않고 기본 배치 초안 + 이유 코드', async () => {
+  const s = shop('cafe');
+  const limited = { json: async () => { throw Object.assign(new Error('ai'), { code: 'floor-limit' }); } };
+  const d = await photosToDraft(s, ['data:image/jpeg;base64,AAA'], limited);
+  assert.equal(d.source, 'template');
+  assert.equal(d.error, 'floor-limit');
+  assert.ok(d.preset.items.length > 0);
+});

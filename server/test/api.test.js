@@ -1267,3 +1267,31 @@ test('3D 지도 사진 → AI: 사장만 (직원 403), 사진 4장까지만 보�
   assert.equal(r.json.data.items[0].type, 'fridge');
   assert.equal(sent.messages[0].content.filter((p) => p.type === 'image').length, 4);
 });
+
+test('베타 AI 한도: 가게당 하루 30번 · 3D 지도 사진 하루 2번 · Cloudflare 설정값으로 바꿀 수 있음 · 사용량 화면은 날짜 줄만', async () => {
+  const { env, own, shopId } = await setup();
+  env.ANTHROPIC_API_KEY = 'test-key-not-real';
+  env.AI_FETCH = async () => new Response(JSON.stringify({ content: [{ type: 'text', text: '{"room":{"width":10,"depth":8},"items":[{"type":"fridge","x":1,"y":7}]}' }], usage: { input_tokens: 100, output_tokens: 10 } }), { status: 200 });
+  const img = `data:image/jpeg;base64,${Buffer.from('jpeg').toString('base64')}`;
+  const floor = () => own.call('POST', `/api/shops/${shopId}/ai`, { task: 'floor', input: '배치', json: true, images: [img] });
+  assert.equal((await floor()).status, 200);
+  assert.equal((await floor()).status, 200);
+  const third = await floor();
+  assert.equal(third.status, 429);
+  assert.equal(third.json.error, 'floor-limit');
+  // 다른 AI 기능은 계속 된다 (전체 한도 안)
+  assert.equal((await own.call('POST', `/api/shops/${shopId}/ai`, { task: 'brief', input: 'x' })).status, 200);
+  const u = (await own.call('GET', `/api/shops/${shopId}/ai/usage`)).json;
+  assert.deepEqual(u.limit, { calls: 30, inputTokens: 150000, floor: 2 });
+  assert.ok(u.days.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.day)), '기능별 칸은 사용량 화면에서 뺀다');
+  assert.equal(u.days[0].calls, 3); // 성공한 지도 2번 + 요약 1번 (막힌 건 안 센다)
+  // 하루 30번
+  await env.DB.prepare('UPDATE ai_usage SET calls = 30 WHERE shop_id = ? AND day = ?').bind(shopId, u.days[0].day).run();
+  assert.equal((await own.call('POST', `/api/shops/${shopId}/ai`, { task: 'brief', input: 'x' })).json.error, 'daily-limit');
+  // 코드 없이 설정값으로 올리기 (이상한 값은 기본값)
+  env.AI_DAILY_CALLS = '40'; env.AI_DAILY_FLOOR = '3';
+  assert.equal((await own.call('POST', `/api/shops/${shopId}/ai`, { task: 'brief', input: 'x' })).status, 200);
+  assert.deepEqual((await own.call('GET', `/api/shops/${shopId}/ai/usage`)).json.limit, { calls: 40, inputTokens: 150000, floor: 3 });
+  const { dailyLimits } = await import('../src/ai.js');
+  assert.deepEqual(dailyLimits({ AI_DAILY_CALLS: 'abc', AI_DAILY_INPUT_TOKENS: '-5', AI_DAILY_FLOOR: '999' }), { calls: 30, inputTokens: 150000, floor: 20 });
+});

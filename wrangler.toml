@@ -20,6 +20,9 @@ migrations_dir = "server/migrations"
 [ai]
 binding = "AI"
 
+# 대시보드에서 넣은 설정값(예: AI_DAILY_CALLS)을 배포 때 지우지 않는다
+keep_vars = true
+
 [vars]
 # 베타 전 테스트: 메일 대신 화면에 로그인 링크 (개발 키가 맞을 때만). 실제 손님을 받기 전에 DEV 를 지운다
 DEV = "1"

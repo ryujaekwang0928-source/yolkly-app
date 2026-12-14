@@ -8,7 +8,7 @@ import { sendMail, loginMail } from './mail.js';
 import { loadState, saveFull, saveOp, backups, Conflict } from './store.js';
 import { staffProjection, resolveOp, can, OpError } from './perm.js';
 import { batonNotices } from './notify.js';
-import { runAi, DAILY } from './ai.js';
+import { runAi, dailyLimits } from './ai.js';
 import { noticesFromOp, noticesFromSave, saveNotices, deliverDue, getVapid } from './notify.js';
 import { housekeep, closeShop, purgeUser } from './housekeep.js';
 import { sealLedger, verifyLedger, readLedger, baselineLedger, historyOf } from './ledger.js';
@@ -321,8 +321,9 @@ app.post('/api/shops/:shop/ai', needUser, needMember, async (c) => {
   return c.json(r.json, r.status);
 });
 app.get('/api/shops/:shop/ai/usage', needUser, needMember, only('backups'), async (c) => {
-  const { results } = await c.env.DB.prepare('SELECT day, calls, input_tokens, output_tokens FROM ai_usage WHERE shop_id = ? ORDER BY day DESC LIMIT 31').bind(c.req.param('shop')).all();
-  return c.json({ limit: DAILY, days: results || [] });
+  // 날짜 줄만 (받아쓰기 'stt-날짜'·3D 지도 'floor-날짜' 같은 기능별 칸은 빼고)
+  const { results } = await c.env.DB.prepare("SELECT day, calls, input_tokens, output_tokens FROM ai_usage WHERE shop_id = ? AND day GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' ORDER BY day DESC LIMIT 31").bind(c.req.param('shop')).all();
+  return c.json({ limit: dailyLimits(c.env), days: results || [] });
 });
 
 // ── 직원 초대·권한 위임 (사장만) ──
