@@ -28,6 +28,9 @@ import { holidaysFor, upcomingHolidays, HOLIDAY_DE } from '../../rules/holidays.
 import { T, langSwitch } from '../i18n.js';
 import { INTENT_KO, SOURCE_KO } from '../../core/proposals.js';
 import { PRESET_LABEL } from '../../rhythm/blocks.js';
+import { floorEntry } from './floor.js';
+import { floorStatus } from '../../floor/model.js';
+import { bepCard } from './countdown.js';
 
 // ── 탭 ──
 export const OWNER_TABS = [['now', '지금', 'now'], ['approve', '승인', 'approve'], ['records', '기록', 'records'], ['shop', '가게', 'shop']];
@@ -121,7 +124,7 @@ function slotDays(s, p, today) {
   return sl ? Math.round((Date.parse(`${sl.day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000) : undefined;
 }
 const KIND_ICON = { 남기기: 'mic', 재고: 'order', 위생: 'hygiene', 근무: 'shifts', 휴가: 'vacation', 발주: 'order', 아이디어: 'idea', 세금: 'tax', 관청: 'tax', 가격: 'price', 영수증: 'intake', 마케팅: 'marketing', 'AI 제안': 'ai', '할 일': 'due' };
-function pills(ctx) {
+export function pills(ctx) {
   const s = ctx.state;
   const sg = signals(s, ctx.today, { checkPass: Boolean(ctx.check && ctx.check.allPass) });
   const money = sg.find((x) => x.id === 'money');
@@ -274,7 +277,7 @@ function todayFlow(ctx) {
 }
 
 // 아침 브리핑(에이전트) → '지금' 맨 위 카드
-function briefCard(ctx) {
+export function briefCard(ctx) {
   const s = ctx.state;
   const r = [...(s.agentRuns || [])].reverse().find((x) => x.agent === 'brief' && x.day === ctx.today);
   if (!r || !isOwner(s)) return '';
@@ -285,7 +288,7 @@ function briefCard(ctx) {
 }
 
 // 질문 답 (남기기에서 "~?"로 물은 것)
-function answerCard(ctx) {
+export function answerCard(ctx) {
   const s = ctx.state;
   const last = (s.chat || []).slice(-2);
   if (ctx.ui.chatBusy) return `<section class="band qa"><p class="ap-k">질문 답 · 엔진 숫자로</p><p class="small" id="chat-live">${esc(ctx.ui.chatBusy.text || '생각하는 중…')}</p></section>`;
@@ -335,7 +338,7 @@ export function placeOnboard(ctx) {
 }
 
 // 지금 시각 (테스트는 ctx.hour 로 고정)
-const hourOf = (ctx) => (Number.isInteger(ctx && ctx.hour) ? ctx.hour : shopHour());
+export const hourOf = (ctx) => (Number.isInteger(ctx && ctx.hour) ? ctx.hour : shopHour());
 
 // ── 다가오는 공휴일 (주·도시 기준, 2주 안) ──
 export function holidayNotice(ctx) {
@@ -360,16 +363,18 @@ export function holidayNotice(ctx) {
 }
 
 // ── 지금 할 것 1개 ──
-function nowOne(ctx, items) {
+export function nowOne(ctx, items, { skipRitual = false, blockPeak = false } = {}) {
   const s = ctx.state;
   const hour = hourOf(ctx);
   const drafts = s.inbox || [];
   if (drafts.length) return `<div class="now1"><div class="sec-head"><h2>방금 남긴 것 확인</h2><span class="car-count">${drafts.length}건</span></div>${draftCard(ctx, drafts[0], 0, drafts.length)}</div>`;
-  if (inPeak(s, hour)) return `<div class="now1 calm"><p class="now-k">피크 ${esc(peaksOf(s).filter(([a, b]) => hour >= a && hour < b).map(peakLabel).join(''))}</p><h2>지금은 손님에게 집중하세요</h2><p class="muted">${items.length ? `모아 둔 결정 ${items.length}개는 피크가 끝나면 보여 드려요.` : '급한 일은 없어요.'} 떠오른 건 [남기기]로 한마디만.</p></div>`;
+  // 타임라인 홈에서는 시간대 블록이 피크를 정한다 (영업시간 화면의 피크 설정과 어긋나도 한 곳만 따른다)
+  if (!blockPeak && inPeak(s, hour)) return `<div class="now1 calm"><p class="now-k">피크 ${esc(peaksOf(s).filter(([a, b]) => hour >= a && hour < b).map(peakLabel).join(''))}</p><h2>지금은 손님에게 집중하세요</h2><p class="muted">${items.length ? `모아 둔 결정 ${items.length}개는 피크가 끝나면 보여 드려요.` : '급한 일은 없어요.'} 떠오른 건 [남기기]로 한마디만.</p></div>`;
   const overdue = items.find((x) => x.days < 0);
   const setup = overdue ? '' : firstTen(ctx);
   if (setup) return setup;
-  const cur = currentRitual(s, ctx.today, hour);
+  // 타임라인 홈에서는 시간대 블록 체크리스트가 루틴을 대신한다 (같은 일을 두 번 보여 주지 않는다)
+  const cur = skipRitual ? null : currentRitual(s, ctx.today, hour);
   if (cur) return `<div class="now1">${ritualTile(ctx).html}</div>`;
   const late = items.find((x) => x.late || x.days < 0);
   const top = late || items[0];
@@ -378,7 +383,7 @@ function nowOne(ctx, items) {
   return `<div class="now1 calm"><p class="big-ok-mark" aria-hidden="true">✓</p><h2>지금 할 일이 없어요</h2><p class="muted">${next ? `다음 기한: ${esc(next.title)} · ${next.days === 0 ? '오늘' : `${next.days}일 남음`}` : '다가오는 기한도 없어요.'}</p></div>`;
 }
 
-function trendsCard(ctx) {
+export function trendsCard(ctx) {
   const t = ctx.ui.trends;
   if (!isOwner(ctx.state) || !t || !t.month || (ctx.state.settings.trendsSeen || '') >= t.month) return '';
   // 이달 호: 우리 업종 지면이 있으면 그 헤드라인, 없으면 공통 지면 (기사 수 = 우리 업종 + 공통)
@@ -388,25 +393,30 @@ function trendsCard(ctx) {
   return `<section class="band"><a class="tile-link" href="#trends"><p class="ap-k">가게 신문 · ${esc(t.month)}</p><h2 class="tb-h">${esc(head)}</h2><p class="muted small">우리 가게에 맞는 기사 ${n}개 · 읽기 ›</p></a></section>`;
 }
 
-function receiptCard(ctx) {
+export function receiptCard(ctx) {
   const dow = (new Date(`${ctx.today}T12:00:00Z`).getUTCDay());
   if (!isOwner(ctx.state) || dow !== 0 || hourOf(ctx) < 17) return '';
   const r = weeklyReceipt(ctx.state, ctx.today);
   return `<section class="band"><a class="tile-link" href="#shop"><p class="ap-k">이번 주 앱이 대신한 일</p><h2 class="tb-h">운영에 아낀 시간 약 ${r.estMinutes}분 · 기록 ${r.total}건</h2><p class="muted small">${r.answer === null ? '10초 질문에 답해 주세요 ›' : '자세히 ›'}</p></a></section>`;
 }
 
-export function nowView(ctx) {
+// 다음 결정 2개 미리보기 (지금 할 것 1개 다음)
+export function nextDecisions(items) {
+  return items.length > 1 ? `<section class="band"><div class="sec-head"><h2 class="tb-h">다음 결정</h2><a class="link" href="#approve">승인 ${items.length}개 모두 ›</a></div><ul class="ap-mini">${items.slice(1, 3).map((x) => `<li><span class="mini-ic">${fi(KIND_ICON[x.kind] || 'approve')}</span><span class="stag ${x.late || x.days < 0 ? 'st-late' : x.days <= 3 ? 'st-soon' : 'st-idle'}">${esc(x.kind)}</span> ${esc(x.title)}</li>`).join('')}</ul></section>` : '';
+}
+
+export function nowView(ctx, { inTimeline = false } = {}) {
   const s = ctx.state;
-  const busy = ctx.ui.ibBusy ? `<div class="ib-busy" role="status"><span class="spin" aria-hidden="true"></span>${esc(ctx.ui.ibBusy.text)}<button class="btn small ghost" data-act="ib-stop">그만</button></div>` : '';
+  const busy = !inTimeline && ctx.ui.ibBusy ? `<div class="ib-busy" role="status"><span class="spin" aria-hidden="true"></span>${esc(ctx.ui.ibBusy.text)}<button class="btn small ghost" data-act="ib-stop">그만</button></div>` : '';
   if (!isOwner(s)) {
     const me = activeMember(s);
-    const peak = inPeak(s, hourOf(ctx));
+    const peak = !inTimeline && inPeak(s, hourOf(ctx)); // 타임라인 안에서는 시간대 블록이 피크를 정한다
     const sh = shiftsTile(ctx);
     const cur = currentRitual(s, ctx.today, hourOf(ctx));
     const notes = (s.notes || []).filter((n) => !n.done).slice(-2).reverse();
     return `${busy}
       ${(s.inbox || []).length ? `<section class="band now1">${draftCard(ctx, s.inbox[0], 0, s.inbox.length)}</section>` : ''}
-      ${holidayNotice(ctx)}
+      ${inTimeline ? '' : holidayNotice(ctx)}
       ${peak ? `<section class="band"><div class="now1 calm"><h2>${T('피크 시간이에요', 'Stoßzeit')}</h2><p class="muted">${T('앱은 아무것도 묻지 않아요. 떠오른 건 [남기기]로 한마디만.', 'Die App fragt jetzt nichts. Was dir einfällt: kurz über [Notieren].')}</p></div></section>` : ''}
       ${sh ? `<section class="band">${sh.html}</section>` : ''}
       ${!peak && cur ? `<section class="band">${ritualTile(ctx).html}</section>` : ''}
@@ -416,7 +426,7 @@ export function nowView(ctx) {
   }
   const items = approvalItems(ctx);
   const peak = inPeak(s, hourOf(ctx));
-  const preview = !peak && items.length > 1 ? `<section class="band"><div class="sec-head"><h2 class="tb-h">다음 결정</h2><a class="link" href="#approve">승인 ${items.length}개 모두 ›</a></div><ul class="ap-mini">${items.slice(1, 3).map((x) => `<li><span class="mini-ic">${fi(KIND_ICON[x.kind] || 'approve')}</span><span class="stag ${x.late || x.days < 0 ? 'st-late' : x.days <= 3 ? 'st-soon' : 'st-idle'}">${esc(x.kind)}</span> ${esc(x.title)}</li>`).join('')}</ul></section>` : '';
+  const preview = !peak ? nextDecisions(items) : '';
   return `${busy}
     ${placeOnboard(ctx)}
     ${pills(ctx)}
@@ -473,7 +483,8 @@ export function recordAreas(ctx) {
 export function recordsView(ctx) {
   const rows = recordAreas(ctx);
   const tone = { ok: 'st-done', warn: 'st-soon', bad: 'st-late', idle: 'st-idle' };
-  return `<section class="band"><ul class="areas bento2">${rows.map((r) => `<li class="${r.level === 'bad' ? 'wide' : ''}"><a href="${r.href}" class="area"><span class="ar-ic">${fi(r.id)}</span><span class="ar-n">${esc(r.name)}</span><span class="stag ${tone[r.level] || 'st-idle'}">${esc(r.label)}</span><span class="ar-why">${esc(r.why)}</span><span class="ar-go" aria-hidden="true">›</span></a></li>`).join('')}</ul>
+  // 손익분기 방어선: 홈에서는 마감 칸에, 기록 탭에서는 언제든 (사장만 오는 탭)
+  return `${ctx.state.profile.kind === 'home' ? '' : bepCard(ctx)}<section class="band"><ul class="areas bento2">${rows.map((r) => `<li class="${r.level === 'bad' ? 'wide' : ''}"><a href="${r.href}" class="area"><span class="ar-ic">${fi(r.id)}</span><span class="ar-n">${esc(r.name)}</span><span class="stag ${tone[r.level] || 'st-idle'}">${esc(r.label)}</span><span class="ar-why">${esc(r.why)}</span><span class="ar-go" aria-hidden="true">›</span></a></li>`).join('')}</ul>
     ${(() => { const s = ctx.state; const have = new Set(rows.map((r) => r.id)); const more = [
       ['shifts', '#shifts', '근무표', '직원 근무·바꾸기·휴가'], ['cost', '#cost', '메뉴 원가', '메뉴 하나부터'], ['stock', '#stock', '재고·폐기', '"우유 2팩 남음"처럼 남기면 시작'],
       ['intake', '#intake', '구입 증빙', '거래처 인보이스 파일(XRechnung·ZUGFeRD)로 재료 가격 넣기'],
@@ -599,7 +610,8 @@ function webState(ctx, m) {
 export function shopView(ctx) {
   const s = ctx.state;
   const mk = s.settings.mkOn !== false;
-  return `${receiptBlock(ctx)}
+  const floor = s.floorMap ? floorEntry(ctx, floorStatus(s, ctx.today).counts) : '';
+  return `${floor}${receiptBlock(ctx)}
     ${mailCard(ctx)}
     <section class="band"><h2 class="tb-h">권한 위임 <span class="muted small">누가 무엇을 맡나요</span></h2>
       <ul class="team-v6">${(ctx.ui.web ? s.team : [{ id: '', name: s.profile.ownerName || '사장님', role: 'owner' }, ...s.team]).map((m) => `<li><b>${esc(m.name)}</b> <span class="tag">${m.role === 'owner' ? '사장' : '직원'}</span>${m.marketing ? ' <span class="tag">마케팅 담당</span>' : ''}${m.minijob ? ' <span class="tag">미니잡</span>' : ''}${webState(ctx, m)}</li>`).join('')}</ul>
@@ -639,8 +651,9 @@ export function meView(ctx) {
 export function dutyView(ctx, marketingHtml) {
   const s = ctx.state;
   const me = activeMember(s);
-  if (canMarketing(s, me) && marketingHtml) return marketingHtml;
-  return `<section class="band"><div class="calm-card"><h2>${T('맡은 일이 없어요', 'Keine Aufgaben übertragen')}</h2><p class="muted">${T('사장님이 마케팅·근무표·발주·위생을 맡기면 여기에 나타나요.', 'Überträgt dir die Leitung z. B. Marketing, Bestellungen oder Hygiene, erscheint es hier.')}</p></div></section>
+  const floor = s.floorMap ? floorEntry(ctx, floorStatus(s, ctx.today).counts) : ''; // 3D 가게 지도: 홈에서 이리로
+  if (canMarketing(s, me) && marketingHtml) return floor + marketingHtml;
+  return `${floor}<section class="band"><div class="calm-card"><h2>${T('맡은 일이 없어요', 'Keine Aufgaben übertragen')}</h2><p class="muted">${T('사장님이 마케팅·근무표·발주·위생을 맡기면 여기에 나타나요.', 'Überträgt dir die Leitung z. B. Marketing, Bestellungen oder Hygiene, erscheint es hier.')}</p></div></section>
     <section class="band">${ritualTile(ctx).html}</section>`;
 }
 

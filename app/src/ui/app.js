@@ -51,10 +51,10 @@ import { emptyState, normalize, DEPARTMENTS, sourceStats, newId, upsertMenu } fr
 import { localRepo, memoryRepo, dbRepo, createSaver, demoSafe, photoStore, hasContent } from '../store/repo.js';
 import { apiFetch, probe, apiRepo, serverSample, pushSupport, pushState, pushOn, pushOff, apiPhotoStore, instaInfo, instaConnect, instaUnlink, instaPost, INSTA_BACK, INSTA_ERR, evidenceUpload, evidenceList, outboxFor, captureCaps, sendCapture, sttLang, setSttLang } from '../store/api.js';
 import { compressPhoto, startRecording, canRecord } from './capture.js';
-import { floorView, mountFloor, floorEntry } from './views/floor.js';
+import { floorView, mountFloor } from './views/floor.js';
 import { coverStaffHtml } from './views/cover.js';
 import { mailDraftReady } from './views/mail.js';
-import { bepCard } from './views/countdown.js';
+import { timelineView } from './views/timeline.js';
 import { openCover, respondCover, approveCover, closeCover } from '../shifts/plan.js';
 import { floorStatus } from '../floor/model.js';
 import { captureBar, lastHeard, heardSummary } from './views/capture.js';
@@ -441,16 +441,13 @@ function resetAll() {
 
 // 입력 중에 다시 그려도 포커스를 잃지 않게: 그리기를 한 박자 늦추고, 같은 id의 칸으로 돌려놓는다.
 let renderQueued = false;
-// '지금': 지금 시간대 블록이 맨 위. 피크에는 다른 카드를 접고 찍기·말하기와 급한 경고만 크게.
+// '지금' = 오늘 한 장 (하루 타임라인, 시안 A). 피크에는 다른 칸이 접히고 [남기기]만 커진다. 집 모드는 예전 화면.
 function nowBody() {
+  loadAcks();
+  if (state.profile.kind === 'home') return nowView(ctx) + captureBar(ctx);
   const b = currentBlock(ctx);
   const peak = Boolean(b && b.mode === 'peak' && ui.peakOpen !== b.id);
-  if (peak) return (activeMember(state).role !== 'owner' ? coverStaffHtml(ctx, activeMember(state).id) : '') + blockNow(ctx, { peakCollapsed: true }) + captureBar(ctx, { big: true });
-  loadAcks();
-  const me = activeMember(state);
-  const cover = me.role !== 'owner' ? coverStaffHtml(ctx, me.id) : ''; // 긴급 대타 요청은 맨 위 (이름·사유 없이 시간과 두 버튼)
-  const bep = isOwnerHere() ? bepCard(ctx) : ''; // 손익분기 방어선: 사장만 (피크에는 위에서 이미 접힘)
-  return cover + batonCards(ctx) + blockNow(ctx) + bep + (state.floorMap ? floorEntry(ctx, floorStatus(state, ctx.today).counts) : '') + nowView(ctx) + captureBar(ctx);
+  return timelineView(ctx) + captureBar(ctx, peak ? { big: true } : undefined);
 }
 // 바통 카드 '확인'은 이 기기에만 남긴다 (누가 읽었는지를 가게에 모으지 않는다 — 기록을 평가에 쓰지 않는다)
 const ackKey = () => `yk-ack:${(ui.web && ui.web.shopId) || 'local'}`;
@@ -1480,6 +1477,8 @@ document.body.addEventListener('click', async (e) => {
       ctx.commit(withLog({ ...state, team, settings: { ...state.settings, labor } }, reset ? '근로시간·미니잡 기준을 기본값으로' : '근로시간·미니잡 기준 바꿈', who()));
       return toast(reset ? '기본값으로 돌렸어요.' : '저장했어요. 범위를 벗어난 값은 저장되지 않아요.');
     }
+    // ── 타임라인: 지난 시간대의 빠진 것 펼치기 ──
+    case 'tl-open': ui.tlOpen = ui.tlOpen === t.dataset.b ? null : t.dataset.b; return render();
     // ── 손익분기 방어선: 빠진 입력 1탭 이동 ──
     case 'bep-fix': {
       if (!isOwnerHere()) return;

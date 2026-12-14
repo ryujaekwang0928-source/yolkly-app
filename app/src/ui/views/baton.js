@@ -7,7 +7,6 @@ import { formatEuro, formatPct } from '../../core/money.js';
 import { closingFeedback, openingBriefing, openingBlock } from '../../advisor/baton.js';
 import { toMin } from '../../rhythm/blocks.js';
 import { nowMinutes } from './blocks.js';
-import { bepCard } from './countdown.js';
 
 // 날씨·프렙 가이드 (서버가 사장/직원에 맞춰 만든 줄만 그린다). 날씨를 못 받았으면 아무것도 그리지 않는다.
 export function weatherHtml(ctx, role, { only = '' } = {}) {
@@ -82,7 +81,6 @@ function closingCard(ctx, f, v, acked) {
     <ul class="bt-facts"><li>${icon('money')}<span>${esc(cash)}</span></li>${warn.map((w) => `<li class="warn">${icon('alert')}<span>${esc(w)}</span></li>`).join('')}${warn.length ? '' : `<li>${icon('verify')}<span>원가율·온도 예외 없음</span></li>`}
       <li>${icon('now')}<span>승인 대기 ${f.pending}건</span></li>${f.notes.length ? `<li>${icon('mic')}<span>내일 오픈 조 바통 메모 ${f.notes.length}개</span></li>` : ''}</ul>
     ${weatherHtml(ctx, 'owner', { only: '내일' })}
-    ${bepCard(ctx, { compact: true })}
     ${input}
     <div class="row-actions">${f.pending ? `<a class="btn primary" href="#approve">승인 ${f.pending}건 한 번에 결재</a>` : ''}<button type="button" class="btn ghost" data-act="bt-ack" data-card="close">확인했어요</button></div></section>`;
 }
