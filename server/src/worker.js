@@ -283,7 +283,8 @@ app.post('/api/shops/:shop/proposals', needUser, needMember, async (c) => {
     const rop = resolveOp({ type: 'proposal.add', id, args: { source: body.source, intentType: body.intentType, payload: body.payload, evidenceId: body.evidenceId, clientReqId } }, m, c.get('user').name || '');
     last = await saveOp(c.env.DB, shop, c.get('user').id, rop, { actor: m.member_key, role: m.role });
   } catch (e) {
-    if (e instanceof OpError) return c.json({ error: 'op', code: e.message }, 400);
+    // 사장만 하는 일을 직원이 동작으로 부르면 403 (시간표·업종 프리셋·3D 지도·대타·인건비 기준 등)
+    if (e instanceof OpError) return c.json({ error: e.message === 'owner-only' ? 'owner-only' : 'op', code: e.message }, e.message === 'owner-only' ? 403 : 400);
     if (e instanceof Conflict) return c.json({ error: 'busy' }, 409);
     if (e && e.code === 'intent') return c.json({ error: 'intent' }, 400);
     throw e;
@@ -309,7 +310,7 @@ app.post('/api/shops/:shop/ops', needUser, needMember, async (c) => {
       if (n) later(c, deliverDue(c.env, c.env.DB));
     }
   } catch (e) {
-    if (e instanceof OpError) return c.json({ error: 'op', code: e.message }, 400);
+    if (e instanceof OpError) return c.json({ error: e.message === 'owner-only' ? 'owner-only' : 'op', code: e.message }, e.message === 'owner-only' ? 403 : 400);
     if (e instanceof Conflict) return c.json({ error: 'busy' }, 409);
     throw e;
   }

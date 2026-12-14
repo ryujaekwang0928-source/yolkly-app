@@ -199,8 +199,9 @@ export function whatsappText(state, w) {
 
 // ── 계획 vs 실제 (사장만 본다) ──
 // '지각' 같은 판정 말은 쓰지 않는다. 계획 시각과 기록 시각을 나란히 보여 줄 뿐이다.
-const lday = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
-const lhm = (iso) => { const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+// 기기 시간대가 아니라 가게(베를린) 시각으로: 여행 중인 휴대폰이나 서버(UTC)에서도 같은 값 (서머타임 포함)
+const lday = (iso) => shopClock(new Date(iso)).day;
+const lhm = (iso) => { const c = shopClock(new Date(iso)); return `${pad(c.hour)}:${pad(c.minute)}`; };
 const mins = (a, b) => { let d = toMin(a) - toMin(b); if (d > 720) d -= 1440; if (d < -720) d += 1440; return d; };
 export const GAP_MIN = 30; // 이만큼 다르면 마감 점검에 '확인' 한 줄
 export function actualFor(state, slot) {

@@ -32,4 +32,9 @@ mkdirSync('dist', { recursive: true });
 writeFileSync('dist/index.html', html);
 // 웹앱 파일 (PWA 아이콘·manifest·서비스 워커)
 if (existsSync('public')) cpSync('public', 'dist', { recursive: true });
-console.log(`dist/index.html ${(html.length / 1024).toFixed(1)} KB`);
+// 실제 바이트 (한글은 글자당 3바이트라 글자 수로 재면 작게 나온다) + 휴대폰이 실제로 받는 gzip 크기
+{
+  const { gzipSync } = await import('node:zlib');
+  const bytes = Buffer.byteLength(html, 'utf8');
+  console.log(`dist/index.html ${(bytes / 1024).toFixed(1)} KB (${bytes} bytes) · gzip ${(gzipSync(html).length / 1024).toFixed(1)} KB`);
+}

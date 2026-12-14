@@ -1,3 +1,4 @@
+import { shopClock } from '../core/clock.js';
 // AI 참모 에이전트 3개: 마감 점검 · 아침 브리핑 · 주간 참모.
 // 규칙: 숫자는 엔진이 만든다(여기 코드). 에이전트는 '찾고, 묶고, 제안'만 한다. 실행은 사람이 버튼으로.
 // 지금은 앱을 열 때 돈다(서버 없음). 나중에 같은 함수를 예약 작업이 돌리면 '정해진 시간'에 깨어난다.
@@ -24,8 +25,7 @@ const onDay = (iso, day) => typeof iso === 'string' && localDayOf(iso) === day;
 export function localDayOf(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  const x = new Date(d.getTime() - 4 * 3600000);
-  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+  return shopClock(new Date(d.getTime() - 4 * 3600000)).day; // 베를린 시각 기준 (기기 시간대 무관, 서머타임 포함)
 }
 // 받침에 맞는 조사: 양파를 / 김치를 / 쌀을
 export function josa(word, pair) {
