@@ -230,7 +230,7 @@ export const OPS = {
     const allowed = (op) => Boolean(OPS[op]) && Object.values(DIRECT_INTENTS).includes(op);
     let cur = s;
     items.forEach((x, i) => {
-      const r = createProposal(cur, { id: `${a.id}_${i}`.slice(0, 40), clientReqId: base ? `${base}-${i}` : '', source: a.source, intentType: x.intentType, payload: x.payload, evidenceId: a.evidenceId, group: a.id },
+      const r = createProposal(cur, { id: `${a.id}_${i}`.slice(0, 40), clientReqId: base ? `${base}-${i}` : '', source: a.source === 'email' && who.role !== 'owner' ? 'photo' : a.source, intentType: x.intentType, payload: x.payload, evidenceId: a.evidenceId, sender: a.source === 'email' ? a.sender : '', group: a.id },
         { key: who.key, name: who.name, role: who.role, at: who.at }, { allowed, extraFlags: x.intentType === 'purchase' ? receiptFlags : [] });
       cur = r.state;
     });
@@ -257,6 +257,13 @@ export const OPS = {
     if (!['available', 'declined'].includes(a.answer)) throw opError('cover');
     c.responses = { ...c.responses, [who.key]: a.answer };
     c.respondedAt = { ...c.respondedAt, [who.key]: who.at };
+  },
+  // 증빙 이메일 자동 수신 → 구입 증빙 확인 대기열 (서버 메일 처리기가 사장 권한으로만 부른다)
+  'intake.mail'(s, a, who) {
+    if (who.role !== 'owner') throw opError('owner-only');
+    if (!a.draft || typeof a.draft !== 'object') throw opError('empty');
+    if ((s.intake.queue || []).length >= 20) throw opError('queue-full'); // 확인 안 한 초안을 밀어내지 않는다
+    s.intake = { ...s.intake, queue: [...(s.intake.queue || []), a.draft] };
   },
   'swap.take'(s, a, who) {
     const w = s.swaps.find((x) => x.id === a.ref);
@@ -295,5 +302,6 @@ export function applyOp(state, rop) {
 // settings.timeBlocks: 시간대별 운영 시간표(프리셋 바꾸기·블록 고치기·켜고 끄기·더하기·지우기)는 사장만 — 사장 저장(state.put)으로만 바뀌고, 직원 동작은 applyOp에서 막는다
 // floorMap: 3D 지도·배치 프리셋·동선 저장은 사장만 (사장 저장 state.put으로만, 직원 동작은 applyOp에서 막는다)
 // coverRequests 만들기·승인·닫기, settings.labor(근로시간·미니잡 기준) 는 사장만
-export const OWNER_ONLY = new Set(['settings.timeBlocks', 'floorMap', 'coverRequests', 'settings.labor', 'state.put', 'invite', 'member.update', 'member.remove', 'export', 'shop.delete', 'backups', 'insta.link', 'ledger', 'reports.owner', 'evidence']);
+// mail: 증빙 이메일 수신 주소 보기·재발급·이력
+export const OWNER_ONLY = new Set(['mail', 'settings.timeBlocks', 'floorMap', 'coverRequests', 'settings.labor', 'state.put', 'invite', 'member.update', 'member.remove', 'export', 'shop.delete', 'backups', 'insta.link', 'ledger', 'reports.owner', 'evidence']);
 export const can = (member, action) => Boolean(member) && (member.role === 'owner' || !OWNER_ONLY.has(action));

@@ -1491,3 +1491,11 @@ html.fl3-lock,html.fl3-lock body{overflow:hidden;overscroll-behavior:none}
 .cv-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .cv-two .btn.big{min-height:56px;font-size:17px}
 .cv-src{padding-left:18px}
+
+/* 증빙 이메일 수신함 */
+.ml-addr{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.ml-addr code{flex:1;min-width:0;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px}
+.ml-log{list-style:none;padding:0;margin:6px 0;display:grid;gap:4px}
+.ml-log li{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ml-rot{border:1.5px solid var(--amber);border-radius:12px;padding:8px 12px;margin-top:6px}
+.ml-badge{display:inline-block;background:color-mix(in srgb,#3b82f6 14%,var(--bg));border-radius:999px;padding:1px 8px;font-weight:600}

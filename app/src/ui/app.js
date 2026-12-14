@@ -53,6 +53,7 @@ import { apiFetch, probe, apiRepo, serverSample, pushSupport, pushState, pushOn,
 import { compressPhoto, startRecording, canRecord } from './capture.js';
 import { floorView, mountFloor, floorEntry } from './views/floor.js';
 import { coverStaffHtml } from './views/cover.js';
+import { mailDraftReady } from './views/mail.js';
 import { openCover, respondCover, approveCover, closeCover } from '../shifts/plan.js';
 import { floorStatus } from '../floor/model.js';
 import { captureBar, lastHeard, heardSummary } from './views/capture.js';
@@ -514,6 +515,14 @@ async function saveCsv(url) {
     a.href = href; a.download = name; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(href); a.remove(); }, 1500);
   } catch { toast(T('CSV를 받지 못했어요. 다시 눌러 주세요.', 'CSV konnte nicht geladen werden.')); }
+}
+
+// 증빙 이메일 수신 주소 (사장만, 서버에 수신 도메인이 있을 때만)
+async function loadMail() {
+  if (!ui.web || ui.web.role !== 'owner') return;
+  const r = await apiFetch(`/api/shops/${ui.web.shopId}/mail`).catch(() => null);
+  ui.mail = r && r.status === 200 ? r.json : { enabled: false };
+  render();
 }
 
 function renderSheet() {
@@ -1461,6 +1470,28 @@ document.body.addEventListener('click', async (e) => {
       ctx.commit(withLog({ ...state, team, settings: { ...state.settings, labor } }, reset ? '근로시간·미니잡 기준을 기본값으로' : '근로시간·미니잡 기준 바꿈', who()));
       return toast(reset ? '기본값으로 돌렸어요.' : '저장했어요. 범위를 벗어난 값은 저장되지 않아요.');
     }
+    // ── 증빙 이메일 수신함 ──
+    case 'mail-copy': {
+      const a = ui.mail && ui.mail.address;
+      if (!a) return;
+      try { await navigator.clipboard.writeText(a); toast('주소를 복사했어요. 거래처에 이 주소로 인보이스를 보내 달라고 하세요.'); } catch { toast('복사가 안 되면 주소를 길게 눌러 복사하세요.'); }
+      return;
+    }
+    case 'mail-rotate': ui.mailRotate = Boolean(t.dataset.v); return render();
+    case 'mail-rotate-go': {
+      if (!isOwnerHere() || !ui.web) return;
+      const r = await apiFetch(`/api/shops/${ui.web.shopId}/mail/rotate`, { method: 'POST' }).catch(() => null);
+      ui.mailRotate = false;
+      if (r && r.status === 200) { await loadMail(); return toast('새 주소를 받았어요. 옛 주소로 오는 메일은 이제 거부돼요.'); }
+      return toast('바꾸지 못했어요.');
+    }
+    case 'mail-apply': {
+      if (!isOwnerHere()) return;
+      const draft = state.intake.queue.find((q) => q.id === t.dataset.id);
+      if (!draft || !mailDraftReady(draft)) return toast('줄마다 확인이 필요해요. 구입 증빙 화면에서 확인해 주세요.');
+      ctx.commit(withLog(applyDraft(state, draft), `이메일 인보이스 반영 · ${draft.supplier} · ${draft.lines.filter((l) => l.include).length}줄`, who()));
+      return toast('장부(재료 가격)에 반영했어요. 원본은 10년 보관돼요.');
+    }
     case 'sw-why': ui.sickFor = t.dataset.slot || null; return render();
     case 'sh-orphan': {
       const ids = new Set(SH.orphanSlots(state).map((x) => x.id));
@@ -2135,6 +2166,7 @@ async function openShop(shop, me) {
   loadTrends(shared);
   loadAuthorities(shared);
   loadRuleUpdates(shared);
+  loadMail();
   saver = makeSaver(ar, { onStatus });
   ui.ready = true;
   stampJoined(r.json.role === 'owner');

@@ -16,6 +16,7 @@ import { hygieneReport, hoursReport, monthReport, toCsv, toHtml, okMonth, lastDa
 import { PHOTO_ID, okImage, putPhoto, getPhoto, delPhoto, dataBytes } from './photos.js';
 import { EV_ID, checkEvidence, putEvidence, listEvidence, getEvidence } from './evidence.js';
 import { captureCaps, checkCapture, processCapture } from './capture.js';
+import { handleEmail, currentAlias, rotateAlias, mailLog, mailDomain } from './intake_mail.js';
 import { IgError, igReady, startLink, takeState, finishLink, saveLink, linkInfo, unlink, tempLink, readTempLink, publish, instaMaintain } from './insta.js';
 
 const SESSION_DAYS = 30; // = KEEP.sessionDays (housekeep.js, /datenschutz)
@@ -496,6 +497,18 @@ app.post('/api/shops/:shop/evidence', needUser, needMember, async (c) => {
   if (!ev.ok) return c.json({ error: ev.error }, ev.error === 'size' ? 413 : 400);
   return c.json(await putEvidence(c.env.DB, c.req.param('shop'), c.get('member'), ev));
 });
+// 가게 전용 증빙 이메일 수신함 (사장만). INVOICE_EMAIL_DOMAIN 이 없으면 주소를 만들지도 보여 주지도 않는다
+app.get('/api/shops/:shop/mail', needUser, needMember, only('mail'), async (c) => {
+  if (!mailDomain(c.env)) return c.json({ enabled: false });
+  const shopId = c.req.param('shop');
+  return c.json({ enabled: true, ...(await currentAlias(c.env, c.env.DB, shopId)), log: await mailLog(c.env.DB, shopId, 20) });
+});
+app.post('/api/shops/:shop/mail/rotate', needUser, needMember, only('mail'), async (c) => {
+  if (!mailDomain(c.env)) return c.json({ enabled: false }, 404);
+  const a = await rotateAlias(c.env, c.env.DB, c.req.param('shop'));
+  await audit(c.env.DB, c.req.param('shop'), c.get('user').id, 'mail.rotate');
+  return c.json({ enabled: true, ...a });
+});
 app.get('/api/shops/:shop/evidence', needUser, needMember, only('evidence'), async (c) => c.json({ items: await listEvidence(c.env.DB, c.req.param('shop'), { limit: Number(c.req.query('limit')) || 200 }) }));
 app.get('/api/shops/:shop/evidence/:id', needUser, needMember, only('evidence'), async (c) => {
   const id = c.req.param('id');
@@ -590,6 +603,8 @@ app.onError((e, c) => {
 export { app };
 export default {
   fetch: app.fetch,
+  // 증빙 이메일 수신 (Cloudflare Email Routing → 이 Worker)
+  async email(message, env, ctx) { await handleEmail(message, env, ctx); },
   // 10분마다: 피크가 끝나 보낼 때가 된 알림을 깨운다
   async scheduled(event, env, ctx) { ctx.waitUntil(Promise.allSettled([(async () => { await batonNotices(env.DB).catch(() => 0); await deliverDue(env, env.DB); })(), instaMaintain(env, env.DB), (async () => { await baselineLedger(env.DB); await sealLedger(env.DB); await housekeep(env.DB); })()])); },
 };

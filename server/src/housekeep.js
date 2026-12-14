@@ -21,13 +21,15 @@ export const KEEP = {
   evidenceDays: 3650,
   // 같은 요청 두 번 막기(요청 id와 첫 응답): 오프라인 발신함이 다시 보낼 수 있는 동안만
   idempotencyDays: 2,
+  // 증빙 이메일 수신 이력 (발신 주소·제목·처리 결과만, 본문 없음). 첨부 원본은 evidence(10년)에
+  mailLogDays: 400,
 };
 
 const ago = (at, days) => new Date(Date.parse(at) - days * 86400e3).toISOString();
 
 // 가게 하나의 모든 기록을 지운다 (가게 지우기 유예가 끝났을 때)
 export async function purgeShop(db, shopId) {
-  const tables = ['idempotency', 'evidence', 'ledger', 'shop_state', 'shop_ops', 'shop_backups', 'photos', 'photo_links', 'insta_links', 'oauth_states', 'notices', 'push_subs', 'invites', 'ai_usage', 'audit', 'members'];
+  const tables = ['mail_log', 'mail_alias', 'idempotency', 'evidence', 'ledger', 'shop_state', 'shop_ops', 'shop_backups', 'photos', 'photo_links', 'insta_links', 'oauth_states', 'notices', 'push_subs', 'invites', 'ai_usage', 'audit', 'members'];
   await db.batch([
     ...tables.map((t) => db.prepare(`DELETE FROM ${t} WHERE shop_id = ?`).bind(shopId)),
     db.prepare('DELETE FROM shops WHERE id = ?').bind(shopId),
@@ -67,6 +69,7 @@ export async function housekeep(db, at = nowIso()) {
     db.prepare('DELETE FROM photos WHERE created_at <= ?').bind(ago(at, KEEP.photoDays)),
     db.prepare('DELETE FROM audit WHERE at <= ?').bind(ago(at, KEEP.auditDays)),
     db.prepare('DELETE FROM idempotency WHERE created_at <= ?').bind(ago(at, KEEP.idempotencyDays)),
+    db.prepare('DELETE FROM mail_log WHERE at <= ?').bind(ago(at, KEEP.mailLogDays)),
     // 2026년에 올린 증빙은 2036년 12월 31일까지 둔다 (해 단위로 센다, 윤년 때문에 날 수로 빼지 않는다)
     db.prepare('DELETE FROM evidence WHERE created_at < ?').bind(`${Number(at.slice(0, 4)) - Math.round(KEEP.evidenceDays / 365)}-01-01`),
     ...[['tax', KEEP.ledgerTaxDays], ['work', KEEP.ledgerWorkDays], ['hygiene', KEEP.ledgerHygieneDays], ['other', KEEP.ledgerOtherDays]]

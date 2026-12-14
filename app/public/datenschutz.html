@@ -36,6 +36,7 @@
 <tr><td>Anmeldung</td><td>E-Mail-Adresse, gewählter Name, Anmelde-Link (nur als Hashwert gespeichert), Sitzungs-Cookie <code>sid</code></td><td>Konto bereitstellen · Art. 6 Abs. 1 lit. b DSGVO; Cookie technisch notwendig (§ 25 Abs. 2 Nr. 2 TDDDG)</td></tr>
 <tr><td>Betriebsdaten</td><td>Einträge des Betriebs (Zutaten, Preise, Dienstplan, Urlaub, Kasse usw.)</td><td>Dashboard-Funktion · Art. 6 Abs. 1 lit. b DSGVO bzw. im Auftrag des Betriebs (Art. 28)</td></tr>
 <tr><td>Belege</td><td>Vom Betrieb hochgeladene Eingangsrechnungen (XML/PDF) und Belegfotos, mit Prüfsumme</td><td>Aufbewahrung von Buchungsbelegen des Betriebs · im Auftrag des Betriebs</td></tr>
+<tr><td>Beleg-E-Mail-Eingang</td><td>Nur wenn der Betrieb seine Beleg-Adresse an Lieferanten gibt: Absenderadresse, Betreff, Zeitpunkt und Ergebnis der Verarbeitung. Den Text der E-Mail speichern wir <b>nicht</b>; erlaubte Anhänge (XML, PDF, JPG, PNG, je höchstens 1,4 MB) werden als Beleg gespeichert.</td><td>Belege automatisch erfassen · im Auftrag des Betriebs (Art. 28)</td></tr>
 <tr><td>Fotos</td><td>Vom Team aufgenommene Fotos (verkleinert, ohne Standortdaten aus dem Bild)</td><td>Marketing des Betriebs · im Auftrag des Betriebs</td></tr>
 <tr><td>Benachrichtigungen</td><td>Push-Adresse Ihres Geräts (vom Browser-Hersteller vergeben). Die Push-Nachricht selbst enthält <b>keinen Inhalt</b>; die App holt den Text nach dem Antippen über eine geschützte Verbindung.</td><td>Nur nach Ihrer Einwilligung (Art. 6 Abs. 1 lit. a DSGVO, § 25 Abs. 1 TDDDG); jederzeit abschaltbar</td></tr>
 <tr><td>Instagram (optional)</td><td>Instagram-Benutzername und Zugangsschlüssel des Betriebskontos (verschlüsselt gespeichert)</td><td>Fotos auf Wunsch veröffentlichen · Einwilligung des Betriebs; jederzeit trennbar</td></tr>
@@ -69,6 +70,7 @@
 <tr><td>KI-Nutzungszähler</td><td><span data-keep="aiUsageDays">90 Tage</span></td></tr>
 <tr><td>Änderungsprotokoll (ohne Inhalte)</td><td><span data-keep="auditDays">365 Tage</span></td></tr>
 <tr><td>Änderungsverlauf (wer hat wann was geändert – nur das Kürzel im Betrieb, keine Konto-ID)</td><td>Kasse, Preise und Einkäufe <span data-keep="ledgerTaxDays">10 Jahre</span>; Arbeitszeiten, Schichten und Urlaub <span data-keep="ledgerWorkDays">2 Jahre</span>; Hygiene-Kontrollen <span data-keep="ledgerHygieneDays">2 Jahre</span>; alles andere <span data-keep="ledgerOtherDays">365 Tage</span>. Diese Fristen orientieren sich an Aufbewahrungspflichten des Betriebs (z. B. § 147 AO, § 17 MiLoG) <span class="todo">[folgt: rechtlich prüfen]</span>.</td></tr>
+<tr><td>Beleg-E-Mail-Eingang (Absender, Betreff, Ergebnis)</td><td><span data-keep="mailLogDays">400 Tage</span>; die Anhänge selbst wie Belege (siehe nächste Zeile).</td></tr>
 <tr><td>Belege (Rechnungen, Belegfotos)</td><td><span data-keep="evidenceDays">10 Jahre</span> ab Ende des Kalenderjahres des Hochladens; unveränderbar gespeichert. Wird der Betrieb gelöscht, werden sie mit gelöscht – der Betrieb sollte sie vorher herunterladen <span class="todo">[folgt: rechtlich prüfen]</span>.</td></tr>
 <tr><td>Sicherungskopien</td><td>7 Tagesstände, jeweils überschrieben</td></tr>
 <tr><td>Gelöschter Betrieb</td><td>Externe Verbindungen sofort getrennt; alle Daten nach <span data-keep="shopGraceDays">30 Tagen</span> endgültig gelöscht</td></tr>
@@ -90,7 +92,8 @@
 <li>가게 일에 필요한 것만 저장합니다. 광고·추적·분석 쿠키가 없고, 데이터를 팔지 않습니다.</li>
 <li>기록은 가게 운영용이며 <b>직원 평가에 쓰지 않습니다</b>. 결근 사유·휴가 메모는 사장님만 보고, 알림에는 담기지 않습니다.</li>
 <li>직원·가게에 관한 내용은 각 가게가 책임자이고, Yolkly는 가게를 대신해 보관합니다 (DSGVO 28조).</li>
-<li>함께 쓰는 서비스: Cloudflare(서버·DB·말하기 받아쓰기 — 녹음은 저장하지 않고, 받아쓴 글만 최근 30개 보관), Anthropic(AI 참모·찍기·말하기를 쓸 때만), 휴대폰 제조사의 알림 서비스(내용 없이 주소만), 인스타그램(연결한 경우만).</li>
+<li>증빙 이메일 수신함(가게가 켠 경우): 보낸 주소·제목·처리 결과만 400일, 본문은 저장하지 않음. 첨부(XML·PDF·JPG·PNG, 각 1,4MB 이하)는 증빙으로 10년.</li>
+<li>함께 쓰는 서비스: Cloudflare(서버·DB·이메일 수신·말하기 받아쓰기 — 녹음은 저장하지 않고, 받아쓴 글만 최근 30개 보관), Anthropic(AI 참모·찍기·말하기를 쓸 때만), 휴대폰 제조사의 알림 서비스(내용 없이 주소만), 인스타그램(연결한 경우만).</li>
 <li>보관 기간은 위 표대로 서버가 자동으로 지웁니다. 사진은 최대 30일, 지운 가게는 30일 뒤 완전히 삭제됩니다.</li>
 <li>모든 변경은 지워지지 않는 변경 기록으로 남습니다(가게 안 별칭만, 계정 정보 없이). 현금·가격 10년, 근무·위생 2년, 나머지 1년.</li>
 <li>언제든 내보내기·계정 삭제·가게 삭제를 할 수 있습니다.</li>

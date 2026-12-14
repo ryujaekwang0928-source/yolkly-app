@@ -439,6 +439,8 @@ function normalizeDraft(d) {
       ok: doc.ok === true, problems: (Array.isArray(doc.problems) ? doc.problems : []).map((x) => str(String(x), 80)).slice(0, 6),
     } } : {}),
     ...(ev ? { evidence: { id: str(ev.id, 48), sha: /^[0-9a-f]{64}$/.test(ev.sha || '') ? ev.sha : '', name: str(ev.name, 80) } } : {}),
+    // 이메일로 자동 수신된 초안: 출처 배지용 (본문은 없다) · 원본만 왔고 사람이 읽어야 하면 manual
+    ...(d.mail && typeof d.mail === 'object' ? { mail: { from: str(d.mail.from, 80), subject: str(d.mail.subject, 120), at: str(d.mail.at, 30), manual: d.mail.manual === true, flags: (Array.isArray(d.mail.flags) ? d.mail.flags : []).filter((f) => typeof f === 'string').map((f) => f.slice(0, 40)).slice(0, 8) } } : {}),
   };
 }
 
@@ -474,7 +476,7 @@ export function sourceStats(state) {
 }
 
 // ── 통합 제안(Proposal) 모양 (판정·반영은 core/proposals.js) ──
-export const SOURCES = ['photo', 'voice', 'einvoice', 'agent'];
+export const SOURCES = ['photo', 'voice', 'einvoice', 'agent', 'email'];
 export const INTENTS = ['purchase', 'stock', 'order_draft', 'review_reply', 'shift_change', 'hygiene'];
 export const STATUSES = ['pending', 'approved', 'rejected'];
 export const ACTOR_ROLES = ['owner', 'staff', 'agent'];
@@ -520,6 +522,7 @@ export function normalizeProposal(p) {
     payload: cleanPayload(p.intentType, p.payload),
     engineCheck: { status: pone(ec.status, ['ok', 'warn', 'error'], 'error'), flags: (Array.isArray(ec.flags) ? ec.flags : []).filter((f) => typeof f === 'string').map((f) => f.slice(0, 40)).slice(0, 12) },
     evidenceId: /^ev_[A-Za-z0-9_-]{8,40}$/.test(p.evidenceId || '') ? p.evidenceId : '',
+    sender: pstr(p.sender, 80), // 이메일 자동 수신일 때 보낸 주소 (출처 배지)
     status: pone(p.status, STATUSES, 'pending'),
     auto: p.auto === true,
     edited: p.edited === true,

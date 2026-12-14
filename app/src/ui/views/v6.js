@@ -2,6 +2,7 @@
 // 사장: 지금 · 승인 · 기록 · 가게  /  직원: 지금 · 근무 · 맡은 일 · 나
 // 화면은 지금 할 것 하나를 가장 크게. 나머지는 한 번 누르면 나온다.
 import { coverApprovalItems } from './cover.js';
+import { mailCard, mailApprovalItems, proposalSourceBadge } from './mail.js';
 import { esc, hhmm, koDate, localDay, shopHour } from '../dom.js';
 import { icon, fi } from '../icons.js';
 import { flowSection } from './flow.js';
@@ -205,7 +206,7 @@ export function approvalItems(ctx) {
     const same = p.group ? (s.proposals || []).filter((x) => x.group === p.group && x.status === 'pending').length : 0;
     items.push({ key: `pr:${p.id}`, kind, order: order++, title: proposalTitle(s, p), days: p.intentType === 'shift_change' ? slotDays(s, p, ctx.today) : undefined,
       amountCents: p.intentType === 'purchase' ? p.payload.grossCents : undefined, flag: p.engineCheck.status !== 'ok',
-      html: `<p class="ap-k">${esc(INTENT_KO[p.intentType])} 제안 · ${esc(SOURCE_KO[p.source] || '')}${p.actorName ? ` · ${esc(p.actorName)}` : ''}${p.at ? ` · ${esc(hhmm(p.at))}` : ''}${same > 1 ? ` · 같은 ${p.source === 'voice' ? '말' : '사진'}에서 ${same}건` : ''}${p.edited ? ' · 고침' : ''}</p><h3 class="ap-t">${esc(proposalTitle(s, p))}</h3>${heardOf(s, p)}${proposalBody(s, p)}
+      html: `<p class="ap-k">${esc(INTENT_KO[p.intentType])} 제안 · ${p.source === 'email' ? '' : esc(SOURCE_KO[p.source] || '')}${proposalSourceBadge(p)}${p.source !== 'email' && p.actorName ? ` · ${esc(p.actorName)}` : ''}${p.at ? ` · ${esc(hhmm(p.at))}` : ''}${same > 1 ? ` · 같은 ${p.source === 'voice' ? '말' : '사진'}에서 ${same}건` : ''}${p.edited ? ' · 고침' : ''}</p><h3 class="ap-t">${esc(proposalTitle(s, p))}</h3>${heardOf(s, p)}${proposalBody(s, p)}
         ${flags.length ? `<p class="ap-why ${err ? 'warn-t' : ''}">${err ? '엔진 검사 오류: ' : '엔진 검산이 맞지 않아요: '}${flags.map(esc).join(' · ')}</p>` : '<p class="ap-why">엔진 검산 통과</p>'}
         ${editing ? proposalEditor(p) : `<div class="row-actions">${err ? '' : `<button class="btn primary" data-act="prop-ok" data-id="${esc(p.id)}">승인</button>`}${EDITABLE.has(p.intentType) ? `<button class="btn ghost" data-act="prop-edit" data-id="${esc(p.id)}">수정</button>` : ''}<button class="btn ghost" data-act="prop-no" data-id="${esc(p.id)}">거절</button></div>`}` });
   }
@@ -230,6 +231,7 @@ export function approvalItems(ctx) {
   const weekly = [...(s.agentRuns || [])].reverse().find((r) => r.agent === 'weekly' && (r.cards || []).some((c) => !r.acted[c.key]));
   if (weekly && isOwner(s)) for (const c of weekly.cards.filter((x) => !weekly.acted[x.key])) items.push({ key: `ai:${c.key}`, kind: 'AI 제안', order: order++, title: c.idea, html: `<p class="ap-k">AI 제안 · 2주 시험</p>${cardHtml(weekly, c)}` });
   for (const x of coverApprovalItems(ctx)) items.push({ ...x, order: order++ });
+  for (const x of mailApprovalItems(ctx)) items.push({ ...x, order: order++ });
   return sortApprovals(items);
 }
 export const approvalCount = (ctx) => (isOwner(ctx.state) ? approvalItems(ctx).length : 0);
@@ -598,6 +600,7 @@ export function shopView(ctx) {
   const s = ctx.state;
   const mk = s.settings.mkOn !== false;
   return `${receiptBlock(ctx)}
+    ${mailCard(ctx)}
     <section class="band"><h2 class="tb-h">권한 위임 <span class="muted small">누가 무엇을 맡나요</span></h2>
       <ul class="team-v6">${(ctx.ui.web ? s.team : [{ id: '', name: s.profile.ownerName || '사장님', role: 'owner' }, ...s.team]).map((m) => `<li><b>${esc(m.name)}</b> <span class="tag">${m.role === 'owner' ? '사장' : '직원'}</span>${m.marketing ? ' <span class="tag">마케팅 담당</span>' : ''}${m.minijob ? ' <span class="tag">미니잡</span>' : ''}${webState(ctx, m)}</li>`).join('')}</ul>
       <a class="btn small" href="#prefs">맡길 일 바꾸기</a>

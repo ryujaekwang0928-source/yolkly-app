@@ -17,7 +17,7 @@ export const DIRECT_INTENTS = { stock: 'stock.set', hygiene: 'hygiene.add' };
 // 언제나 사장 승인: 돈 · 바깥 발신 · 근무 변경
 export const APPROVAL_INTENTS = new Set(['purchase', 'order_draft', 'review_reply', 'shift_change']);
 export const INTENT_KO = { purchase: '구입', stock: '재고', order_draft: '발주 초안', review_reply: '리뷰 답글', shift_change: '근무 변경', hygiene: '위생 온도' };
-export const SOURCE_KO = { photo: '사진', voice: '음성', einvoice: '전자 인보이스', agent: 'AI 에이전트' };
+export const SOURCE_KO = { photo: '사진', voice: '음성', einvoice: '전자 인보이스', agent: 'AI 에이전트', email: '이메일 자동 수신' };
 const findIng = (s, p) => (p.ingredientId && s.ingredients.find((i) => i.id === p.ingredientId))
   || (p.name && s.ingredients.find((i) => i.name.trim().toLowerCase() === p.name.trim().toLowerCase())) || null;
 const unitOk = (u, ing) => Boolean(u) && (isStdUnit(u) || u === 'pc' || Boolean(ing && ing.shopUnits && ing.shopUnits[u]));
@@ -172,7 +172,7 @@ export function createProposal(state, input, who, { allowed, extraFlags = [] } =
   const actorRole = input.source === 'agent' ? 'agent' : (who.role === 'owner' ? 'owner' : 'staff');
   const base = normalizeProposal({
     id: input.id, clientReqId: input.clientReqId, source: input.source, actorRole, actor: who.key, actorName: who.name,
-    intentType, payload, engineCheck, evidenceId: input.evidenceId, status: 'pending', at: who.at, group: input.group,
+    intentType, payload, engineCheck, evidenceId: input.evidenceId, sender: input.sender, status: 'pending', at: who.at, group: input.group,
   });
   const mode = routeProposal(base, allowed);
   let s = state;

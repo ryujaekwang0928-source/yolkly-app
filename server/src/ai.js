@@ -36,7 +36,7 @@ export function dailyLimits(env = {}) {
 // 기능별 하루 횟수: ai_usage의 day 칸을 '기능-날짜'로 따로 센다 (전체 한도에도 함께 들어간다)
 const TASK_LIMIT = { floor: 'floor' };
 const MAX_INPUT_CHARS = 60000;
-const MAX_IMAGE_B64 = 1_500_000; // 약 1.1MB
+const MAX_IMAGE_B64 = 1_950_000; // 약 1,4MB (증빙 원본 한도와 같게: 이메일로 온 PDF·사진)
 
 export function allowedTask(task, member) {
   const t = AI_TASKS[task];
@@ -58,8 +58,10 @@ export function buildMessages(input, images = [], maxImages = 2) {
   if (!msgs.length || msgs[msgs.length - 1].role !== 'user') throw new Error('input');
   if (JSON.stringify(msgs).length > MAX_INPUT_CHARS) throw new Error('too-long');
   const imgs = (Array.isArray(images) ? images : []).slice(0, maxImages).map((d) => {
-    const m = typeof d === 'string' && d.match(/^data:(image\/(jpeg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/);
+    const m = typeof d === 'string' && d.match(/^data:(image\/(jpeg|png|webp|gif)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/);
     if (!m || m[3].length > MAX_IMAGE_B64) throw new Error('image');
+    // PDF 영수증(이메일 첨부 등)은 문서로 보낸다
+    if (m[1] === 'application/pdf') return { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: m[3] } };
     return { type: 'image', source: { type: 'base64', media_type: m[1], data: m[3] } };
   });
   if (imgs.length) {
