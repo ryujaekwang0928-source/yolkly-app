@@ -1241,7 +1241,8 @@ test('3D 지도: 직원 응답은 허용 목록 그대로 (보기·연습용 데
   assert.deepEqual(Object.keys(sm).sort(), ['activePresetId', 'notice', 'presets', 'room']);
   assert.deepEqual(sm.notice, { day: '2026-12-14', presetName: '주말 만석' }); // 저장 시각은 안 감
   for (const p of sm.presets) {
-    assert.deepEqual(Object.keys(p).sort(), ['flows', 'id', 'items', 'name']);
+    assert.deepEqual(Object.keys(p).sort(), ['figures', 'flows', 'id', 'items', 'name']);
+    for (const f of p.figures) for (const k of Object.keys(f)) assert.ok(STAFF_FIELDS.floorFigure.includes(k), k);
     for (const it of p.items) for (const k of Object.keys(it)) assert.ok(STAFF_FIELDS.floorItem.includes(k), k);
     for (const f of p.flows) assert.deepEqual(Object.keys(f).sort(), ['id', 'kind', 'label', 'points']);
   }
@@ -1294,4 +1295,19 @@ test('베타 AI 한도: 가게당 하루 30번 · 3D 지도 사진 하루 2번 �
   assert.deepEqual((await own.call('GET', `/api/shops/${shopId}/ai/usage`)).json.limit, { calls: 40, inputTokens: 150000, floor: 3 });
   const { dailyLimits } = await import('../src/ai.js');
   assert.deepEqual(dailyLimits({ AI_DAILY_CALLS: 'abc', AI_DAILY_INPUT_TOKENS: '-5', AI_DAILY_FLOOR: '999' }), { calls: 30, inputTokens: 150000, floor: 20 });
+});
+
+test('가게 신문·법 변경·관청 정보 (공유 자료): 로그인한 사람만 · 정해진 경로만 · 읽기만', async () => {
+  const { env, own, mia } = await setup();
+  const doc = { v: 1, month: '2026-12', category: 'common', headline: '도매물가', items: [] };
+  await env.DB.prepare('INSERT INTO shared_docs (path, body, updated_at) VALUES (?, ?, ?)').bind('trends/2026-12-common', JSON.stringify(doc), '2026-12-07T16:05:10Z').run();
+  await env.DB.prepare('INSERT INTO shared_docs (path, body, updated_at) VALUES (?, ?, ?)').bind('trends/index', JSON.stringify({ latest: '2026-12', issues: ['2026-12'] }), '2026-12-07T16:05:50Z').run();
+  const r = await own.call('GET', '/api/shared?path=trends%2F2026-12-common');
+  assert.equal(r.status, 200); assert.deepEqual(r.json.doc, doc);
+  assert.equal((await mia.call('GET', '/api/shared?path=trends%2Findex')).json.doc.latest, '2026-12'); // 직원도 읽기
+  assert.equal((await own.call('GET', '/api/shared?path=trends%2F2027-01-common')).status, 404);
+  for (const bad of ['shops/x', 'trends/../shops', 'rules/updates/x', '', 'authorities/leipzig']) assert.equal((await own.call('GET', `/api/shared?path=${encodeURIComponent(bad)}`)).status, 400, bad);
+  const anon = await app.request(`${ORIGIN}/api/shared?path=trends%2Findex`, {}, env);
+  assert.equal(anon.status, 401);
+  assert.equal((await own.call('POST', '/api/shared?path=trends%2Findex', {})).status, 404); // 쓰기 길은 없다
 });

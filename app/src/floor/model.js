@@ -9,7 +9,8 @@ import { tempOk } from '../rhythm/rituals.js';
 import { lastBaton } from '../advisor/baton.js';
 import { orderSuggestions } from '../advisor/order.js';
 import { shopClock, shopDay } from '../core/clock.js';
-import { TYPE_KO, LIMITS, normalizeRoom, normalizePreset, newFloorId, activePreset } from './shape.js';
+import { TYPE_KO, LIMITS, HOLDS, normalizeRoom, normalizePreset, newFloorId, activePreset } from './shape.js';
+import { addHandover } from '../advisor/baton.js';
 
 export * from './shape.js';
 
@@ -44,8 +45,9 @@ function lastTemp(s, item, day, preset) {
 }
 
 // 한 물건의 상태: ring(냉장·냉동 바닥 빛) · badge(창고 재고) · pins(어제 마감 바통 메모에 이름이 나온 것)
+export { deviceName };
 export function itemStatus(s, item, day, preset = null, cache = {}) {
-  const out = { ring: null, temp: null, badge: null, stock: [], pins: [], ritual: null };
+  const out = { ring: null, temp: null, badge: null, stock: [], contents: null, pins: [], today: [], ritual: null };
   if (item.type === 'fridge' || item.type === 'freezer') {
     const h = lastTemp(s, item, day, preset);
     if (!h) out.ring = 'none';
@@ -55,7 +57,20 @@ export function itemStatus(s, item, day, preset = null, cache = {}) {
       out.temp = { value: h.temp, at: h.at, by: h.by || '' };
     }
   }
-  if (item.type === 'storage' || (item.linkedEntity && item.linkedEntity.kind === 'stock')) {
+  if (item.contents && item.contents.length) {
+    // 보관 위치가 정해진 블록: 그 안의 재료만 (남은 양·떨어짐·적음)
+    const sug = cache.orders || (cache.orders = orderSuggestions(s, day));
+    out.contents = item.contents.map((id) => {
+      const ing = (s.ingredients || []).find((i) => i.id === id);
+      if (!ing) return null;
+      const st = (s.stock || {})[id];
+      const low = sug.find((x) => x.ingredientId === id && x.urgency === 'low');
+      const level = st && st.qty === 0 ? 'out' : low ? 'low' : st ? 'ok' : 'unknown';
+      return { id, name: ing.name, qty: st ? st.qty : null, unit: st ? st.unit : ing.baseUnit, at: st ? st.at : '', level };
+    }).filter(Boolean);
+    out.stock = out.contents.filter((c) => c.level === 'out' || c.level === 'low').map((c) => ({ name: c.name, level: c.level }));
+    out.badge = out.stock.some((c) => c.level === 'out') ? 'out' : out.stock.length ? 'low' : null;
+  } else if (item.type === 'storage' || (item.linkedEntity && item.linkedEntity.kind === 'stock')) {
     const sug = cache.orders || (cache.orders = orderSuggestions(s, day));
     const ref = item.linkedEntity && item.linkedEntity.refId;
     const outs = Object.entries(s.stock || {}).filter(([id, v]) => v && v.qty === 0 && (!ref || id === ref))
@@ -73,6 +88,8 @@ export function itemStatus(s, item, day, preset = null, cache = {}) {
     const names = [...new Set([lc(item.label), lc(deviceName(s, item))])].filter((n) => n.length >= 2);
     const baton = cache.baton || (cache.baton = lastBaton(s, day));
     out.pins = baton.notes.filter((n) => names.some((nm) => lc(n.text).includes(nm))).map((n) => ({ text: n.text, by: n.by, kind: n.kind }));
+    // 오늘 이 설비에 대해 남긴 메모 (내일 오픈 때 📌가 된다)
+    out.today = (((s.handovers || {})[day] || {}).notes || []).filter((n) => names.some((nm) => lc(n.text).includes(nm))).map((n) => ({ text: n.text, by: n.by }));
   }
   return out;
 }
@@ -134,4 +151,49 @@ export function switchMode(st, mode, freshDraft) {
   out.mode = 'view';
   if (out.draft && !out.draft.changed) out.draft = null;
   return out;
+}
+
+// ── 블록에서 바로 하기 (다른 기능과 같은 기록으로 들어간다) ──
+// 온도: 위생 기록(HACCP)에 그대로. 정상 판정은 엔진 기준(tempOk). 직원 화면에서는 hygiene.add 동작으로 보내진다.
+export function recordTemp(s, item, temp, who, at = new Date().toISOString()) {
+  const t = Math.round(Number(temp) * 10) / 10;
+  if (!Number.isFinite(t) || t < -40 || t > 30 || !['fridge', 'freezer'].includes(item.type)) throw Object.assign(new Error('temp'), { code: 'temp' });
+  const row = { id: `hy_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at, by: who.name || '', device: deviceName(s, item), kind: item.type, temp: t, ok: tempOk(item.type, t), action: '', context: 'map' };
+  return { ...s, hygiene: [...(s.hygiene || []), row].slice(-3000) };
+}
+// 최근 며칠의 하루 마지막 온도
+export function tempHistory(s, item, day, days = 7) {
+  const name = lc(deviceName(s, item));
+  const out = [];
+  for (let i = days - 1; i >= 0; i -= 1) {
+    const d = new Date(Date.parse(`${day}T12:00:00Z`) - i * 864e5).toISOString().slice(0, 10);
+    const rows = (s.hygiene || []).filter((h) => shopDay(h.at) === d && lc(h.device) === name).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    const last = rows.at(-1);
+    out.push({ day: d, temp: last ? last.temp : null, ok: last ? (typeof last.ok === 'boolean' ? last.ok : tempOk(item.type, last.temp)) : null });
+  }
+  return out;
+}
+// 설비 메모: 오늘 바통 메모로 (이름을 앞에 붙여 다음 오픈 때 이 블록에 📌)
+export function equipNote(s, item, text, day, who) {
+  const t = String(text || '').trim().slice(0, 160);
+  if (!t) return s;
+  return addHandover(s, day, [{ text: `${item.label}: ${t}`, kind: 'equip' }], { name: who.name || '', role: who.role || 'staff', at: new Date().toISOString() }, 'text');
+}
+// 보관 위치 정하기 (사장 저장): 한 재료는 한 곳에만
+export function setContents(s, presetId, itemId, ids) {
+  const fm = s.floorMap;
+  const want = [...new Set((ids || []).filter((x) => (s.ingredients || []).some((i) => i.id === x)))].slice(0, LIMITS.contents);
+  const presets = fm.presets.map((p) => (p.id !== presetId ? p : { ...p, items: p.items.map((x) => {
+    if (x.id === itemId) return HOLDS.includes(x.type) ? { ...x, contents: want } : x;
+    if (!x.contents) return x;
+    const rest = x.contents.filter((c) => !want.includes(c));
+    return { ...x, contents: rest };
+  }) }));
+  return { ...s, floorMap: { ...fm, presets } };
+}
+// 재료 → 어디에 있나 (지금 쓰는 배치 기준)
+export function whereIs(s, ingredientId) {
+  const p = activePreset(s.floorMap);
+  const it = p ? p.items.find((x) => (x.contents || []).includes(ingredientId)) : null;
+  return it ? { id: it.id, label: it.label, type: it.type } : null;
 }

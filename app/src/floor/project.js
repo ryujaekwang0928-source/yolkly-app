@@ -121,8 +121,11 @@ export function inside(poly, x, y) {
 }
 
 // 장면 만들기: 그릴 순서대로 정렬된 블록 (의자 포함). 그리기와 터치 판정이 같은 목록을 쓴다
-export function buildScene(cam, items) {
+// 사람 모형 몸통 (머리는 그릴 때 위에 동그랗게): 키 1.75 m 중 몸통·다리 1.4 m
+export const FIGURE_BODY = { w: 0.44, d: 0.28, h: 1.4, head: 0.12 };
+export function buildScene(cam, items, figures = []) {
   const all = [];
+  for (const f of figures) all.push({ it: { id: f.id, type: 'figure', x: f.x, y: f.y, w: FIGURE_BODY.w, d: FIGURE_BODY.d, h: FIGURE_BODY.h, rotation: f.rotation || 0 }, z0: 0, figure: true, role: f.role });
   for (const it of items) {
     all.push({ it, z0: baseOf(it, items), chair: false });
     if (it.type === 'table') for (const c of chairsFor(it)) all.push({ it: c, z0: 0, chair: true, owner: it.id });
@@ -142,4 +145,23 @@ export function hitTest(scene, sx, sy) {
     if (b.faces.some((f) => inside(f.pts, sx, sy))) return b.chair ? b.owner : b.it.id;
   }
   return null;
+}
+
+// 동선 위 위치: 사람 모형이 걷는 속도(m/s)로 동선을 따라 갔다가 돌아온다 (시각 t: 밀리초)
+export function posOnFlow(flow, t, speed = 1.1) {
+  const pts = (flow && flow.points) || [];
+  if (pts.length < 2) return pts[0] ? { x: pts[0].x, y: pts[0].y, rotation: 0 } : null;
+  const segs = [];
+  let total = 0;
+  for (let i = 1; i < pts.length; i += 1) { const L = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); segs.push(L); total += L; }
+  if (!total) return { x: pts[0].x, y: pts[0].y, rotation: 0 };
+  const cyc = (((t / 1000) * speed) % (2 * total) + 2 * total) % (2 * total);
+  const back = cyc > total;
+  let d = back ? 2 * total - cyc : cyc;
+  let i = 0;
+  while (i < segs.length - 1 && d > segs[i]) { d -= segs[i]; i += 1; }
+  const k = segs[i] ? d / segs[i] : 0;
+  const a = pts[i]; const b = pts[i + 1];
+  const ang = Math.atan2(b.y - a.y, b.x - a.x) * (180 / Math.PI) + (back ? 180 : 0);
+  return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, rotation: Math.round(ang + 90) };
 }

@@ -342,7 +342,7 @@ function render() {
   wireStack(app);
   if (r === 'floor' && state.floorMap) {
     const el = app.querySelector('#fl3');
-    if (el) ui.unmount = mountFloor(el, { ctx, owner, toast, ai: sample, compressPhoto, canPhotos: () => Boolean(ui.web && ui.caps && ui.caps.photo && sample) });
+    if (el) ui.unmount = mountFloor(el, { ctx, owner, toast, who: () => activeMember(state), ai: sample, compressPhoto, canPhotos: () => Boolean(ui.web && ui.caps && ui.caps.photo && sample) });
   }
   if (model && sample && !ui.briefBusy && state.advisor.key !== model.key && !ui.briefTried.has(model.key)) runBrief(model, false);
 }
@@ -2082,6 +2082,11 @@ async function openShop(shop, me) {
   ui.push = { support: pushSupport(), state: 'off' };
   if (ui.push.support === 'yes') pushState().then((st) => { ui.push.state = st; if (route() === 'shop') render(); });
   ui.inStart = r.json.role === 'owner' && !hasContent(state) && !state.profile.ownerName;
+  // 가게 신문·법 변경·관청 정보: 서버의 공유 자료(예약 작업이 씀)를 아티팩트 저장소와 같은 모양으로 읽는다
+  const shared = { doc: (p) => ({ get: async () => { const x = await apiFetch(`/api/shared?path=${encodeURIComponent(p)}`).catch(() => null); return x && x.status === 200 ? x.json.doc : null; } }) };
+  loadTrends(shared);
+  loadAuthorities(shared);
+  loadRuleUpdates(shared);
   saver = makeSaver(ar, { onStatus });
   ui.ready = true;
   stampJoined(r.json.role === 'owner');

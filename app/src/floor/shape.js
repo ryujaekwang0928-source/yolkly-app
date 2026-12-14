@@ -10,7 +10,14 @@ export const DEFAULT_SIZE = { wall: [3, 0.15], fridge: [0.8, 0.75], freezer: [0.
 export const TYPE_KO = { table: '테이블', fridge: '냉장고', freezer: '냉동고', counter: '조리대', stove: '화구·오븐', sink: '싱크대', machine: '머신', storage: '창고·선반', wall: '벽' };
 export const TYPE_DE = { table: 'Tisch', fridge: 'Kühlschrank', freezer: 'Tiefkühler', counter: 'Arbeitsfläche', stove: 'Herd · Ofen', sink: 'Spüle', machine: 'Maschine', storage: 'Lager · Regal', wall: 'Wand' };
 export const FLOW_KO = { serving: '서빙', clearing: '퇴식', kitchen: '주방' };
-export const LIMITS = { presets: 6, items: 60, flows: 8, points: 24, bytes: 30000, room: [3, 40], wallHeight: [2, 6], h: [0.05, 4], size: [0.1, 40], seats: 40 };
+export const LIMITS = { presets: 6, items: 60, flows: 8, points: 24, figures: 12, contents: 40, bytes: 30000, room: [3, 40], wallHeight: [2, 6], h: [0.05, 4], size: [0.1, 40], seats: 40 };
+// 보관 위치: 이 블록 안에 있는 재료 (재료 id 목록). 냉장고·냉동고·창고·조리대에만
+export const HOLDS = ['fridge', 'freezer', 'storage', 'counter'];
+// 사람 모형: 구상·이미지 트레이닝용 '익명' 모형. 실제 직원과 연결하는 칸(이름·직원 id·시각)은 없다. 역할만.
+export const FIGURE_ROLES = ['server', 'cook', 'guest', 'runner'];
+export const FIGURE_KO = { server: '서빙', cook: '주방', guest: '손님', runner: '퇴식·러너' };
+export const FIGURE_DE = { server: 'Service', cook: 'Küche', guest: 'Gast', runner: 'Abräumen' };
+export const FIGURE_H = 1.75; // 사람 키 (m): 공간 크기를 실감하는 기준
 export const DEFAULT_ROOM = { width: 12, depth: 9, wallHeight: 2.8 };
 
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -48,6 +55,10 @@ export function normalizeItem(it, room, i = 0) {
   if (it.type === 'table') out.seats = Math.round(clamp(num(it.seats, 2), 0, LIMITS.seats));
   const le = it.linkedEntity;
   if (le && typeof le === 'object' && ['hygiene', 'stock', 'rhythm'].includes(le.kind)) out.linkedEntity = { kind: le.kind, ...(str(le.refId, 40) ? { refId: str(le.refId, 40) } : {}) };
+  if (HOLDS.includes(it.type) && Array.isArray(it.contents)) {
+    const ids = [...new Set(it.contents.filter((x) => typeof x === 'string' && ID.test(x)))].slice(0, LIMITS.contents);
+    if (ids.length) out.contents = ids;
+  }
   const g = it.guide;
   if (g && typeof g === 'object' && (str(g.summary, 160) || (Array.isArray(g.steps) && g.steps.length))) {
     out.guide = { summary: str(g.summary, 160), steps: (Array.isArray(g.steps) ? g.steps : []).map((x) => str(x, 80)).filter(Boolean).slice(0, 6) };
@@ -63,6 +74,18 @@ function normalizeFlow(f, room, i = 0) {
   return { id: ID.test(f.id || '') ? f.id : `fl_${i}`, kind: f.kind, label: str(f.label, 30) || FLOW_KO[f.kind], points };
 }
 
+export function normalizeFigure(f, room, i = 0) {
+  if (!f || typeof f !== 'object' || !FIGURE_ROLES.includes(f.role)) return null;
+  return {
+    id: ID.test(f.id || '') ? f.id : `fg_${i}`,
+    role: f.role,
+    x: r2(clamp(num(f.x, room.width / 2), 0, room.width)),
+    y: r2(clamp(num(f.y, room.depth / 2), 0, room.depth)),
+    rotation: ((Math.round(num(f.rotation, 0)) % 360) + 360) % 360,
+    ...(typeof f.flowId === 'string' && ID.test(f.flowId) ? { flowId: f.flowId } : {}),
+  };
+}
+
 export function normalizePreset(p, room, i = 0) {
   if (!p || typeof p !== 'object') return null;
   const seen = new Set();
@@ -72,6 +95,7 @@ export function normalizePreset(p, room, i = 0) {
     name: str(p.name, 30) || `배치 ${i + 1}`,
     items: (Array.isArray(p.items) ? p.items : []).slice(0, LIMITS.items).map((x, j) => uniq(normalizeItem(x, room, j))).filter(Boolean),
     flows: (Array.isArray(p.flows) ? p.flows : []).slice(0, LIMITS.flows).map((x, j) => uniq(normalizeFlow(x, room, j))).filter(Boolean),
+    figures: (Array.isArray(p.figures) ? p.figures : []).slice(0, LIMITS.figures * 4).map((x, j) => uniq(normalizeFigure(x, room, j))).filter(Boolean).slice(0, LIMITS.figures),
   };
 }
 
@@ -87,6 +111,7 @@ export function normalizeFloorMap(raw, businessPreset = 'restaurant', kind = 'sh
     .filter((p) => p && !ids.has(p.id) && ids.add(p.id));
   if (!presets.length) return defaultFloorMap(businessPreset);
   let active = presets.some((p) => p.id === o.activePresetId) ? o.activePresetId : presets[0].id;
+  presets = presets.map((p) => ({ ...p, figures: p.figures.map((f) => (f.flowId && !p.flows.some((x) => x.id === f.flowId) ? (({ flowId, ...rest }) => rest)(f) : f)) }));
   const n = o.notice && typeof o.notice === 'object' ? o.notice : null;
   const notice = n && /^\d{4}-\d{2}-\d{2}$/.test(n.day || '') ? { day: n.day, presetName: str(n.presetName, 30), at: str(n.at, 30) } : null;
   let fm = { room, activePresetId: active, presets, notice };
@@ -183,6 +208,17 @@ export function defaultFloorMap(businessPreset = 'restaurant') {
 export const activePreset = (fm, id) => (fm ? fm.presets.find((p) => p.id === (id || fm.activePresetId)) || fm.presets[0] : null);
 
 // 새 물건: 방 가운데쯤, 기본 크기·높이
+export function newFigure(role, room, at = null) {
+  return normalizeFigure({ id: newFloorId('fg'), role, x: at ? at.x : room.width / 2, y: at ? at.y : room.depth / 2 }, room);
+}
+// 실제 크기: 바닥 넓이(qm) = 가로 × 세로. qm로 넣으면 지금 가로·세로 비율을 지켜 맞춘다
+export const areaQm = (room) => Math.round(room.width * room.depth * 10) / 10;
+export function roomFromQm(room, qm) {
+  const a = clamp(num(qm, areaQm(room)), LIMITS.room[0] ** 2, LIMITS.room[1] ** 2);
+  const ratio = room.width / room.depth;
+  return normalizeRoom({ ...room, width: Math.sqrt(a * ratio), depth: Math.sqrt(a / ratio) });
+}
+
 export function newItem(type, room, at = null) {
   const [w, d] = DEFAULT_SIZE[type];
   return normalizeItem({ id: newFloorId('fi'), type, label: TYPE_KO[type], x: at ? at.x : room.width / 2, y: at ? at.y : room.depth / 2, w, d, h: DEFAULT_H[type], seats: type === 'table' ? 2 : undefined, linkedEntity: type === 'fridge' || type === 'freezer' ? { kind: 'hygiene' } : type === 'storage' ? { kind: 'stock' } : undefined }, room);

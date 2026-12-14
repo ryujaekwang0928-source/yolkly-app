@@ -270,3 +270,104 @@ test('최대 화면: 버튼·문서 전체 전체화면(다시 그려도 안 풀
   assert.match(css, /height:100dvh/);
   assert.match(css, /@media \(min-width:760px\)\{\.fl3--full \.fl3-panel/);
 });
+
+// ════════ 지도 연동 · 실제 크기 · 사람 모형 ════════
+test('보관 위치: 냉장고를 누르면 그 안의 재료와 남은 양·떨어짐·적음 · 배지는 그 칸 재료 기준 · 한 재료는 한 곳에만', async () => {
+  const { setContents, whereIs } = await import('../src/floor/model.js');
+  let s = shop('restaurant');
+  s = normalize({ ...s,
+    ingredients: [{ id: 'ing_milk', name: '우유', baseUnit: 'ml', shopUnits: {}, purchases: [] }, { id: 'ing_basil', name: '바질', baseUnit: 'g', shopUnits: {}, purchases: [] }, { id: 'ing_rice', name: '쌀', baseUnit: 'g', shopUnits: {}, purchases: [] }],
+    stock: { ing_milk: { qty: 2000, unit: 'ml', at: '2026-12-14T08:00:00Z', by: 'Mia' }, ing_basil: { qty: 0, unit: 'g', at: '2026-12-14T08:00:00Z', by: 'Mia' } } });
+  const p = activePreset(s.floorMap);
+  const fridge = p.items.find((x) => x.type === 'fridge');
+  const store = p.items.find((x) => x.type === 'storage');
+  s = normalize(setContents(s, p.id, fridge.id, ['ing_milk', 'ing_basil', 'nope']));
+  s = normalize(setContents(s, p.id, store.id, ['ing_rice', 'ing_basil'])); // 바질을 창고로 옮김
+  const p2 = activePreset(s.floorMap);
+  assert.deepEqual(p2.items.find((x) => x.id === fridge.id).contents, ['ing_milk']);
+  assert.deepEqual(p2.items.find((x) => x.id === store.id).contents, ['ing_rice', 'ing_basil']);
+  assert.equal(whereIs(s, 'ing_basil').label, '창고 선반');
+  const st = floorStatus(s, DAY);
+  assert.deepEqual(st.items[fridge.id].contents.map((c) => [c.name, c.qty, c.level]), [['우유', 2000, 'ok']]);
+  assert.equal(st.items[fridge.id].badge, null); // 냉장고 안 재료는 괜찮음
+  assert.deepEqual(st.items[store.id].contents.map((c) => [c.name, c.level]), [['쌀', 'unknown'], ['바질', 'out']]);
+  assert.equal(st.items[store.id].badge, 'out');
+  // 테이블·벽에는 재료를 둘 수 없다
+  const t = p2.items.find((x) => x.type === 'table');
+  assert.equal(activePreset(normalize(setContents(s, p.id, t.id, ['ing_milk'])).floorMap).items.find((x) => x.id === t.id).contents, undefined);
+});
+
+test('블록에서 바로 온도 기록: 위생 기록에 그대로 (엔진 기준 판정) · 7일 기록 · 직원은 hygiene.add 동작으로', async () => {
+  const { recordTemp, tempHistory } = await import('../src/floor/model.js');
+  const { diffToOps } = await import('../src/store/api.js');
+  const s0 = shop('cafe');
+  const fridge = activePreset(s0.floorMap).items.find((x) => x.type === 'fridge');
+  const freezer = activePreset(s0.floorMap).items.find((x) => x.type === 'freezer');
+  const s1 = recordTemp(s0, fridge, '6.5', { name: 'Mia' }, '2026-12-14T07:00:00.000Z');
+  const row = s1.hygiene.at(-1);
+  assert.deepEqual([row.device, row.kind, row.temp, row.ok, row.by, row.context], ['냉장고', 'fridge', 6.5, true, 'Mia', 'map']);
+  const s2 = recordTemp(s1, freezer, -12, { name: 'Mia' }, '2026-12-14T07:01:00.000Z');
+  assert.equal(s2.hygiene.at(-1).ok, false);
+  assert.throws(() => recordTemp(s0, fridge, 'abc', {}), (e) => e.code === 'temp');
+  assert.throws(() => recordTemp(s0, fridge, 99, {}), (e) => e.code === 'temp');
+  assert.throws(() => recordTemp(s0, activePreset(s0.floorMap).items.find((x) => x.type === 'table'), 4, {}), (e) => e.code === 'temp');
+  const st = floorStatus(normalize(s2), DAY);
+  assert.equal(st.items[fridge.id].ring, 'ok'); assert.equal(st.items[freezer.id].ring, 'alert');
+  const h = tempHistory(normalize(s2), fridge, DAY, 7);
+  assert.equal(h.length, 7); assert.equal(h.at(-1).temp, 6.5); assert.equal(h[0].temp, null);
+  const { ops } = diffToOps(s0, s2, 'mb_mia');
+  assert.deepEqual(ops.map((o) => o.type), ['hygiene.add', 'hygiene.add']);
+  assert.equal(ops[1].args.kind, 'freezer');
+});
+
+test('블록에서 바로 설비 메모: 오늘 바통 메모로 (이름이 앞에) → 오늘 남김 표시, 다음 날 📌 · 직원은 handover.add 동작', async () => {
+  const { equipNote } = await import('../src/floor/model.js');
+  const { diffToOps } = await import('../src/store/api.js');
+  const s0 = shop('cafe');
+  const m = activePreset(s0.floorMap).items.find((x) => x.label === '커피머신');
+  const s1 = normalize(equipNote(s0, m, '고장·이상', DAY, { name: 'Mia', role: 'staff' }));
+  const n = s1.handovers[DAY].notes.at(-1);
+  assert.equal(n.text, '커피머신: 고장·이상'); assert.equal(n.kind, 'equip');
+  assert.deepEqual(floorStatus(s1, DAY).items[m.id].today.map((x) => x.text), ['커피머신: 고장·이상']);
+  assert.deepEqual(floorStatus(s1, '2026-12-15').items[m.id].pins.map((x) => x.text), ['커피머신: 고장·이상']);
+  assert.equal(equipNote(s0, m, '   ', DAY, {}), s0); // 빈 글은 아무것도 안 남김
+  assert.deepEqual(diffToOps(s0, s1, 'mb_mia').ops.map((o) => o.type), ['handover.add']);
+});
+
+test('실제 크기: qm·가로·세로·Raumhöhe · qm로 넣으면 비율을 지켜 맞춘다 · 상한', async () => {
+  const { areaQm, roomFromQm, normalizeRoom } = await import('../src/floor/model.js');
+  assert.equal(areaQm({ width: 12, depth: 9 }), 108);
+  const r = roomFromQm({ width: 12, depth: 9, wallHeight: 3.2 }, 150);
+  assert.ok(Math.abs(r.width * r.depth - 150) < 0.2, `${r.width * r.depth}`);
+  assert.ok(Math.abs(r.width / r.depth - 12 / 9) < 0.01);
+  assert.equal(r.wallHeight, 3.2);
+  assert.deepEqual(roomFromQm({ width: 4, depth: 4, wallHeight: 3 }, 1e9), { width: 40, depth: 40, wallHeight: 3 });
+  assert.deepEqual(normalizeRoom({ width: 7.35, depth: 5.2, wallHeight: 3.45 }), { width: 7.35, depth: 5.2, wallHeight: 3.45 });
+});
+
+test('사람 모형: 익명 역할만 (이름·직원 연결 칸 없음) · 12명까지 · 없는 동선은 떼어 냄 · 동선 따라 걷는 위치', async () => {
+  const { normalizeFloorMap, FIGURE_ROLES, newFigure } = await import('../src/floor/model.js');
+  const { posOnFlow } = await import('../src/floor/project.js');
+  const fm = normalizeFloorMap({ presets: [{ id: 'p', items: [{ type: 'table', x: 2, y: 2 }], flows: [{ id: 'f1', kind: 'serving', points: [{ x: 0, y: 0 }, { x: 4, y: 0 }] }],
+    figures: [
+      { id: 'a', role: 'server', x: 1, y: 1, flowId: 'f1', name: 'Mia', memberId: 'mb_mia', at: '2026-12-14T10:00:00Z' },
+      { id: 'b', role: 'cook', x: 99, y: -3, flowId: 'gone' },
+      { id: 'c', role: 'manager', x: 1, y: 1 },
+      ...Array.from({ length: 20 }, (_, i) => ({ id: `z${i}`, role: 'guest', x: 1, y: 1 })),
+    ] }] });
+  const figs = fm.presets[0].figures;
+  assert.equal(figs.length, 12);
+  assert.deepEqual(figs[0], { id: 'a', role: 'server', x: 1, y: 1, rotation: 0, flowId: 'f1' }); // 이름·직원 id·시각은 버림
+  assert.deepEqual([figs[1].x, figs[1].y, figs[1].flowId], [12, 0, undefined]);
+  assert.ok(figs.every((f) => FIGURE_ROLES.includes(f.role)));
+  for (const f of figs) for (const k of Object.keys(f)) assert.ok(['id', 'role', 'x', 'y', 'rotation', 'flowId'].includes(k), k);
+  assert.equal(newFigure('cook', { width: 12, depth: 9 }).role, 'cook');
+  const flow = fm.presets[0].flows[0];
+  assert.deepEqual(posOnFlow(flow, 0), { x: 0, y: 0, rotation: 90 });
+  const mid = posOnFlow(flow, 1000 * 2 / 1.1); // 2 m 지점
+  assert.ok(Math.abs(mid.x - 2) < 1e-9);
+  const back = posOnFlow(flow, 1000 * 6 / 1.1); // 4 m 끝에서 돌아와 2 m
+  assert.ok(Math.abs(back.x - 2) < 1e-9); assert.equal(back.rotation, 270);
+  // 지도 30KB 상한 안 (모형·재료 포함 꽉 채워도)
+  assert.ok(floorBytes(fm) <= LIMITS.bytes);
+});

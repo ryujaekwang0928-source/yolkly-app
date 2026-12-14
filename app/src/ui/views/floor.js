@@ -8,13 +8,17 @@ import { icon } from '../icons.js';
 import {
   ITEM_TYPES, TYPE_KO, TYPE_DE, FLOW_KO, LIMITS, activePreset, newItem, snap, guideFor, itemStatus,
   savePreset, removePreset, useAsActive, normalizePreset, normalizeRoom, newFloorId, switchMode,
+  HOLDS, FIGURE_ROLES, FIGURE_KO, FIGURE_DE, FIGURE_H, newFigure, areaQm, roomFromQm, recordTemp, tempHistory, equipNote, setContents,
 } from '../../floor/model.js';
 import { PHOTO_MAX, PHOTO_BYTES, photosToDraft } from '../../floor/vision.js';
-import { camera, project, unproject, buildScene, hitTest, footprint, LIGHT, PITCH, ZOOM, clamp } from '../../floor/project.js';
+import { camera, project, unproject, buildScene, hitTest, footprint, LIGHT, PITCH, ZOOM, clamp, posOnFlow, FIGURE_BODY } from '../../floor/project.js';
 
 const typeName = (t) => T(TYPE_KO[t] || t, TYPE_DE[t] || t);
 const FLOW_COLOR = { serving: [59, 130, 246], clearing: [245, 140, 30], kitchen: [168, 85, 247] };
 const RING = { ok: [16, 185, 129], alert: [239, 68, 68], none: [156, 163, 175] };
+const FIG = { server: [37, 99, 235], cook: [220, 38, 38], guest: [22, 163, 74], runner: [234, 88, 12] };
+const figName = (r) => T(FIGURE_KO[r] || r, FIGURE_DE[r] || r);
+const num1 = (v) => String(Math.round(v * 100) / 100).replace('.', ',');
 const BASE = { wall: [226, 229, 234], fridge: [205, 222, 238], freezer: [190, 210, 238], storage: [224, 208, 182], counter: [214, 214, 208], stove: [116, 121, 128], sink: [196, 210, 218], machine: [92, 98, 108], table: [234, 220, 198], chair: [206, 196, 182] };
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
@@ -128,8 +132,26 @@ export function mountFloor(root, api) {
       // 입구 쪽 표시
       const e1 = P(rm.width / 2 - 0.6, 0); const e2 = P(rm.width / 2 + 0.6, 0);
       if (e1 && e2) { g.strokeStyle = rgba([59, 130, 246], 0.9); g.lineWidth = 3; g.beginPath(); g.moveTo(e1.x, e1.y); g.lineTo(e2.x, e2.y); g.stroke(); }
+      // 실제 천장 높이(Raumhöhe)의 안쪽 벽: 카메라에서 먼 벽만 반투명으로 (인형의 집처럼)
+      const H = rm.wallHeight;
+      const walls = [[[0, rm.depth], [rm.width, rm.depth], [0, 1]], [[0, 0], [0, rm.depth], [-1, 0]], [[rm.width, 0], [rm.width, rm.depth], [1, 0]], [[0, 0], [rm.width, 0], [0, -1]]];
+      for (const [a, b, n] of walls) {
+        const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        if ((cam.C[0] - mid[0]) * n[0] + (cam.C[1] - mid[1]) * n[1] > 0) continue; // 카메라 쪽 벽은 그리지 않는다
+        const q = [P(a[0], a[1]), P(b[0], b[1]), P(b[0], b[1], H), P(a[0], a[1], H)];
+        if (!q.every(Boolean)) continue;
+        g.fillStyle = th.dark ? 'rgba(148,163,184,.07)' : 'rgba(100,116,139,.07)'; poly(q); g.fill();
+        g.strokeStyle = th.grid; g.lineWidth = 1; poly(q); g.stroke();
+      }
     }
-    scene = buildScene(cam, p.items);
+    // 사람 모형: 동선을 따라 걷는 모형은 지금 시각의 위치로
+    const figs = (p.figures || []).map((f) => {
+      if (!f.flowId || (gesture && gesture.id === f.id)) return f;
+      const fl = p.flows.find((x) => x.id === f.flowId);
+      const at = fl && posOnFlow(fl, t + (f.id.charCodeAt(f.id.length - 1) % 7) * 900);
+      return at ? { ...f, ...at } : f;
+    });
+    scene = buildScene(cam, p.items, figs);
     const stat = statusOf();
     // 바닥 그림자 (빛 반대쪽으로 높이만큼)
     g.save();
@@ -198,7 +220,7 @@ export function mountFloor(root, api) {
     }
     // 블록 (먼 것부터): 윗면은 밝게, 옆면은 빛 방향에 따라
     for (const b of scene) {
-      const base = BASE[b.chair ? 'chair' : b.it.type] || [210, 210, 210];
+      const base = b.figure ? FIG[b.role] : BASE[b.chair ? 'chair' : b.it.type] || [210, 210, 210];
       const sel = !b.chair && (st.sel === b.it.id || st.sheetId === b.it.id);
       for (const f of b.faces) {
         const k = (f.kind === 'top' ? Math.max(0.9, f.shade) : f.shade * 0.88) * th.k;
@@ -208,14 +230,32 @@ export function mountFloor(root, api) {
         g.strokeStyle = sel ? rgba([59, 130, 246], 1) : wall ? th.edge : th.line; g.lineWidth = sel ? 2 : 0.8;
         g.stroke();
       }
+      if (b.figure) {
+        // 머리: 키 1.75 m 높이에 동그랗게 (크기는 원근 그대로)
+        const hc = P(b.it.x, b.it.y, FIGURE_H - FIGURE_BODY.head);
+        const he = P(b.it.x + FIGURE_BODY.head, b.it.y, FIGURE_H - FIGURE_BODY.head);
+        const r = hc && he ? Math.max(3, Math.hypot(he.x - hc.x, he.y - hc.y)) : 0;
+        if (r) {
+          const grd = g.createRadialGradient(hc.x - r * 0.35, hc.y - r * 0.35, r * 0.2, hc.x, hc.y, r);
+          grd.addColorStop(0, th.dark ? '#f1e3d3' : '#fbefe2'); grd.addColorStop(1, th.dark ? '#b79c80' : '#d8b896');
+          g.fillStyle = grd; g.beginPath(); g.arc(hc.x, hc.y, r, 0, Math.PI * 2); g.fill();
+          g.strokeStyle = sel ? rgba([59, 130, 246], 1) : th.line; g.lineWidth = sel ? 2 : 0.8; g.stroke();
+        }
+      }
     }
+    // 실제 치수: 앞쪽 가장자리 가로, 왼쪽 가장자리 세로, 넓이·천장 높이 (모서리)
+    g.font = '600 10px Figtree, "Noto Sans KR", system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const dim = (x, y, text) => { const q = P(x, y, 0); if (!q) return; const tw = g.measureText(text).width + 10; g.fillStyle = th.pill; g.beginPath(); g.roundRect ? g.roundRect(q.x - tw / 2, q.y - 8, tw, 16, 8) : g.rect(q.x - tw / 2, q.y - 8, tw, 16); g.fill(); g.fillStyle = th.ink; g.fillText(text, q.x, q.y + 0.5); };
+    dim(rm.width * 0.25, -0.35, `${num1(rm.width)} m`);
+    dim(-0.45, rm.depth * 0.5, `${num1(rm.depth)} m`);
+    dim(rm.width * 0.72, -0.35, `${num1(areaQm(rm))} qm · ↕ ${num1(rm.wallHeight)} m`);
     // 위에 뜨는 것: 이름표 · 재고 배지 · 바통 핀 (겹치는 이름표는 덜 중요한 것부터 숨긴다)
     const FONT = '600 11px Figtree, "Noto Sans KR", system-ui, sans-serif';
     g.font = FONT; g.textAlign = 'center'; g.textBaseline = 'middle';
     const tags = [];
     for (const b of scene) {
       if (b.chair) continue;
-      const it = b.it;
+      const it = b.figure ? { ...b.it, label: figName(b.role), h: FIGURE_H + 0.05 } : b.it;
       const top = P(it.x, it.y, b.z0 + it.h);
       if (!top) continue;
       const s0 = stat[it.id] || {};
@@ -252,7 +292,7 @@ export function mountFloor(root, api) {
         g.font = FONT;
       }
     }
-    const animate = tween || p.flows.length || (st.drawing && st.drawing.points.length > 1) || Object.values(stat).some((x) => x.ring === 'alert' || (x.pins && x.pins.length));
+    const animate = tween || p.flows.length || figs.some((f) => f.flowId) || (st.drawing && st.drawing.points.length > 1) || Object.values(stat).some((x) => x.ring === 'alert' || (x.pins && x.pins.length));
     if (animate && !document.hidden) { cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); }
   }
   const redraw = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); };
@@ -262,9 +302,11 @@ export function mountFloor(root, api) {
   let gesture = null;
   const pos = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const sim = () => st.mode === 'sim' && st.draft;
-  const itemById = (id) => preset().items.find((x) => x.id === id);
+  const itemById = (id) => preset().items.find((x) => x.id === id) || (preset().figures || []).find((x) => x.id === id);
+  const isFigure = (x) => Boolean(x && x.role && !x.type);
   function clampItem(it) {
     const rm = room();
+    if (isFigure(it)) { it.x = clamp(snap(it.x), 0.2, rm.width - 0.2); it.y = clamp(snap(it.y), 0.2, rm.depth - 0.2); return; }
     const sw = it.rotation % 180 ? it.d : it.w; const sd = it.rotation % 180 ? it.w : it.d;
     it.x = clamp(snap(it.x), Math.min(sw / 2, rm.width / 2), Math.max(rm.width - sw / 2, rm.width / 2));
     it.y = clamp(snap(it.y), Math.min(sd / 2, rm.depth / 2), Math.max(rm.depth - sd / 2, rm.depth / 2));
@@ -362,20 +404,64 @@ export function mountFloor(root, api) {
     if (!out.length) out.push(`<li class="muted">${T('이 블록에 연결된 기록이 없어요', 'Keine verknüpften Einträge')}</li>`);
     return `<ul class="fl3-st">${out.join('')}</ul>`;
   }
+  const LEVEL = { out: ['🔴', '떨어짐', 'leer'], low: ['🟡', '적음', 'knapp'], ok: ['🟢', '있음', 'ok'], unknown: ['⚪', '기록 없음', 'unbekannt'] };
+  const qtyText = (c) => (c.qty === null ? '' : `${String(c.qty).replace('.', ',')} ${c.unit === 'pc' ? T('개', 'Stk.') : c.unit}`);
+  const NOTE_CHIPS = [['고장·이상', 'defekt'], ['청소 필요', 'reinigen'], ['소모품·부품 필요', 'Material fehlt'], ['곧 떨어짐', 'geht bald aus']];
   function openSheet(id) {
     const it = itemById(id);
-    if (!it) return closeSheet();
+    if (!it || isFigure(it)) return closeSheet();
     st.sheetId = id;
     const s0 = statusOf()[id] || {};
     const gd = guideFor(it);
+    const cold = it.type === 'fridge' || it.type === 'freezer';
+    const holds = HOLDS.includes(it.type);
+    const equip = it.type !== 'wall' && it.type !== 'table';
+    // ① 지금 상태
+    let state = statusLines(it, s0);
+    if (cold) {
+      const hist = tempHistory(ctx.state, it, ctx.today, 7);
+      state += `<div class="fl3-temps" aria-label="${T('최근 7일 온도', 'Temperaturen 7 Tage')}">${hist.map((h) => `<span class="${h.ok === false ? 'bad' : h.ok ? 'ok' : 'none'}"><b>${h.temp === null ? '–' : `${String(h.temp).replace('.', ',')}°`}</b><i>${h.day.slice(8)}.</i></span>`).join('')}</div>`;
+    }
+    for (const n of s0.today || []) state += `<p class="small">✎ ${T('오늘 남김', 'Heute notiert')} · ${esc(n.text)}${n.by ? ` <span class="muted">· ${esc(n.by)}</span>` : ''}</p>`;
+    // 이 안의 재료 (보관 위치)
+    let inside = '';
+    if (holds) {
+      if (st.pick === id && api.owner) {
+        const mine = new Set(it.contents || []);
+        const loc = {};
+        for (const x of viewPreset().items) for (const c of x.contents || []) if (x.id !== id) loc[c] = x.label;
+        const list = [...(ctx.state.ingredients || [])].sort((x, y) => String(x.name).localeCompare(String(y.name), 'ko'));
+        inside = `<p class="ap-k">${T('이 안에 있는 재료 고르기', 'Was liegt hier?')}</p>
+          ${list.length ? `<div class="fl3-pick">${list.map((g0) => `<label class="check"><input type="checkbox" data-fl-pick value="${esc(g0.id)}" ${mine.has(g0.id) ? 'checked' : ''}> ${esc(g0.name)}${loc[g0.id] ? ` <span class="muted small">· ${T('지금', 'jetzt')} ${esc(loc[g0.id])}</span>` : ''}</label>`).join('')}</div>
+          <p class="small muted">${T('한 재료는 한 곳에만 둘 수 있어요. 다른 곳에 있던 재료를 고르면 여기로 옮겨져요.', 'Jede Zutat hat einen Ort.')}</p>
+          <div class="row-actions"><button type="button" class="btn primary" data-fl="pick-save">${T('저장', 'Speichern')}</button><button type="button" class="btn ghost" data-fl="pick-cancel">${T('그만', 'Abbrechen')}</button></div>`
+          : `<p class="small muted">${T('아직 재료가 없어요. 메뉴원가에서 재료를 먼저 넣어 주세요.', 'Noch keine Zutaten.')}</p>`}`;
+      } else {
+        const cs = s0.contents || [];
+        inside = `<p class="ap-k">${T('이 안의 재료', 'Was liegt hier')}${cs.length ? ` · ${cs.length}` : ''}</p>
+          ${cs.length ? `<ul class="fl3-in">${cs.map((c) => `<li><span>${LEVEL[c.level][0]}</span><span>${esc(c.name)}</span><span class="muted small">${esc(qtyText(c))}</span><span class="small">${T(LEVEL[c.level][1], LEVEL[c.level][2])}</span></li>`).join('')}</ul>`
+            : `<p class="small muted">${api.owner ? T('어떤 재료가 여기 있는지 정하면, 누르기만 해도 남은 양과 떨어진 것이 보여요.', 'Lege fest, was hier liegt.') : T('사장님이 아직 이 안의 재료를 정하지 않았어요.', 'Noch nicht festgelegt.')}</p>`}
+          ${api.owner ? `<p><button type="button" class="btn small" data-fl="pick">${T(cs.length ? '재료 바꾸기' : '이 안의 재료 정하기', 'Zutaten festlegen')}</button></p>` : ''}`;
+      }
+    }
+    // ③ 바로 하기
     const acts = [];
-    if (it.type === 'fridge' || it.type === 'freezer') acts.push(`<button type="button" class="btn primary" data-act="tb-link" data-link="temp">${T('온도 기록', 'Temperatur erfassen')}</button>`);
-    if (it.type === 'storage' || (it.linkedEntity && it.linkedEntity.kind === 'stock')) acts.push(`<button type="button" class="btn primary" data-act="tb-link" data-link="stock">${T('재고 남기기', 'Bestand eintragen')}</button>`, `<button type="button" class="btn ghost" data-act="cap-open">${T('말로 남기기', 'Per Sprache')}</button>`);
+    if (cold) {
+      acts.push(`<div class="fl3-act"><label class="field"><span>${T('지금 온도', 'Temperatur jetzt')} (°C)</span><input class="in" type="number" inputmode="decimal" step="0.1" min="-40" max="30" data-fl-in="temp" placeholder="${it.type === 'freezer' ? '-18' : '4'}"></label><button type="button" class="btn primary" data-fl="temp-save">${T('기록', 'Erfassen')}</button></div>
+        <p class="small muted">${T(`위생 기록(HACCP)에 바로 들어가요 · 기준 ${it.type === 'freezer' ? '-18°C 이하' : '7°C 이하'}`, 'Geht direkt ins Hygieneprotokoll.')}</p>`);
+    }
+    if (holds) acts.push(`<div class="row-actions"><button type="button" class="btn" data-act="tb-link" data-link="stock">${T('재고 화면 열기', 'Bestand öffnen')}</button><button type="button" class="btn ghost" data-act="cap-open">${T('말로 남기기', 'Per Sprache')}</button></div>`);
+    if (equip) {
+      acts.push(`<div class="fl3-note"><p class="small">${T('이 설비에 대해 남기기 (다음 오픈 때 여기에 📌)', 'Notiz zu diesem Gerät')}</p>
+        <div class="row-actions">${NOTE_CHIPS.map(([ko, de]) => `<button type="button" class="chip" data-fl="note-chip" data-v="${esc(T(ko, de))}">${esc(T(ko, de))}</button>`).join('')}</div>
+        <div class="fl3-act"><input class="in" data-fl-in="note" maxlength="160" placeholder="${T('예: 문이 잘 안 닫혀요', 'z. B. Tür schließt schlecht')}" aria-label="${T('메모', 'Notiz')}"><button type="button" class="btn" data-fl="note-save">${T('남기기', 'Notieren')}</button></div></div>`);
+    }
     sheet.innerHTML = `<div class="fl3-sh" role="dialog" aria-modal="false" aria-labelledby="fl3-sh-t">
       <header><h2 id="fl3-sh-t">${esc(it.label)} <span class="muted">${esc(typeName(it.type))}</span></h2><button type="button" class="icon-btn" data-fl="sheet-close" aria-label="${T('닫기', 'Schließen')}">${icon('x')}</button></header>
-      <p class="ap-k">① ${T('지금 상태', 'Jetzt')}</p>${statusLines(it, s0)}
+      <p class="ap-k">① ${T('지금 상태', 'Jetzt')}</p>${state}
+      ${inside}
       ${gd.summary || gd.steps.length ? `<p class="ap-k">② ${T('신입용 1분 가이드', '1-Minuten-Anleitung')}</p><p class="small">${esc(gd.summary)}</p>${gd.steps.length ? `<ol class="fl3-guide">${gd.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}` : ''}
-      ${acts.length ? `<p class="ap-k">③ ${T('바로 하기', 'Direkt erledigen')}</p><div class="row-actions">${acts.join('')}</div>` : ''}
+      ${acts.length ? `<p class="ap-k">③ ${T('바로 하기', 'Direkt erledigen')}</p>${acts.join('')}` : ''}
     </div>`;
     sheet.hidden = false;
     redraw();
@@ -420,21 +506,38 @@ export function mountFloor(root, api) {
     } else {
       const it = st.sel ? itemById(st.sel) : null;
       const rm = room();
-      const edit = it ? `<div class="fl3-edit"><p class="ap-k">${T('고른 블록', 'Ausgewählt')}: ${esc(typeName(it.type))}</p>
+      const cm = (v) => Math.round(v * 100);
+      const cmIn = (k, v, label) => `<label class="field fl3-num"><span>${label}</span><input class="in" type="number" inputmode="decimal" step="1" min="${k === 'h' ? 5 : 10}" max="${k === 'h' ? 400 : 4000}" data-fl-in="dim" data-k="${k}" value="${cm(v)}"><i>cm</i></label>`;
+      const fig = it && isFigure(it);
+      const edit = fig ? `<div class="fl3-edit"><p class="ap-k">${T('고른 사람 모형', 'Ausgewählte Figur')}: ${esc(figName(it.role))}</p>
+        <div class="row-actions">${FIGURE_ROLES.map((r) => btn('fig-role', figName(r), `data-v="${r}" aria-pressed="${it.role === r}"`, `chip${it.role === r ? ' on' : ''}`)).join('')}</div>
+        <label class="field"><span>${T('동선 따라 걷기', 'Läuft entlang')}</span><select class="in" data-fl-in="fig-flow"><option value="">${T('제자리에 서 있기', 'steht')}</option>${p.flows.map((x) => `<option value="${esc(x.id)}" ${it.flowId === x.id ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select></label>
+        <div class="row-actions">${btn('rot', '⟳ 90°')}${btn('del', T('이 모형 지우기', 'Entfernen'), '', 'btn small ghost')}</div></div>`
+        : it ? `<div class="fl3-edit"><p class="ap-k">${T('고른 블록', 'Ausgewählt')}: ${esc(typeName(it.type))}</p>
         <label class="field"><span>${T('이름', 'Name')}</span><input class="in" data-fl-in="label" maxlength="30" value="${esc(it.label)}"></label>
         <div class="row-actions">${btn('rot', `⟳ 90°`)}${it.type === 'table' ? `${btn('seat', '−', 'data-v="-1" aria-label="좌석 빼기"')}<span>${T(`좌석 ${it.seats}`, `${it.seats} Plätze`)}</span>${btn('seat', '+', 'data-v="1" aria-label="좌석 더하기"')}` : ''}</div>
-        <div class="row-actions"><span class="small">${T('가로', 'Breite')} ${String(it.w).replace('.', ',')}m</span>${btn('dim', '−', 'data-k="w" data-v="-1"')}${btn('dim', '+', 'data-k="w" data-v="1"')}
-          <span class="small">${T('세로', 'Tiefe')} ${String(it.d).replace('.', ',')}m</span>${btn('dim', '−', 'data-k="d" data-v="-1"')}${btn('dim', '+', 'data-k="d" data-v="1"')}
-          <span class="small">${T('높이', 'Höhe')} ${String(it.h).replace('.', ',')}m</span>${btn('dim', '−', 'data-k="h" data-v="-1"')}${btn('dim', '+', 'data-k="h" data-v="1"')}</div>
-        <p>${btn('del', T('이 블록 지우기', 'Entfernen'), '', 'btn small ghost')}</p></div>` : `<p class="small muted">${T('블록을 끌어 옮기세요. 누르면 고를 수 있어요.', 'Blöcke ziehen zum Verschieben, antippen zum Auswählen.')}</p>`;
+        <p class="small muted">${T('실제 크기 (줄자로 잰 값)', 'Echte Maße')}</p>
+        <div class="fl3-dims">${cmIn('w', it.w, T('가로', 'Breite'))}${cmIn('d', it.d, T('세로', 'Tiefe'))}${cmIn('h', it.h, T('높이', 'Höhe'))}</div>
+        <p>${btn('del', T('이 블록 지우기', 'Entfernen'), '', 'btn small ghost')}</p></div>` : `<p class="small muted">${T('블록이나 사람 모형을 끌어 옮기세요. 누르면 고를 수 있어요.', 'Blöcke ziehen zum Verschieben, antippen zum Auswählen.')}</p>`;
+      const figs = p.figures || [];
       body = `${edit}
+        <p class="ap-k">${T('사람 모형', 'Figuren')} <span class="muted small">${T('구상용 · 실제 직원 위치가 아니에요', 'nur zur Planung')}</span></p>
+        <div class="row-actions"><select class="in" data-fl-in="figrole" aria-label="${T('역할', 'Rolle')}">${FIGURE_ROLES.map((r) => `<option value="${r}">${esc(figName(r))}</option>`).join('')}</select>${btn('fig-add', T('사람 넣기', 'Figur hinzufügen'), figs.length >= LIMITS.figures ? 'disabled' : '')}</div>
+        ${figs.length ? `<p class="small muted">${T(`모형 ${figs.length}명 · 고른 뒤 "동선 따라 걷기"를 정하면 그 길을 걸어요`, `${figs.length} Figuren`)}</p>` : ''}
+        <p class="ap-k">${T('블록', 'Blöcke')}</p>
         <div class="row-actions"><select class="in" data-fl-in="addtype" aria-label="${T('더할 블록', 'Block')}">${ITEM_TYPES.map((x) => `<option value="${x}">${esc(typeName(x))}</option>`).join('')}</select>${btn('add', T('블록 더하기', 'Hinzufügen'), p.items.length >= LIMITS.items ? 'disabled' : '')}</div>
         <p class="ap-k">${T('동선', 'Laufwege')}</p>
         ${st.drawing ? `<div class="row-actions">${btn('draw-done', T('완료', 'Fertig'), st.drawing.points.length < 2 ? 'disabled' : '', 'btn small primary')}${btn('draw-undo', T('점 하나 빼기', 'Punkt zurück'), st.drawing.points.length ? '' : 'disabled')}${btn('draw-cancel', T('그만', 'Abbrechen'), '', 'btn small ghost')}</div>`
           : `<div class="row-actions">${['serving', 'clearing', 'kitchen'].map((k) => btn('draw', `${T(`${FLOW_KO[k]} 그리기`, k === 'serving' ? 'Service' : k === 'clearing' ? 'Abräumen' : 'Küche')}`, `data-k="${k}" ${p.flows.length >= LIMITS.flows ? 'disabled' : ''}`)).join('')}</div>`}
         ${p.flows.length ? `<ul class="fl3-flows">${p.flows.map((x) => `<li><span style="color:${rgba(FLOW_COLOR[x.kind])}">━</span> ${esc(x.label)} <span class="muted small">${x.points.length}${T('점', ' Punkte')}</span> ${btn('flow-del', T('지우기', 'Löschen'), `data-id="${esc(x.id)}"`, 'btn small ghost')}</li>`).join('')}</ul>` : ''}
-        <p class="ap-k">${T('공간 크기', 'Raumgröße')}</p>
-        <div class="row-actions"><span class="small">${T('가로', 'Breite')} ${String(rm.width).replace('.', ',')}m</span>${btn('room', '−', 'data-k="width" data-v="-1"')}${btn('room', '+', 'data-k="width" data-v="1"')}<span class="small">${T('세로', 'Tiefe')} ${String(rm.depth).replace('.', ',')}m</span>${btn('room', '−', 'data-k="depth" data-v="-1"')}${btn('room', '+', 'data-k="depth" data-v="1"')}</div>
+        <p class="ap-k">${T('실제 공간 크기', 'Echte Raumgröße')}</p>
+        <div class="fl3-dims">
+          <label class="field fl3-num"><span>${T('가로', 'Breite')}</span><input class="in" type="number" inputmode="decimal" step="0.1" min="${LIMITS.room[0]}" max="${LIMITS.room[1]}" data-fl-in="room" data-k="width" value="${rm.width}"><i>m</i></label>
+          <label class="field fl3-num"><span>${T('세로', 'Tiefe')}</span><input class="in" type="number" inputmode="decimal" step="0.1" min="${LIMITS.room[0]}" max="${LIMITS.room[1]}" data-fl-in="room" data-k="depth" value="${rm.depth}"><i>m</i></label>
+          <label class="field fl3-num"><span>Raumhöhe</span><input class="in" type="number" inputmode="decimal" step="0.05" min="${LIMITS.wallHeight[0]}" max="${LIMITS.wallHeight[1]}" data-fl-in="room" data-k="wallHeight" value="${rm.wallHeight}"><i>m</i></label>
+          <label class="field fl3-num"><span>${T('넓이', 'Fläche')}</span><input class="in" type="number" inputmode="decimal" step="1" min="9" max="1600" data-fl-in="qm" value="${areaQm(rm)}"><i>qm</i></label>
+        </div>
+        <p class="small muted">${T('Mietvertrag·도면의 qm를 넣으면 지금 모양(가로:세로 비율)을 지키며 크기가 맞춰져요. 가로·세로를 넣으면 qm가 계산돼요.', 'qm aus Mietvertrag eingeben – Seitenverhältnis bleibt.')}</p>
         ${api.owner ? `<div class="fl3-save">
           <label class="check"><input type="checkbox" data-fl-in="notify" ${st.notify ? 'checked' : ''}> ${T('내일 오픈 브리핑에 변경 알리기', 'In der Morgenübergabe ankündigen')}</label>
           <div class="row-actions">${btn('save', T('저장', 'Speichern'), '', 'btn primary')}${btn('cancel', T('그만두기', 'Verwerfen'), '', 'btn ghost')}</div>
@@ -452,7 +555,7 @@ export function mountFloor(root, api) {
     if (!ph) return `<p>${btn('photo-open', `📷 ${T('실제 공간 사진으로 3D 지도 만들기', 'Karte aus Fotos erstellen')}`, '', 'btn')}</p>`;
     return `<div class="fl3-photo"><p class="ap-k">📷 ${T('실제 공간 사진으로 3D 지도 만들기', 'Karte aus Fotos')}</p>
       <p class="small">${T('주방 또는 홀의 서로 다른 각도(코너)에서 2~4장 찍어주세요(약도 1장도 가능). 사각지대가 줄어 더 정확해져요.', '2–4 Fotos aus verschiedenen Ecken (auch eine Skizze geht).')}</p>
-      <p class="small muted">${T('사진은 장당 200KB 이하로 줄여 보내고, 지도 초안을 만든 뒤 저장하지 않아요. 사람은 지도에 넣지 않아요.', 'Fotos werden verkleinert und nicht gespeichert.')}</p>
+      <p class="small muted">${T('사진은 장당 200KB 이하로 줄여 보내고, 지도 초안을 만든 뒤 저장하지 않아요. 사진 속 사람은 지도에 넣지 않아요.', 'Fotos werden verkleinert und nicht gespeichert.')}</p>
       <label class="btn small"><input type="file" accept="image/*" multiple data-fl-in="photos" hidden>${T('사진 고르기·찍기', 'Fotos wählen')}</label>
       <span class="small">${ph.files.length ? T(`${ph.files.length}장 골랐어요`, `${ph.files.length} Fotos`) : ''}</span>
       <div class="row-actions">${ph.busy ? `<span class="ib-busy" role="status"><span class="spin" aria-hidden="true"></span>${esc(ph.busy)}</span>` : `${btn('photo-go', T('3D 지도 만들기', 'Erstellen'), ph.files.length ? '' : 'disabled', 'btn small primary')}${btn('photo-close', T('닫기', 'Schließen'), '', 'btn small ghost')}`}</div></div>`;
@@ -559,11 +662,50 @@ export function mountFloor(root, api) {
       }
       case 'sim-start': Object.assign(st, switchMode(st, 'sim', () => ({ preset: clone(viewPreset()), room: clone(fm().room), source: 'edit', isNew: false, changed: false }))); dirty(); paint(); redraw(); return;
       case 'open': openSheet(b.dataset.id); return;
-      case 'sheet-close': closeSheet(); return;
+      case 'sheet-close': st.pick = ''; closeSheet(); return;
+      case 'pick': st.pick = st.sheetId; openSheet(st.sheetId); return;
+      case 'pick-cancel': st.pick = ''; openSheet(st.sheetId); return;
+      case 'pick-save': {
+        if (!api.owner) return;
+        const ids = [...sheet.querySelectorAll('[data-fl-pick]:checked')].map((x) => x.value);
+        ctx.commit(setContents(ctx.state, viewPreset().id, st.sheetId, ids));
+        st.pick = ''; dirty();
+        api.toast(T(`이 안의 재료 ${ids.length}개를 정했어요.`, `${ids.length} Zutaten festgelegt.`));
+        return;
+      }
+      case 'temp-save': {
+        const it0 = itemById(st.sheetId);
+        const v = (sheet.querySelector('[data-fl-in="temp"]') || {}).value;
+        if (!it0 || v === '' || v === undefined) { api.toast(T('온도를 적어 주세요.', 'Bitte Temperatur eingeben.')); return; }
+        try {
+          const next = recordTemp(ctx.state, it0, String(v).replace(',', '.'), api.who());
+          const row = next.hygiene.at(-1);
+          ctx.commit(next); dirty();
+          api.toast(row.ok ? T(`${it0.label} ${String(row.temp).replace('.', ',')}°C 기록했어요 · 정상`, 'Erfasst · ok') : T(`${it0.label} ${String(row.temp).replace('.', ',')}°C · 기준을 벗어났어요. 문·고무패킹을 확인하고 사장님께 알려 주세요.`, 'Außerhalb der Grenze!'));
+        } catch { api.toast(T('온도는 -40에서 30 사이로 적어 주세요.', 'Bitte zwischen -40 und 30 °C.')); }
+        return;
+      }
+      case 'note-chip': { const inp = sheet.querySelector('[data-fl-in="note"]'); if (inp) { inp.value = b.dataset.v; inp.focus(); } return; }
+      case 'note-save': {
+        const it0 = itemById(st.sheetId);
+        const v = ((sheet.querySelector('[data-fl-in="note"]') || {}).value || '').trim();
+        if (!it0 || !v) { api.toast(T('남길 내용을 고르거나 적어 주세요.', 'Bitte etwas eingeben.')); return; }
+        ctx.commit(equipNote(ctx.state, it0, v, ctx.today, api.who())); dirty();
+        api.toast(T('남겼어요. 다음 오픈 때 이 설비에 📌로 보여요.', 'Notiert – morgen als 📌 sichtbar.'));
+        return;
+      }
       case 'rot': if (it) { it.rotation = (it.rotation + 90) % 360; clampItem(it); touch(); } return;
       case 'seat': if (it && it.type === 'table') { it.seats = clamp((it.seats || 0) + Number(b.dataset.v), 0, LIMITS.seats); touch(); } return;
       case 'dim': if (it) { const key = b.dataset.k; const step = key === 'h' ? 0.1 : 0.1; it[key] = Math.round(clamp(it[key] + Number(b.dataset.v) * step, key === 'h' ? LIMITS.h[0] : LIMITS.size[0], key === 'h' ? LIMITS.h[1] : key === 'w' ? room().width : room().depth) * 100) / 100; clampItem(it); touch(); } return;
-      case 'del': if (it) { p.items = p.items.filter((x) => x.id !== it.id); st.sel = ''; touch(); } return;
+      case 'del': if (it) { if (isFigure(it)) p.figures = (p.figures || []).filter((x) => x.id !== it.id); else p.items = p.items.filter((x) => x.id !== it.id); st.sel = ''; touch(); } return;
+      case 'fig-add': {
+        if (!st.draft || (p.figures || []).length >= LIMITS.figures) return;
+        const role = (panel.querySelector('[data-fl-in="figrole"]') || {}).value || 'server';
+        const c = cam && unproject(cam, cam.cx, cam.cy);
+        const f = newFigure(role, room(), c ? { x: snap(c.x), y: snap(c.y) } : null);
+        p.figures = [...(p.figures || []), f]; st.sel = f.id; touch(); return;
+      }
+      case 'fig-role': if (it && isFigure(it) && FIGURE_ROLES.includes(b.dataset.v)) { it.role = b.dataset.v; touch(); } return;
       case 'add': {
         if (p.items.length >= LIMITS.items) return;
         const type = (panel.querySelector('[data-fl-in="addtype"]') || {}).value || 'table';
@@ -605,6 +747,28 @@ export function mountFloor(root, api) {
   });
   root.addEventListener('change', (e) => {
     const k = e.target.dataset && e.target.dataset.flIn;
+    const after = () => { if (st.draft) st.draft.changed = true; dirty(); paint(); redraw(); };
+    const v = Number(String(e.target.value).replace(',', '.'));
+    if (k === 'dim' && st.draft && st.sel) {
+      const it = itemById(st.sel); const key = e.target.dataset.k;
+      if (it && !isFigure(it) && Number.isFinite(v) && ['w', 'd', 'h'].includes(key)) {
+        const lim = key === 'h' ? LIMITS.h : [LIMITS.size[0], key === 'w' ? room().width : room().depth];
+        it[key] = Math.round(clamp(v / 100, lim[0], lim[1]) * 100) / 100; clampItem(it);
+      }
+      return after();
+    }
+    if ((k === 'room' || k === 'qm') && st.draft) {
+      if (Number.isFinite(v) && v > 0) {
+        st.draft.room = k === 'qm' ? roomFromQm(st.draft.room, v) : normalizeRoom({ ...st.draft.room, [e.target.dataset.k]: v });
+        st.draft.preset = normalizePreset(st.draft.preset, st.draft.room);
+      }
+      return after();
+    }
+    if (k === 'fig-flow' && st.draft && st.sel) {
+      const it = itemById(st.sel);
+      if (it && isFigure(it)) { if (e.target.value) it.flowId = e.target.value; else delete it.flowId; }
+      return after();
+    }
     if (k === 'notify') st.notify = e.target.checked;
     if (k === 'photos' && st.photo) {
       const files = [...(e.target.files || [])];

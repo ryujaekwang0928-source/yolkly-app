@@ -1462,3 +1462,19 @@ html.fl3-lock,html.fl3-lock body{overflow:hidden;overscroll-behavior:none}
 @media (min-width:760px){.fl3--full .fl3-panel{left:auto;top:calc(12px + env(safe-area-inset-top));right:72px;bottom:12px;width:min(380px,40vw);max-height:none;border-radius:18px}}
 .fl3--tools-off .fl3-panel{display:none}
 .fl3--full .fl3-sheet{z-index:48}
+
+.fl3-temps{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:6px 0 8px}
+.fl3-temps span{display:flex;flex-direction:column;align-items:center;padding:4px 0;border-radius:8px;background:var(--bg);font-size:12px}
+.fl3-temps span.ok{background:color-mix(in srgb,#10b981 16%,var(--bg))}.fl3-temps span.bad{background:color-mix(in srgb,#ef4444 18%,var(--bg))}
+.fl3-temps i{font-style:normal;color:var(--muted);font-size:11px}
+.fl3-in{list-style:none;padding:0;margin:4px 0 8px;display:grid;gap:4px}
+.fl3-in li{display:grid;grid-template-columns:22px 1fr auto auto;gap:8px;align-items:center;min-height:32px}
+.fl3-pick{display:grid;gap:2px;max-height:34vh;overflow:auto;margin:4px 0}
+.fl3-pick .check{display:flex;gap:8px;align-items:center;min-height:40px}
+.fl3-act{display:flex;gap:8px;align-items:flex-end;margin:6px 0}
+.fl3-act .field,.fl3-act>.in{flex:1}
+.fl3-note{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
+.fl3-dims{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin:6px 0}
+.fl3-num{position:relative}.fl3-num i{position:absolute;right:10px;bottom:12px;font-style:normal;color:var(--muted);font-size:13px;pointer-events:none}
+.fl3-num .in{padding-right:34px}
+.chip.on{border-color:var(--ink);font-weight:700}

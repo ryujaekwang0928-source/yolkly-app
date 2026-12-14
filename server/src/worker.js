@@ -315,6 +315,18 @@ app.post('/api/shops/:shop/ops', needUser, needMember, async (c) => {
 });
 
 // ── AI (우리 API 키, 가게별 하루 한도) ──
+// 모든 가게가 함께 읽는 자료 (예약 작업이 공식 출처로 쓴 것): 가게 신문 · 법 변경 · 관청 정보. 로그인한 사람만, 정해진 경로만, 읽기만.
+export const SHARED_PATH = /^(trends\/index|trends\/\d{4}-\d{2}-[a-z]{3,12}|rules\/updates|authorities\/DE-[A-Z]{2}-[a-z-]{2,40})$/;
+app.get('/api/shared', needUser, async (c) => {
+  const path = String(c.req.query('path') || '');
+  if (!SHARED_PATH.test(path)) return c.json({ error: 'path' }, 400);
+  const row = await c.env.DB.prepare('SELECT body, updated_at FROM shared_docs WHERE path = ?').bind(path).first();
+  if (!row) return c.json({ error: 'not-found' }, 404);
+  let doc = null;
+  try { doc = JSON.parse(row.body); } catch { return c.json({ error: 'bad-doc' }, 500); }
+  c.header('Cache-Control', 'private, max-age=300');
+  return c.json({ doc, updatedAt: row.updated_at });
+});
 app.post('/api/shops/:shop/ai', needUser, needMember, async (c) => {
   const body = await c.req.json().catch(() => null);
   const r = await runAi(c.env, c.env.DB, c.req.param('shop'), c.get('member'), body, c.env.AI_FETCH || fetch);
