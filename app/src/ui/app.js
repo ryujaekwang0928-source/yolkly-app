@@ -519,6 +519,14 @@ async function saveCsv(url) {
   } catch { toast(T('CSV를 받지 못했어요. 다시 눌러 주세요.', 'CSV konnte nicht geladen werden.')); }
 }
 
+// 날씨·프렙 가이드: 실패하면 조용히 없음 (브리핑은 날씨 섹션만 빠진다)
+async function loadWeather() {
+  if (!ui.web || state.profile.kind === 'home') return;
+  const r = await apiFetch(`/api/shops/${ui.web.shopId}/weather`).catch(() => null);
+  ui.weather = r && r.status === 200 && r.json && r.json.ok === true ? r.json : null;
+  if (ui.weather) render();
+}
+
 // 증빙 이메일 수신 주소 (사장만, 서버에 수신 도메인이 있을 때만)
 async function loadMail() {
   if (!ui.web || ui.web.role !== 'owner') return;
@@ -2182,6 +2190,7 @@ async function openShop(shop, me) {
   loadAuthorities(shared);
   loadRuleUpdates(shared);
   loadMail();
+  loadWeather();
   saver = makeSaver(ar, { onStatus });
   ui.ready = true;
   stampJoined(r.json.role === 'owner');

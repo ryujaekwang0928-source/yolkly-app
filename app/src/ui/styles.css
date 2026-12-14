@@ -1511,3 +1511,7 @@ html.fl3-lock,html.fl3-lock body{overflow:hidden;overscroll-behavior:none}
 .bep-miss{border-top:1px dashed var(--line);margin-top:8px;padding-top:6px}
 .bep-miss ul{margin:4px 0;padding-left:18px}
 .bt-card .bep-card{border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:8px 0}
+
+/* 날씨·프렙 가이드 */
+.bt-wx{border:1px solid var(--line);border-radius:12px;padding:6px 12px;margin:8px 0}
+.bt-wx .bt-facts li.warn span{font-weight:600}

@@ -23,6 +23,8 @@ export const KEEP = {
   idempotencyDays: 2,
   // 증빙 이메일 수신 이력 (발신 주소·제목·처리 결과만, 본문 없음). 첨부 원본은 evidence(10년)에
   mailLogDays: 400,
+  weatherDays: 730,       // 날씨 기록 (좌표별, 개인 정보 없음) — 같은 요일·날씨 비교용
+  weatherFetchDays: 14,   // 날씨를 가져온 시각 기록
 };
 
 const ago = (at, days) => new Date(Date.parse(at) - days * 86400e3).toISOString();
@@ -70,6 +72,8 @@ export async function housekeep(db, at = nowIso()) {
     db.prepare('DELETE FROM audit WHERE at <= ?').bind(ago(at, KEEP.auditDays)),
     db.prepare('DELETE FROM idempotency WHERE created_at <= ?').bind(ago(at, KEEP.idempotencyDays)),
     db.prepare('DELETE FROM mail_log WHERE at <= ?').bind(ago(at, KEEP.mailLogDays)),
+    db.prepare('DELETE FROM weather_day WHERE day <= ?').bind(ago(at, KEEP.weatherDays).slice(0, 10)),
+    db.prepare('DELETE FROM weather_fetch WHERE at <= ?').bind(ago(at, KEEP.weatherFetchDays)),
     // 2026년에 올린 증빙은 2036년 12월 31일까지 둔다 (해 단위로 센다, 윤년 때문에 날 수로 빼지 않는다)
     db.prepare('DELETE FROM evidence WHERE created_at < ?').bind(`${Number(at.slice(0, 4)) - Math.round(KEEP.evidenceDays / 365)}-01-01`),
     ...[['tax', KEEP.ledgerTaxDays], ['work', KEEP.ledgerWorkDays], ['hygiene', KEEP.ledgerHygieneDays], ['other', KEEP.ledgerOtherDays]]

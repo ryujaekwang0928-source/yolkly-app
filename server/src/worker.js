@@ -17,6 +17,7 @@ import { PHOTO_ID, okImage, putPhoto, getPhoto, delPhoto, dataBytes } from './ph
 import { EV_ID, checkEvidence, putEvidence, listEvidence, getEvidence } from './evidence.js';
 import { captureCaps, checkCapture, processCapture } from './capture.js';
 import { handleEmail, currentAlias, rotateAlias, mailLog, mailDomain } from './intake_mail.js';
+import { weatherCron, weatherBrief } from './weather.js';
 import { IgError, igReady, startLink, takeState, finishLink, saveLink, linkInfo, unlink, tempLink, readTempLink, publish, instaMaintain } from './insta.js';
 
 const SESSION_DAYS = 30; // = KEEP.sessionDays (housekeep.js, /datenschutz)
@@ -497,6 +498,8 @@ app.post('/api/shops/:shop/evidence', needUser, needMember, async (c) => {
   if (!ev.ok) return c.json({ error: ev.error }, ev.error === 'size' ? 413 : 400);
   return c.json(await putEvidence(c.env.DB, c.req.param('shop'), c.get('member'), ev));
 });
+// 날씨·요일 프렙 가이드 (오픈 브리핑용). 사장: 매출 증감 포함 · 직원: 날씨 + 주의 재료 이름만. 실패하면 { ok:false } — 화면은 날씨만 생략
+app.get('/api/shops/:shop/weather', needUser, needMember, async (c) => c.json(await weatherBrief(c.env, c.req.param('shop'), c.get('member').role)));
 // 가게 전용 증빙 이메일 수신함 (사장만). INVOICE_EMAIL_DOMAIN 이 없으면 주소를 만들지도 보여 주지도 않는다
 app.get('/api/shops/:shop/mail', needUser, needMember, only('mail'), async (c) => {
   if (!mailDomain(c.env)) return c.json({ enabled: false });
@@ -606,5 +609,5 @@ export default {
   // 증빙 이메일 수신 (Cloudflare Email Routing → 이 Worker)
   async email(message, env, ctx) { await handleEmail(message, env, ctx); },
   // 10분마다: 피크가 끝나 보낼 때가 된 알림을 깨운다
-  async scheduled(event, env, ctx) { ctx.waitUntil(Promise.allSettled([(async () => { await batonNotices(env.DB).catch(() => 0); await deliverDue(env, env.DB); })(), instaMaintain(env, env.DB), (async () => { await baselineLedger(env.DB); await sealLedger(env.DB); await housekeep(env.DB); })()])); },
+  async scheduled(event, env, ctx) { ctx.waitUntil(Promise.allSettled([(async () => { await batonNotices(env.DB).catch(() => 0); await deliverDue(env, env.DB); })(), instaMaintain(env, env.DB), weatherCron(env).catch(() => 0), (async () => { await baselineLedger(env.DB); await sealLedger(env.DB); await housekeep(env.DB); })()])); },
 };

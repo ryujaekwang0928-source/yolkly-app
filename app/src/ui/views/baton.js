@@ -9,6 +9,20 @@ import { toMin } from '../../rhythm/blocks.js';
 import { nowMinutes } from './blocks.js';
 import { bepCard } from './countdown.js';
 
+// 날씨·프렙 가이드 (서버가 사장/직원에 맞춰 만든 줄만 그린다). 날씨를 못 받았으면 아무것도 그리지 않는다.
+export function weatherHtml(ctx, role, { only = '' } = {}) {
+  const w = ctx.ui.weather;
+  if (!w || w.ok !== true || !w.guide || !Array.isArray(w.guide.days)) return '';
+  const days = w.guide.days.filter((d) => !only || d.label === only);
+  if (!days.length) return '';
+  const owner = role === 'owner' && w.guide.audience === 'owner';
+  const order = owner && days.some((d) => d.status === 'pattern' && d.action === 'more') ? ' <a class="link-btn" href="#approve">발주 제안 보기</a>' : '';
+  const watch = !owner ? days.flatMap((d) => d.watch || []) : [];
+  return `<div class="bt-wx"><p class="ap-k">${icon('alert')} ${T('날씨 · 프렙 가이드', 'Wetter · Vorbereitung')}</p><ul class="bt-facts">${days.map((d) => `<li class="${d.status === 'pattern' && d.action !== 'keep' ? 'warn' : ''}"><span>${esc(d.line)}</span></li>`).join('')}</ul>
+    ${watch.length ? `<p class="small">${T('오늘 주의할 재료', 'Heute im Blick')}: ${watch.map((x) => `<span class="stag ${x.kind === 'out' ? 'st-soon' : 'st-idle'}">${esc(x.name)} ${x.kind === 'out' ? T('품절 주의', 'wird knapp') : T('폐기 주의', 'oft Abfall')}</span>`).join(' ')}</p>` : ''}
+    <p class="small muted">${esc(w.source || 'Open-Meteo')} · ${owner ? '같은 요일·같은 날씨였던 날을 엔진이 비교 (AI 미사용) · 발주는 사장이 확인 후 직접 보내요' : T('같은 요일·날씨였던 날 기록으로 계산', 'aus früheren Tagen mit gleichem Wetter')}${order}</p></div>`;
+}
+
 const KIND_IC = { out: '⛔', equip: '🔧', note: '•' };
 const noteList = (notes) => `<ul class="bt-notes">${notes.map((n) => `<li class="bt-${n.kind}"><span aria-hidden="true">${KIND_IC[n.kind] || '•'}</span><span>${esc(n.text)}</span><span class="muted small">${esc(n.by)}</span></li>`).join('')}</ul>`;
 const viewerOf = (ctx) => {
@@ -44,7 +58,7 @@ function openingCard(ctx, b, v, acked) {
       ${ai ? `<p class="bt-ai">${esc(ai.text)}</p>${ai.unverified && ai.unverified.length ? `<p class="small"><span class="stag st-soon">! 가게 숫자에 없는 값: ${esc(ai.unverified.join(', '))}</span></p>` : ''}` : ''}`;
   }
   const layout = b.layout ? `<p class="bt-layout">${icon('h_floor')}<span>${esc(T(b.layout.text, `Einrichtung / Laufwege geändert (${b.layout.presetName}). Bitte die 3D-Karte ansehen.`))} <a href="#floor">${T('3D 지도 열기', '3D-Karte öffnen')}</a></span></p>` : '';
-  return `<section class="band bt-card">${head}${layout}${owner}${notes}${list}
+  return `<section class="band bt-card">${head}${layout}${weatherHtml(ctx, v.role)}${owner}${notes}${list}
     <div class="row-actions"><button type="button" class="btn primary" data-act="bt-ack" data-card="open">${T('확인했어요', 'Gelesen')}</button>${v.role === 'owner' && ctx.ai && !ctx.ui.obAi ? '<button type="button" class="btn ghost" data-act="ob-ai">AI로 한 문단 요약</button>' : ''}</div></section>`;
 }
 
@@ -67,6 +81,7 @@ function closingCard(ctx, f, v, acked) {
   return `<section class="band bt-card">${head}
     <ul class="bt-facts"><li>${icon('money')}<span>${esc(cash)}</span></li>${warn.map((w) => `<li class="warn">${icon('alert')}<span>${esc(w)}</span></li>`).join('')}${warn.length ? '' : `<li>${icon('verify')}<span>원가율·온도 예외 없음</span></li>`}
       <li>${icon('now')}<span>승인 대기 ${f.pending}건</span></li>${f.notes.length ? `<li>${icon('mic')}<span>내일 오픈 조 바통 메모 ${f.notes.length}개</span></li>` : ''}</ul>
+    ${weatherHtml(ctx, 'owner', { only: '내일' })}
     ${bepCard(ctx, { compact: true })}
     ${input}
     <div class="row-actions">${f.pending ? `<a class="btn primary" href="#approve">승인 ${f.pending}건 한 번에 결재</a>` : ''}<button type="button" class="btn ghost" data-act="bt-ack" data-card="close">확인했어요</button></div></section>`;

@@ -162,6 +162,9 @@ export function normalize(raw) {
   // costFactor: 시급 × 계수 = 사장이 실제로 내는 인건비 (사장 부담 사회보험 등). 손익분기 방어선에만 쓴다.
   const LB = { restH: [9, 12], dayMaxH: [6, 12], wageEur: [10, 60], minijobEur: [300, 1500], costFactor: [1, 1.6] };
   s.settings.labor = Object.fromEntries(Object.entries(LB).filter(([k, [a, b]]) => typeof lb[k] === 'number' && lb[k] >= a && lb[k] <= b).map(([k]) => [k, Math.round(lb[k] * 100) / 100]));
+  // 날씨용 가게 좌표 (독일 안만, 소수 둘째 자리). 없으면 도시 → 라이프치히
+  s.settings.coords = st.coords && typeof st.coords === 'object' && Number.isFinite(st.coords.lat) && Number.isFinite(st.coords.lon) && st.coords.lat >= 47 && st.coords.lat <= 55.2 && st.coords.lon >= 5.8 && st.coords.lon <= 15.1
+    ? { lat: Math.round(st.coords.lat * 100) / 100, lon: Math.round(st.coords.lon * 100) / 100 } : null;
   s.settings.placeSeen = st.placeSeen === true;
   s.settings.holSeen = Array.isArray(st.holSeen) ? st.holSeen.filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(-20) : [];
   s.settings.receipt = Object.fromEntries(Object.entries(st.receipt && typeof st.receipt === 'object' ? st.receipt : {}).filter(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && Number.isFinite(v) && v >= 0 && v <= 2400).slice(-60));
