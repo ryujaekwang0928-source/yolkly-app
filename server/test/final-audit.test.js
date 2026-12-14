@@ -244,3 +244,22 @@ test('점검10 개발 모드가 꺼지면 로그인·초대 어디에도 화면 
   env.DEV = '0';
   assert.equal((await own.call('POST', `/api/shops/${shopId}/invites`, { email: 'ann@example.de', name: 'Ann', memberKey: 'mb_ann' })).json.devLink, undefined);
 });
+
+test('권한 위임: 화면에서 마케팅 담당을 켜면 서버 권한도 바뀐다 (리뷰가 직원 휴대폰에 감) · 끄면 다시 막힘', async () => {
+  const { env, own, mia, shopId } = await setup();
+  const put = async (marketing) => {
+    const cur = (await own.call('GET', `/api/shops/${shopId}/state`)).json;
+    const st = { ...cur.state, team: cur.state.team.map((m) => (m.id === 'mb_mia' ? { ...m, marketing } : m)), guestReviews: [{ id: 'gr1', at: '2026-12-10T10:00:00Z', source: 'google', rating: 2, text: 'Suppe war kalt', author: 'Gast', status: 'new' }] };
+    assert.equal((await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: cur.version, state: st })).status, 200);
+  };
+  const delegated = async () => JSON.parse((await env.DB.prepare("SELECT delegated FROM members WHERE shop_id = ? AND member_key = 'mb_mia'").bind(shopId).first()).delegated);
+  await put(false);
+  assert.deepEqual(await delegated(), []);
+  assert.equal((await mia.call('GET', `/api/shops/${shopId}/state`)).json.state.guestReviews.length, 0);
+  await put(true);
+  assert.deepEqual(await delegated(), ['marketing']);
+  assert.equal((await mia.call('GET', `/api/shops/${shopId}/state`)).json.state.guestReviews.length, 1);
+  await put(false);
+  assert.deepEqual(await delegated(), []);
+  assert.equal((await mia.call('GET', `/api/shops/${shopId}/state`)).json.state.guestReviews.length, 0);
+});

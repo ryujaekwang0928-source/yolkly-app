@@ -157,6 +157,9 @@ app.post('/api/auth/verify', async (c) => {
       await db.prepare('INSERT OR IGNORE INTO members (shop_id, user_id, role, member_key, delegated, created_at) VALUES (?, ?, ?, ?, ?, ?)')
         .bind(inv.shop_id, user.id, 'staff', inv.member_key, '[]', nowIso()).run();
       await db.prepare('UPDATE invites SET used_at = ? WHERE token_hash = ?').bind(nowIso(), row.invite_hash).run();
+      // 초대 전에 사장이 마케팅 담당으로 정해 두었으면 들어오는 순간 권한도 맞춘다
+      const cur = await loadState(db, inv.shop_id).catch(() => null);
+      if (cur && cur.state) await syncDelegation(db, inv.shop_id, null, cur.state);
       if (!user.name) await db.prepare('UPDATE users SET name = ? WHERE id = ?').bind(inv.name, user.id).run();
       await audit(db, inv.shop_id, user.id, 'invite.accept');
       joined = inv.shop_id;
@@ -235,6 +238,25 @@ app.get('/api/shops/:shop/state', needUser, needMember, async (c) => {
   return c.json({ version, role: m.role, memberKey: m.member_key, state: m.role === 'owner' ? state : staffProjection(state, m) });
 });
 
+// 권한 위임: 화면의 '마케팅 담당'(가게 상태 team[].marketing)을 서버 권한(members.delegated)에 맞춘다.
+// 예전엔 화면만 바뀌고 서버 권한은 그대로라, 담당으로 정해도 직원 휴대폰에 리뷰·게시물이 가지 않았다.
+// 바뀐 사람만, 직원 자리만 (사장 자리는 건드리지 않음). 지금 서버가 실제로 여는 위임은 마케팅 하나.
+async function syncDelegation(db, shopId, before, after) {
+  const want = new Map(((after && after.team) || []).filter((m) => m.role !== 'owner').map((m) => [m.id, m.marketing === true]));
+  if (!want.size) return;
+  // 서버에 있는 직원 자리와 비교해서 다른 것만 고친다 (초대 전에 담당으로 정해 둔 사람도 들어오면 맞춰짐)
+  const { results } = await db.prepare("SELECT member_key, delegated FROM members WHERE shop_id = ? AND role = 'staff'").bind(shopId).all();
+  for (const r of results || []) {
+    if (!want.has(r.member_key)) continue;
+    let cur = [];
+    try { cur = JSON.parse(r.delegated || '[]'); } catch { cur = []; }
+    const has = cur.includes('marketing');
+    if (has === want.get(r.member_key)) continue;
+    const next = want.get(r.member_key) ? [...cur.filter((x) => x !== 'marketing'), 'marketing'] : cur.filter((x) => x !== 'marketing');
+    await db.prepare("UPDATE members SET delegated = ? WHERE shop_id = ? AND member_key = ? AND role = 'staff'").bind(JSON.stringify(next), shopId, r.member_key).run();
+  }
+}
+
 app.put('/api/shops/:shop/state', needUser, needMember, only('state.put'), async (c) => {
   const body = await c.req.json().catch(() => null);
   if (!body || !Number.isInteger(body.baseVersion) || !body.state || typeof body.state !== 'object') return c.json({ error: 'body' }, 400);
@@ -245,6 +267,7 @@ app.put('/api/shops/:shop/state', needUser, needMember, only('state.put'), async
     if (r.ok) {
       const n = await saveNotices(c.env.DB, c.req.param('shop'), r.after, noticesFromSave(r.before, r.after));
       if (n) later(c, deliverDue(c.env, c.env.DB));
+      await syncDelegation(c.env.DB, c.req.param('shop'), r.before, r.after);
     }
     const { before, after, ...out } = r;
     return c.json(out, r.ok ? 200 : 409);

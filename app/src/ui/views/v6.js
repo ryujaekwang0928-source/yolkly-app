@@ -626,20 +626,26 @@ export function shopView(ctx) {
   const floor = s.floorMap ? floorEntry(ctx, floorStatus(s, ctx.today).counts) : '';
   const team = ctx.ui.web ? s.team : [{ id: '', name: s.profile.ownerName || '사장님', role: 'owner' }, ...s.team];
   const staffN = team.filter((m) => m.role !== 'owner').length;
-  const teamBody = `<ul class="team-v6">${team.map((m) => `<li><b>${esc(m.name)}</b> <span class="tag">${m.role === 'owner' ? '사장' : '직원'}</span>${m.marketing ? ' <span class="tag">마케팅 담당</span>' : ''}${m.minijob ? ' <span class="tag">미니잡</span>' : ''}${webState(ctx, m)}</li>`).join('')}</ul>
-      <a class="btn small" href="#prefs">맡길 일 바꾸기</a>
-      ${ctx.ui.web ? `<div class="inv"><p class="small"><b>직원 초대</b> · 이메일로 링크가 가요. 직원 휴대폰에는 매입가·판매가·현금·세금이 아예 가지 않아요.</p>
+  // 권한 위임: 직원마다 맡길 일을 스위치로. 지금 서버가 실제로 열어 주는 위임은 마케팅 하나라 그것만 보여 준다
+  const staff = team.filter((m) => m.role !== 'owner');
+  const ownerRow = team.filter((m) => m.role === 'owner').map((m) => `<li class="dg-p"><span class="dg-n"><b>${esc(m.name)}</b> <span class="tag">사장</span></span><span class="fc-s">모든 권한 · 돈·바깥으로 나가는 일은 사장 버튼으로만</span></li>`).join('');
+  const staffRows = staff.map((m) => `<li class="dg-p"><span class="dg-n"><b>${esc(m.name)}</b> <span class="tag">직원</span>${m.minijob ? ' <span class="tag">미니잡</span>' : ''}${webState(ctx, m)}</span>
+      ${s.profile.kind === 'home' ? '' : switchRow('mk-lead', '마케팅 맡기기', '사진→게시물 준비, 리뷰 답글 초안, 손님 리뷰 보기', m.marketing === true).replace('data-act="mk-lead"', `data-act="mk-lead" data-id="${esc(m.id)}"`)}</li>`).join('');
+  const teamBody = `<p class="fc-s dg-why">직원 휴대폰에는 매입가·판매가·현금·세금·다른 사람 시급이 맡긴 일과 상관없이 가지 않아요. 맡긴 일은 언제든 끌 수 있어요.</p>
+      <ul class="dg-list">${ownerRow}${staffRows || '<li class="dg-p"><span class="fc-s">아직 직원이 없어요. 아래에서 초대하면 여기서 사람마다 맡길 일을 고를 수 있어요.</span></li>'}</ul>
+      ${ctx.ui.web ? `<div class="inv"><p class="small"><b>직원 초대</b> · 이메일로 링크가 가요.</p>
         <div class="hr-row"><input class="in" id="inv-name" maxlength="30" placeholder="이름" autocomplete="off"><input class="in" id="inv-email" type="email" inputmode="email" placeholder="이메일" autocomplete="off"></div>
         <button class="btn small primary" data-act="invite-send">초대 보내기</button>${ctx.ui.inviteLink ? `<p class="small">개발 모드 링크: <a href="${esc(ctx.ui.inviteLink)}">${esc(ctx.ui.inviteLink.slice(0, 48))}…</a></p>` : ''}</div>
-        <p class="muted small">${esc(ctx.ui.web.email)}로 들어와 있어요 · <button class="btn small ghost" data-act="logout">나가기</button></p>`
-    : '<p class="muted small">지금은 이름을 골라 쓰는 방식이라 화면에서 숨기는 것까지만 돼요.</p>'}`;
+        <p class="muted small dg-me">${esc(ctx.ui.web.email)}로 들어와 있어요 · <button class="btn small ghost" data-act="logout">나가기</button></p>`
+    : '<p class="muted small">지금은 이름을 골라 쓰는 방식이라 화면에서 숨기는 것까지만 돼요. <a href="#prefs">팀 이름 넣기·빼기 ›</a></p>'}`;
+  const mkN = staff.filter((m) => m.marketing).length;
   const areas = [
     s.profile.kind === 'home' ? '' : switchRow('mk-on', '마케팅', '사진→게시물, 리뷰 답글, 인스타 올리기', mk),
     ctx.ui.web ? pushRow(ctx) : '',
   ].filter(Boolean).join('');
   return `${savedBlock(ctx)}${floor}
     ${mailCard(ctx)}
-    ${foldCard('shop-team', 'people', '권한 위임', `사장 1 · 직원 ${staffN}명 · 누가 무엇을 맡나요`, teamBody)}
+    ${foldCard('shop-team', 'people', '권한 위임', staffN ? `직원 ${staffN}명 · 마케팅 담당 ${mkN}명` : '아직 직원 없음 · 초대하면 맡길 일을 골라요', teamBody)}
     ${s.profile.kind === 'home' ? '' : hoursBlock(ctx)}
     ${areas ? `<section class="band"><div class="set-card"><h2 class="set-h">${fi('prefs')} 쓰는 영역</h2>${areas}</div></section>` : ''}
     ${ctx.ui.web ? `<section class="band"><div class="set-card"><h2 class="set-h">${fi('globe')} 이 기기의 언어</h2><div class="set-row lang-row"><span class="fc-s">${T('직원 화면은 독일어로도 나와요. 사장 화면은 한국어 그대로예요.', 'Mitarbeiter-Ansichten gibt es auch auf Deutsch.')}</span>${langSwitch()}</div></div></section>` : ''}

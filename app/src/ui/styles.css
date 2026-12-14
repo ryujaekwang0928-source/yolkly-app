@@ -1623,3 +1623,20 @@ button.link{min-height:44px;padding:4px 8px}
   .day-list{padding-left:12px;padding-right:12px}
   .day.now>.day-b>.band{padding:10px 12px}
 }
+.dg-why{margin:0 0 4px}
+.dg-list{list-style:none;margin:0;padding:0}
+.dg-p{display:flex;flex-direction:column;gap:2px;padding:12px 0;border-top:1px solid var(--line)}
+.dg-p:first-child{border-top:0}
+.dg-n{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dg-p .sw-row{border-top:0;min-height:52px;padding:6px 0 0}
+.fold-card .inv{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.dg-me{margin-top:10px}
+
+/* ── 세로 간격 규칙 (자동 검사로 찾은 붙음을 규칙 하나로) ──
+   1) 목록·카드 묶음 다음 제목은 한 숨 띄운다  2) 글 다음 버튼은 12px  3) 카드끼리 맞닿지 않는다  4) 설명 문장 다음 목록은 8px */
+.shell.v6 main .ap-list+.ap-h,.shell.v6 main .ex+.ap-h,.shell.v6 main ol+h2,.shell.v6 main ul+h2,.shell.v6 main .areas+h2{margin-top:28px}
+.shell.v6 main .ap-list{margin-bottom:0}
+.shell.v6 main :is(p,dl,ul,ol,textarea,.dots,.hint,.note)+:is(.row-actions,.btn,.btn-row){margin-top:12px}
+.shell.v6 main :is(p,dl,ul,ol,textarea)+:is(button.btn,a.btn,label.btn){margin-top:12px}
+.shell.v6 main *+.calm-card{margin-top:12px}
+.shell.v6 main p+:is(ul,ol):not(.day-list){margin-top:8px}

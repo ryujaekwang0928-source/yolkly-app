@@ -80,3 +80,19 @@ test('피크는 한 곳만 따른다: 영업시간 화면의 피크 설정이 �
   assert.doesNotMatch(html, /지금은 손님에게 집중하세요|피크 시간이에요/);
   assert.doesNotMatch(html, /class="day now peak"/);
 });
+
+test('가게 탭 권한 위임: 직원마다 [마케팅 맡기기] 스위치 · 직원이 없으면 초대 안내 · 사장 줄엔 스위치 없음', async () => {
+  const { shopView } = await import('../src/ui/views/v6.js');
+  const { openKeys } = await import('../src/ui/dom.js');
+  openKeys.add('shop-team');
+  const s = shop();
+  const staff = s.team.filter((m) => m.role === 'staff');
+  const html = shopView({ ...ctx(s, at('15:20')), ui: { ...ctx(s, at('15:20')).ui, web: { role: 'owner', email: 'a@b.de', shopId: 'x' } } });
+  assert.equal((html.match(/data-act="mk-lead" data-id="/g) || []).length, staff.length);
+  assert.match(html, /직원 \d+명 · 마케팅 담당 \d+명/);
+  const empty = normalize({ ...s, team: s.team.filter((m) => m.role === 'owner') });
+  const e = shopView({ ...ctx(empty, at('15:20')), ui: { ...ctx(empty, at('15:20')).ui, web: { role: 'owner', email: 'a@b.de', shopId: 'x' } } });
+  assert.match(e, /아직 직원이 없어요/);
+  assert.doesNotMatch(e, /data-act="mk-lead"/);
+  openKeys.delete('shop-team');
+});
