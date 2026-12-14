@@ -40,6 +40,8 @@ export function noticesFromOp(state, rop) {
     const to = [...new Set([...ownerKeys(state), ...(state.team || []).filter((m) => m.marketing && m.id !== rop.who.key).map((m) => m.id)])];
     out.push(...to.map((k) => ({ to: k, title: '사진이 왔어요', body: `${who}${rop.args.note ? ` · ${String(rop.args.note).slice(0, 40)}` : ''}`, link: '#marketing', urgent: false })));
   }
+  // 긴급 대타 응답 → 사장 (가능하면 바로)
+  if (rop.type === 'cover.respond') out.push(...ownerKeys(state).map((k) => ({ to: k, title: rop.args.answer === 'available' ? '대타 가능해요' : '대타 어려워요', body: `${who}${rop.args.answer === 'available' ? ' · 승인만 남음' : ''}`, link: '#approve', urgent: rop.args.answer === 'available' })));
   if (rop.type === 'swap.take') out.push(...ownerKeys(state).map((k) => ({ to: k, title: '근무 대신하기', body: `${who} 님이 맡겠다고 했어요 · 승인만 남음`, link: '#approve', urgent: false })));
   return out;
 }
@@ -57,6 +59,17 @@ export function noticesFromSave(before, after) {
     const was = prevSwap.get(w.id);
     if (was && was !== w.status && (w.status === 'approved' || w.status === 'rejected')) {
       for (const k of [w.from, w.taker].filter(Boolean)) out.push({ to: k, title: w.status === 'approved' ? '근무 바꾸기 승인됨' : '근무 바꾸기가 승인되지 않았어요', body: '근무표에서 확인하세요', link: '#shifts', urgent: false });
+    }
+  }
+  // 긴급 대타: 새 요청 → 걸러진 직원에게만 급하게. 알림에는 시간만 (누가·왜 빠졌는지 없음)
+  const prevCover = new Map((before.coverRequests || []).map((c) => [c.id, c]));
+  for (const c of after.coverRequests || []) {
+    const was = prevCover.get(c.id);
+    const when = `${c.day.slice(5).replace('-', '.')} ${c.start}~${c.end}`;
+    if (!was && c.status === 'open') for (const k of c.targetMemberKeys) out.push({ to: k, title: '긴급 대타 요청 · Dringend', body: `${when} 대타 가능하신가요? · Kannst du einspringen?`, link: '#now', urgent: true });
+    if (was && was.status === 'open' && c.status === 'approved') {
+      out.push({ to: c.approvedKey, title: '대타 확정 · Bestätigt', body: `${when} 근무가 내 근무표에 들어갔어요`, link: '#shifts', urgent: true });
+      for (const [k, v] of Object.entries(c.responses)) if (k !== c.approvedKey && v === 'available') out.push({ to: k, title: '대타 마감 · Erledigt', body: `${when} 다른 분이 맡기로 했어요. 고마워요!`, link: '#now', urgent: false });
     }
   }
   return out;

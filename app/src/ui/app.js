@@ -52,6 +52,8 @@ import { localRepo, memoryRepo, dbRepo, createSaver, demoSafe, photoStore, hasCo
 import { apiFetch, probe, apiRepo, serverSample, pushSupport, pushState, pushOn, pushOff, apiPhotoStore, instaInfo, instaConnect, instaUnlink, instaPost, INSTA_BACK, INSTA_ERR, evidenceUpload, evidenceList, outboxFor, captureCaps, sendCapture, sttLang, setSttLang } from '../store/api.js';
 import { compressPhoto, startRecording, canRecord } from './capture.js';
 import { floorView, mountFloor, floorEntry } from './views/floor.js';
+import { coverStaffHtml } from './views/cover.js';
+import { openCover, respondCover, approveCover, closeCover } from '../shifts/plan.js';
 import { floorStatus } from '../floor/model.js';
 import { captureBar, lastHeard, heardSummary } from './views/capture.js';
 import { blockNow, blocksView, currentBlock } from './views/blocks.js';
@@ -441,9 +443,11 @@ let renderQueued = false;
 function nowBody() {
   const b = currentBlock(ctx);
   const peak = Boolean(b && b.mode === 'peak' && ui.peakOpen !== b.id);
-  if (peak) return blockNow(ctx, { peakCollapsed: true }) + captureBar(ctx, { big: true });
+  if (peak) return (activeMember(state).role !== 'owner' ? coverStaffHtml(ctx, activeMember(state).id) : '') + blockNow(ctx, { peakCollapsed: true }) + captureBar(ctx, { big: true });
   loadAcks();
-  return batonCards(ctx) + blockNow(ctx) + (state.floorMap ? floorEntry(ctx, floorStatus(state, ctx.today).counts) : '') + nowView(ctx) + captureBar(ctx);
+  const me = activeMember(state);
+  const cover = me.role !== 'owner' ? coverStaffHtml(ctx, me.id) : ''; // 긴급 대타 요청은 맨 위 (이름·사유 없이 시간과 두 버튼)
+  return cover + batonCards(ctx) + blockNow(ctx) + (state.floorMap ? floorEntry(ctx, floorStatus(state, ctx.today).counts) : '') + nowView(ctx) + captureBar(ctx);
 }
 // 바통 카드 '확인'은 이 기기에만 남긴다 (누가 읽었는지를 가게에 모으지 않는다 — 기록을 평가에 쓰지 않는다)
 const ackKey = () => `yk-ack:${(ui.web && ui.web.shopId) || 'local'}`;
@@ -1413,6 +1417,50 @@ document.body.addEventListener('click', async (e) => {
     }
     case 'demo-fold': ui.demo.fold = !ui.demo.fold; return render();
     case 'demo-exit': location.hash = 'home'; location.reload(); return;
+    // ── 긴급 대타 ──
+    case 'cv-preview': ui.coverPreview = t.dataset.slot || ''; return render();
+    case 'cv-send': {
+      if (!isOwnerHere()) return;
+      try {
+        const r = openCover(state, { slotId: t.dataset.slot, at: new Date().toISOString(), by: who().name });
+        ui.coverPreview = '';
+        if (r.existed) { toast('이미 물어본 근무예요.'); return render(); }
+        ctx.commit(withLog(r.state, `긴급 대타 요청: ${r.request.day} ${r.request.start}–${r.request.end} · ${r.request.targetMemberKeys.length}명`, who()));
+        return toast(`${r.request.targetMemberKeys.length}명에게 급하게 물었어요. 가능하다는 답이 오면 알려 드려요.`);
+      } catch (e) {
+        return toast(e.code === 'no-candidates' ? '규칙 안에서 맡을 수 있는 사람이 없어요.' : e.code === 'not-open' ? '이미 채워진 근무예요.' : '보내지 못했어요.');
+      }
+    }
+    case 'cv-approve': {
+      if (!isOwnerHere()) return;
+      try {
+        const next = approveCover(state, t.dataset.id, { memberKey: t.dataset.m, at: new Date().toISOString() });
+        ctx.commit(withLog(next, `긴급 대타 승인: ${SH.memberName(state, t.dataset.m)}`, who()));
+        return toast(`${SH.memberName(state, t.dataset.m)} 님으로 바꿨어요. 확정 알림이 가요. 근무시간 기록에도 이 사람으로 남아요.`);
+      } catch (e) {
+        const M = { closed: '이미 정해진 요청이에요. (두 번 승인되지 않아요)', 'slot-taken': '이 근무는 이미 채워졌어요.', 'not-available': '이 사람은 아직 가능하다고 답하지 않았어요.', blocked: `지금은 맡길 수 없어요: ${((e.blocks || [])[0] || {}).text || '규칙 확인'}` };
+        return toast(M[e.code] || '승인하지 못했어요.');
+      }
+    }
+    case 'cv-close': if (!isOwnerHere()) return; return ctx.commit(withLog(closeCover(state, t.dataset.id, { at: new Date().toISOString() }), '긴급 대타 요청 닫음', who()));
+    case 'cv-answer': {
+      try {
+        const next = respondCover(state, t.dataset.id, { memberKey: activeMember(state).id, answer: t.dataset.v, at: new Date().toISOString() });
+        ctx.commit(next);
+        return toast(t.dataset.v === 'available' ? T('보냈어요. 사장님이 정하면 알려 드려요.', 'Gesendet. Du bekommst Bescheid.') : T('보냈어요. 괜찮아요!', 'Gesendet. Kein Problem!'));
+      } catch { return toast(T('이 요청은 이미 마감됐어요.', 'Diese Anfrage ist schon erledigt.')); }
+    }
+    case 'labor-save': case 'labor-reset': {
+      if (!isOwnerHere()) return;
+      const reset = t.dataset.act === 'labor-reset';
+      const labor = {};
+      if (!reset) for (const el of document.querySelectorAll('[data-labor]')) { const v = Number(String(el.value).replace(',', '.')); if (el.value !== '' && Number.isFinite(v)) labor[el.dataset.labor] = v; }
+      const wages = {};
+      for (const el of document.querySelectorAll('[data-wage]')) { const v = Number(String(el.value).replace(',', '.')); wages[el.dataset.wage] = !reset && el.value !== '' && Number.isFinite(v) ? v : undefined; }
+      const team = state.team.map((m) => { if (!(m.id in wages)) return m; const { wageEur, ...rest } = m; return wages[m.id] === undefined ? rest : { ...rest, wageEur: wages[m.id] }; });
+      ctx.commit(withLog({ ...state, team, settings: { ...state.settings, labor } }, reset ? '근로시간·미니잡 기준을 기본값으로' : '근로시간·미니잡 기준 바꿈', who()));
+      return toast(reset ? '기본값으로 돌렸어요.' : '저장했어요. 범위를 벗어난 값은 저장되지 않아요.');
+    }
     case 'sw-why': ui.sickFor = t.dataset.slot || null; return render();
     case 'sh-orphan': {
       const ids = new Set(SH.orphanSlots(state).map((x) => x.id));

@@ -46,6 +46,7 @@ export function emptyState() {
     shiftPlan: { tpl: [], need: {}, slots: [] },
     availability: {},
     swaps: [],
+    coverRequests: [],
     leaves: [],
     photoPosts: [],
     rhythm: {},
@@ -136,7 +137,9 @@ export function normalize(raw) {
   const st = raw.settings || {};
   // 함께 일하는 사람 (이름 칩). 보안 권한이 아니라 '누가 기록했나'를 남기는 용도. 서버 계정은 단계 2.
   s.team = (Array.isArray(raw.team) ? raw.team : []).slice(0, 20).filter((m) => m && typeof m.name === 'string' && m.name.trim())
-    .map((m) => ({ id: str(m.id, 40) || newId('mb'), name: str(m.name, 30).trim(), role: oneOf(m.role, ['owner', 'staff'], 'staff'), minijob: m.minijob === true, marketing: m.marketing === true }));
+    .map((m) => ({ id: str(m.id, 40) || newId('mb'), name: str(m.name, 30).trim(), role: oneOf(m.role, ['owner', 'staff'], 'staff'), minijob: m.minijob === true, marketing: m.marketing === true,
+      // 시급(€/시간): 미니잡 상한 계산에만 쓴다 (급여 계산·송금 없음). 사장만 본다. 없으면 그해 최저임금
+      ...(typeof m.wageEur === 'number' && m.wageEur >= 10 && m.wageEur <= 60 ? { wageEur: Math.round(m.wageEur * 100) / 100 } : {}) }));
   s.settings.activeMember = typeof st.activeMember === 'string' ? st.activeMember.slice(0, 40) : '';
   // 마케팅 채널: 인스타 계정 이름과 '비즈니스 계정으로 바꿈' 표시만 (로그인 정보·토큰은 저장하지 않는다)
   s.settings.insta = typeof st.insta === 'string' && /^[a-z0-9._]{1,30}$/.test(st.insta) ? st.insta : '';
@@ -154,6 +157,10 @@ export function normalize(raw) {
   if (s.profile.kind !== 'home' && !Array.isArray(st.timeBlocks)) s.settings.timeBlocks = buildPreset(s.settings.businessPreset, { openHour: s.settings.openHour, closeHour: s.settings.closeHour });
   // 3D 가게 지도: 비어 있으면 업종 기본 공간 1개 (30KB 상한은 shape.js)
   s.floorMap = normalizeFloorMap(raw.floorMap, s.settings.businessPreset, s.profile.kind);
+  // 근로시간·미니잡 기준을 가게가 바꾼 값 (없으면 shifts/plan.js LAW 의 그해 값). 사장만 본다.
+  const lb = st.labor && typeof st.labor === 'object' ? st.labor : {};
+  const LB = { restH: [9, 12], dayMaxH: [6, 12], wageEur: [10, 60], minijobEur: [300, 1500] };
+  s.settings.labor = Object.fromEntries(Object.entries(LB).filter(([k, [a, b]]) => typeof lb[k] === 'number' && lb[k] >= a && lb[k] <= b).map(([k]) => [k, Math.round(lb[k] * 100) / 100]));
   s.settings.placeSeen = st.placeSeen === true;
   s.settings.holSeen = Array.isArray(st.holSeen) ? st.holSeen.filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(-20) : [];
   s.settings.receipt = Object.fromEntries(Object.entries(st.receipt && typeof st.receipt === 'object' ? st.receipt : {}).filter(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && Number.isFinite(v) && v >= 0 && v <= 2400).slice(-60));
@@ -192,6 +199,19 @@ export function normalize(raw) {
     to: typeof w.to === 'string' ? w.to.slice(0, 40) : null, taker: typeof w.taker === 'string' ? w.taker.slice(0, 40) : null,
     status: oneOf(w.status, ['asked', 'accepted', 'approved', 'rejected', 'cancelled'], 'asked'), reason: oneOf(w.reason, ['', 'sick', 'personal'], ''), at: str(w.at, 30), by: str(w.by, 40), note: str(w.note, 200), decidedAt: str(w.decidedAt, 30),
   }));
+  // 긴급 대타 요청: 결근 사유는 담지 않는다. 응답은 물어본 사람 것만.
+  const coverDay = (d) => (isDay(d) ? d : '');
+  const hhmmOk = (t) => (/^\d{2}:\d{2}$/.test(t || '') ? t : '');
+  s.coverRequests = (Array.isArray(raw.coverRequests) ? raw.coverRequests : []).slice(-100).filter((c) => c && typeof c.slotId === 'string' && coverDay(c.day)).map((c) => {
+    const targets = [...new Set((Array.isArray(c.targetMemberKeys) ? c.targetMemberKeys : []).filter((k) => typeof k === 'string' && k).map((k) => k.slice(0, 40)))].slice(0, 20);
+    const responses = {}; const respondedAt = {};
+    for (const k of targets) {
+      const v = c.responses && c.responses[k];
+      if (v === 'available' || v === 'declined') { responses[k] = v; respondedAt[k] = str(c.respondedAt && c.respondedAt[k], 30); }
+    }
+    return { id: str(c.id, 40) || newId('cv'), slotId: str(c.slotId, 40), swapId: str(c.swapId, 40), day: c.day, start: hhmmOk(c.start), end: hhmmOk(c.end), targetMemberKeys: targets, responses, respondedAt,
+      status: oneOf(c.status, ['open', 'approved', 'closed'], 'open'), approvedKey: str(c.approvedKey, 40), createdAt: str(c.createdAt, 30), closedAt: str(c.closedAt, 30), by: str(c.by, 40), urgent: c.urgent !== false };
+  });
   s.leaves = (Array.isArray(raw.leaves) ? raw.leaves : []).slice(-300).filter((l) => l && isDay(l.from) && isDay(l.to) && l.from <= l.to).map((l) => ({
     id: str(l.id, 40) || newId('lv'), memberId: str(l.memberId, 40), from: l.from, to: l.to, note: str(l.note, 120),
     status: oneOf(l.status, ['asked', 'approved', 'rejected', 'cancelled'], 'asked'), at: str(l.at, 30), decidedAt: str(l.decidedAt, 30),

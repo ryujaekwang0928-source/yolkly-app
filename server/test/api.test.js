@@ -1311,3 +1311,86 @@ test('가게 신문·법 변경·관청 정보 (공유 자료): 로그인한 사
   assert.equal(anon.status, 401);
   assert.equal((await own.call('POST', '/api/shared?path=trends%2Findex', {})).status, 404); // 쓰기 길은 없다
 });
+
+// ════════ 7단계: 긴급 대타 ════════
+async function coverSetup() {
+  const base = await setup();
+  const { own, shopId } = base;
+  const cur = (await own.call('GET', `/api/shops/${shopId}/state`)).json;
+  const s = cur.state;
+  s.team = [...s.team.filter((m) => m.id !== 'mb_mia'), { id: 'mb_mia', name: 'Mia', role: 'staff', minijob: true, wageEur: 13.9 }, { id: 'mb_jonas', name: 'Jonas', role: 'staff' }, { id: 'mb_lena', name: 'Lena', role: 'staff' }];
+  s.shiftPlan = { tpl: [], need: {}, slots: [{ id: 'sl_eve', day: '2026-12-16', start: '16:00', end: '22:00', memberId: 'mb_jonas', open: true }] };
+  s.swaps = [{ id: 'sw_sick', slotId: 'sl_eve', kind: 'sick', from: 'mb_jonas', to: null, taker: null, status: 'asked', reason: 'sick', at: '2026-12-16T08:00:00Z', by: 'Jonas', note: '열이 나요', decidedAt: '' }];
+  const { openCover } = await import('../../app/src/shifts/plan.js');
+  const r = openCover(normalize(s), { slotId: 'sl_eve', at: '2026-12-16T08:05:00Z', by: '루크' });
+  const put = await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: cur.version, state: r.state });
+  assert.equal(put.status, 200, JSON.stringify(put.json));
+  return { ...base, reqId: r.request.id, targets: r.request.targetMemberKeys };
+}
+
+test('긴급 대타: 걸러진 직원에게만 급한 알림 (시간만 · 결근자 이름·사유 없음)', async () => {
+  const { env, shopId, targets } = await coverSetup();
+  assert.deepEqual([...targets].sort(), ['mb_lena', 'mb_mia']);
+  const { results } = await env.DB.prepare("SELECT member_key, title, body, urgent, link FROM notices WHERE shop_id = ? AND title LIKE '긴급 대타%'").bind(shopId).all();
+  assert.deepEqual(results.map((r) => r.member_key).sort(), ['mb_lena', 'mb_mia']);
+  for (const r of results) {
+    assert.equal(r.urgent, 1);
+    assert.match(r.body, /12\.16 16:00~22:00 대타 가능하신가요/);
+    for (const bad of ['Jonas', '병가', 'sick', '열이 나요', '결근']) assert.ok(!`${r.title} ${r.body}`.includes(bad), bad);
+  }
+});
+
+test('긴급 대타: 직원 응답 JSON에 결근 사유·결근자·다른 사람 답이 없다 (perm.js 허용 목록) · 1탭 응답 · 직원은 승인·저장 못 함', async () => {
+  const { own, mia, shopId, reqId } = await coverSetup();
+  // Lena가 먼저 '어려워요' (사장 상태에 직접)
+  const cur = (await own.call('GET', `/api/shops/${shopId}/state`)).json;
+  const st = cur.state; st.coverRequests[0].responses = { mb_lena: 'declined' }; st.coverRequests[0].respondedAt = { mb_lena: '2026-12-16T08:06:00Z' };
+  assert.equal((await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: cur.version, state: st })).status, 200);
+  const view = (await mia.call('GET', `/api/shops/${shopId}/state`)).json.state;
+  const cv = view.coverRequests;
+  assert.equal(cv.length, 1);
+  assert.deepEqual([cv[0].day, cv[0].start, cv[0].end, cv[0].status], ['2026-12-16', '16:00', '22:00', 'open']);
+  assert.deepEqual(cv[0].targetMemberKeys, ['mb_mia']);
+  assert.deepEqual(cv[0].responses, {});
+  assert.equal(cv[0].slotId, ''); assert.equal(cv[0].swapId, '');
+  const text = JSON.stringify(view);
+  assert.ok(!text.includes('열이 나요'));
+  const cvText = JSON.stringify(cv); // 대타 요청 안에는 다른 사람(누가 물어봤는지·뭐라 답했는지)이 없다
+  for (const bad of ['mb_lena', 'declined', 'mb_jonas', 'sick']) assert.ok(!cvText.includes(bad), bad);
+  assert.ok(view.swaps.every((w) => w.reason === '' && w.note === '')); // 남의 결근 사유는 빈칸
+  assert.ok(!JSON.stringify(view.team).includes('wageEur') && !JSON.stringify(view.settings).includes('labor')); // 시급·기준 설정은 사장만
+  // 1탭 응답
+  const r = await mia.call('POST', `/api/shops/${shopId}/ops`, { ops: [{ type: 'cover.respond', args: { ref: reqId, answer: 'available' } }] });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const ownerView = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state;
+  assert.deepEqual(ownerView.coverRequests[0].responses, { mb_lena: 'declined', mb_mia: 'available' });
+  // 이상한 답 · 없는 요청 · 승인 시도(그런 동작 없음) · 저장 시도
+  assert.notEqual((await mia.call('POST', `/api/shops/${shopId}/ops`, { ops: [{ type: 'cover.respond', args: { ref: reqId, answer: 'maybe' } }] })).status, 200);
+  assert.notEqual((await mia.call('POST', `/api/shops/${shopId}/ops`, { ops: [{ type: 'cover.respond', args: { ref: 'cv_nope', answer: 'available' } }] })).status, 200);
+  assert.notEqual((await mia.call('POST', `/api/shops/${shopId}/ops`, { ops: [{ type: 'cover.approve', args: { ref: reqId, member: 'mb_mia' } }] })).status, 200);
+  const sv = (await mia.call('GET', `/api/shops/${shopId}/state`)).json;
+  assert.equal((await mia.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: sv.version, state: sv.state })).status, 403);
+});
+
+test('긴급 대타 승인: 근무 교체 · 확정 알림 · 장부 기록 · 같은 요청 두 번 승인 불가', async () => {
+  const { env, own, mia, shopId, reqId } = await coverSetup();
+  await mia.call('POST', `/api/shops/${shopId}/ops`, { ops: [{ type: 'cover.respond', args: { ref: reqId, answer: 'available' } }] });
+  const { approveCover } = await import('../../app/src/shifts/plan.js');
+  const cur = (await own.call('GET', `/api/shops/${shopId}/state`)).json;
+  const next = approveCover(normalize(cur.state), reqId, { memberKey: 'mb_mia', at: '2026-12-16T08:20:00Z' });
+  assert.equal((await own.call('PUT', `/api/shops/${shopId}/state`, { baseVersion: cur.version, state: next })).status, 200);
+  const st = (await own.call('GET', `/api/shops/${shopId}/state`)).json.state;
+  assert.deepEqual([st.shiftPlan.slots[0].memberId, st.shiftPlan.slots[0].open, st.coverRequests[0].status], ['mb_mia', false, 'approved']);
+  assert.throws(() => approveCover(normalize(st), reqId, { memberKey: 'mb_mia', at: 'x' }), (e) => e.code === 'closed');
+  const n = await env.DB.prepare("SELECT title, body, urgent FROM notices WHERE shop_id = ? AND member_key = 'mb_mia' AND title LIKE '대타 확정%'").bind(shopId).first();
+  assert.ok(n); assert.equal(n.urgent, 1); assert.ok(!/Jonas|병가|열이/.test(n.body));
+  const owner = await env.DB.prepare("SELECT title, body FROM notices WHERE shop_id = ? AND title = '대타 가능해요'").bind(shopId).first();
+  assert.match(owner.body, /Mia/);
+  // 장부: 대타 요청·응답·승인·근무 교체가 같은 사슬에, 위조 검사 통과
+  const led = JSON.stringify((await own.call('GET', `/api/shops/${shopId}/ledger`)).json);
+  assert.ok(led.includes('coverRequests') && led.includes('shiftPlan'));
+  assert.equal((await own.call('GET', `/api/shops/${shopId}/ledger/verify`)).json.ok, true);
+  // 승인된 뒤 Mia 화면: '확정' 카드
+  const mv = (await mia.call('GET', `/api/shops/${shopId}/state`)).json.state.coverRequests;
+  assert.deepEqual([mv[0].status, mv[0].approvedKey], ['approved', 'mb_mia']);
+});

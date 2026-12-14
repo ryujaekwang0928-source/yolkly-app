@@ -1,6 +1,7 @@
 // v6 "한 문": 탭 넷 + 가운데 남기기 하나 (설계기준 v6.0 §2)
 // 사장: 지금 · 승인 · 기록 · 가게  /  직원: 지금 · 근무 · 맡은 일 · 나
 // 화면은 지금 할 것 하나를 가장 크게. 나머지는 한 번 누르면 나온다.
+import { coverApprovalItems } from './cover.js';
 import { esc, hhmm, koDate, localDay, shopHour } from '../dom.js';
 import { icon, fi } from '../icons.js';
 import { flowSection } from './flow.js';
@@ -228,6 +229,7 @@ export function approvalItems(ctx) {
   if (due2 && /2주 시험 끝/.test(due2.html)) items.push({ key: 'idea-due', kind: '아이디어', days: 0, order: order++, title: '2주 시험 끝난 아이디어', html: `<p class="ap-k">아이디어 · <b>결과 정하기</b></p>${due2.html.replace(/<div class="sec-head">.*?<\/div>/s, '').replace('<a class="link more-link" href="#stock">아이디어 전체 ›</a>', '')}` });
   const weekly = [...(s.agentRuns || [])].reverse().find((r) => r.agent === 'weekly' && (r.cards || []).some((c) => !r.acted[c.key]));
   if (weekly && isOwner(s)) for (const c of weekly.cards.filter((x) => !weekly.acted[x.key])) items.push({ key: `ai:${c.key}`, kind: 'AI 제안', order: order++, title: c.idea, html: `<p class="ap-k">AI 제안 · 2주 시험</p>${cardHtml(weekly, c)}` });
+  for (const x of coverApprovalItems(ctx)) items.push({ ...x, order: order++ });
   return sortApprovals(items);
 }
 export const approvalCount = (ctx) => (isOwner(ctx.state) ? approvalItems(ctx).length : 0);

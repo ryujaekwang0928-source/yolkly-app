@@ -11,7 +11,7 @@ import { emptyState, normalize } from '../../app/src/store/schema.js';
 // 무엇을 어느 등급으로 (보관 기간은 housekeep.js KEEP과 /datenschutz)
 export const CLASS = {
   cash: 'tax', ingredients: 'tax', menus: 'tax', fixedCosts: 'tax', taxSteps: 'tax',
-  shifts: 'work', swaps: 'work', leaves: 'work', shiftPlan: 'work', availability: 'work', team: 'work',
+  shifts: 'work', swaps: 'work', leaves: 'work', shiftPlan: 'work', availability: 'work', team: 'work', coverRequests: 'work',
   hygiene: 'hygiene', waste: 'hygiene',
 };
 export const classOf = (entity) => CLASS[entity.split('.')[0]] || 'other';
@@ -20,7 +20,7 @@ export const classOf = (entity) => CLASS[entity.split('.')[0]] || 'other';
 const SKIP = new Set(['log', 'aiLog', 'agentRuns', 'chat', 'advisor', 'updatedAt', 'sample', 'intake', 'inbox']);
 const SKIP_FIELD = { settings: new Set(['activeMember']) };
 // normalize가 오래된 것부터 잘라 내는 목록 (잘린 것은 '삭제'가 아니라 '보관함으로')
-const CAP = { shifts: 1000, hygiene: 3000, cash: 800, waste: 500, notes: 200, ideas: 300, guestReviews: 300, swaps: 300, leaves: 300, photoPosts: 60, posts: 200, events: 500 };
+const CAP = { shifts: 1000, hygiene: 3000, cash: 800, waste: 500, notes: 200, ideas: 300, guestReviews: 300, swaps: 300, coverRequests: 100, leaves: 300, photoPosts: 60, posts: 200, events: 500 };
 const MAX = 4000; // 한 값의 최대 길이 (넘으면 크기만)
 
 const json = (v) => (v === undefined ? null : JSON.stringify(v));

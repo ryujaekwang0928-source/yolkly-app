@@ -29,6 +29,8 @@ export const STAFF_FIELDS = {
   availability: ['no', 'note'],
   // 다른 사람의 근무 바꾸기는 보이되, 사유(결근 사유 포함)와 메모는 본인 것만
   swap: ['id', 'slotId', 'kind', 'from', 'to', 'taker', 'status', 'at', 'by', 'decidedAt'],
+  // 긴급 대타: 직원에게는 '나에게 물어본 것'만, 시간과 내 답만. 누가 빠졌는지·왜 빠졌는지·누가 뭐라 답했는지는 없다
+  cover: ['id', 'day', 'start', 'end', 'status'],
   swapOwn: ['reason', 'note'],
   leave: ['id', 'memberId', 'from', 'to', 'note', 'status', 'at', 'decidedAt'],
   shift: ['id', 'memberId', 'name', 'role', 'start', 'end'],
@@ -120,6 +122,9 @@ export function projectForStaff(s, member) {
         flows: p.flows.map((f) => ({ ...pick(f, F.floorFlow), points: f.points.map((pt) => ({ x: pt.x, y: pt.y })) })) })),
       notice: s.floorMap.notice ? pick(s.floorMap.notice, F.floorNotice) : null,
     } : null,
+    coverRequests: (s.coverRequests || []).filter((c) => c.targetMemberKeys.includes(me) && (c.status === 'open' || c.approvedKey === me)).map((c) => ({
+      ...pick(c, F.cover), slotId: '', swapId: '', targetMemberKeys: [me], responses: c.responses[me] ? { [me]: c.responses[me] } : {}, respondedAt: c.respondedAt[me] ? { [me]: c.respondedAt[me] } : {},
+      approvedKey: c.approvedKey === me ? me : '', createdAt: c.createdAt, closedAt: c.closedAt, by: '', urgent: c.urgent })),
     proposals: s.proposals.filter((x) => x.actor === me).map((x) => ({ ...pick(x, F.proposal), payload: cleanPayload(x.intentType, x.payload), engineCheck: { status: x.engineCheck.status, flags: [...x.engineCheck.flags] } })),
   };
 }
@@ -245,6 +250,14 @@ export const OPS = {
       transcript: str(a.transcript, 500), lang: ['ko', 'de'].includes(a.lang) ? a.lang : '', group: str(a.group, 40), error: str(a.error, 40),
       counts: { proposals: Number.isInteger(c.proposals) ? c.proposals : 0, inbox: Number.isInteger(c.inbox) ? c.inbox : 0, handover: Number.isInteger(c.handover) ? c.handover : 0 } }].slice(-30);
   },
+  // 긴급 대타 1탭 응답: 물어본 사람만, 열린 요청에만. 내 답 칸 하나만 바뀐다
+  'cover.respond'(s, a, who) {
+    const c = (s.coverRequests || []).find((x) => x.id === a.ref);
+    if (!c || c.status !== 'open' || !c.targetMemberKeys.includes(who.key)) throw opError('cover');
+    if (!['available', 'declined'].includes(a.answer)) throw opError('cover');
+    c.responses = { ...c.responses, [who.key]: a.answer };
+    c.respondedAt = { ...c.respondedAt, [who.key]: who.at };
+  },
   'swap.take'(s, a, who) {
     const w = s.swaps.find((x) => x.id === a.ref);
     if (!w || w.status !== 'asked' || w.from === who.key || (w.to && w.to !== who.key)) throw opError('cannot-take');
@@ -268,7 +281,8 @@ export function resolveOp(op, member, name) {
 
 export function applyOp(state, rop) {
   const s = normalize(JSON.parse(JSON.stringify(state)));
-  const guarded = (x) => JSON.stringify([x.settings.businessPreset, x.settings.timeBlocks, x.floorMap]);
+  const coverShape = (x) => (x.coverRequests || []).map((c) => ({ ...c, responses: Object.fromEntries(Object.entries(c.responses).filter(([k]) => k !== rop.who.key)), respondedAt: Object.fromEntries(Object.entries(c.respondedAt).filter(([k]) => k !== rop.who.key)) }));
+  const guarded = (x) => JSON.stringify([x.settings.businessPreset, x.settings.timeBlocks, x.floorMap, x.settings.labor, coverShape(x)]);
   const before = guarded(s);
   OPS[rop.type](s, { ...rop.args, id: rop.args.id }, rop.who);
   const out = normalize(s);
@@ -280,5 +294,6 @@ export function applyOp(state, rop) {
 // 사장만 하는 일 (직원이 부르면 403)
 // settings.timeBlocks: 시간대별 운영 시간표(프리셋 바꾸기·블록 고치기·켜고 끄기·더하기·지우기)는 사장만 — 사장 저장(state.put)으로만 바뀌고, 직원 동작은 applyOp에서 막는다
 // floorMap: 3D 지도·배치 프리셋·동선 저장은 사장만 (사장 저장 state.put으로만, 직원 동작은 applyOp에서 막는다)
-export const OWNER_ONLY = new Set(['settings.timeBlocks', 'floorMap', 'state.put', 'invite', 'member.update', 'member.remove', 'export', 'shop.delete', 'backups', 'insta.link', 'ledger', 'reports.owner', 'evidence']);
+// coverRequests 만들기·승인·닫기, settings.labor(근로시간·미니잡 기준) 는 사장만
+export const OWNER_ONLY = new Set(['settings.timeBlocks', 'floorMap', 'coverRequests', 'settings.labor', 'state.put', 'invite', 'member.update', 'member.remove', 'export', 'shop.delete', 'backups', 'insta.link', 'ledger', 'reports.owner', 'evidence']);
 export const can = (member, action) => Boolean(member) && (member.role === 'owner' || !OWNER_ONLY.has(action));

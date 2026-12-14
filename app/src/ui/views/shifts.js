@@ -4,10 +4,11 @@ import { esc, hhmm, localDay } from '../dom.js';
 import { icon } from '../icons.js';
 import { activeMember, whoChips } from './inbox.js';
 import { T } from '../i18n.js';
+import { coverOwnerHtml, laborSettingsHtml } from './cover.js';
 import {
   teamOf, DEFAULT_TPL, KIND, STATUS, REASON, orphanSlots, DOW_KO, weekDays, slotsOf, checkSlot, candidates, weekHours, slotHours,
   openSwap, incomingFor, pendingApprovals, memberName, dow,
-  staffing, tplOf, needFor, actualFor, gapOf, leaveOn, leaveSlots, pendingLeaves, leaveDays, LEAVE_STATUS, leaveUsed,
+  staffing, tplOf, needFor, actualFor, gapOf, leaveOn, leaveSlots, pendingLeaves, leaveDays, LEAVE_STATUS, leaveUsed, laborRules,
 } from '../../shifts/plan.js';
 
 const SH_NAME = (s, id) => memberName(s, id);
@@ -214,13 +215,15 @@ export function shiftsView(ctx) {
   if (me.role !== 'owner') return `${head}${staffView(ctx)}`;
   const inc = incomingFor(s, me.id);
   return `${head}
+    ${coverOwnerHtml(ctx)}
     ${approvalsHtml(ctx)}
     ${inc.length ? `<section class="band sh-inc"><h2 class="tb-h">사장님께 온 요청 ${inc.length}</h2>${inc.map((w) => `<div class="sh-card"><p><b>${swapLine(s, w)}</b></p><div class="row-actions"><button class="btn small primary" data-act="sw-accept" data-id="${w.id}">제가 할게요</button></div></div>`).join('')}</section>` : ''}
     <section class="band">
       <div class="sec-head"><h2>${off === 0 ? '이번 주' : off === 1 ? '다음 주' : '지난주'} <span class="muted small">${esc(dlabel(days[0]))} – ${esc(dlabel(days[6]))}</span></h2>
       <div class="seg mini" role="group" aria-label="주"><button type="button" data-act="sh-week" data-v="-1" aria-pressed="${off === -1}">지난주</button><button type="button" data-act="sh-week" data-v="0" aria-pressed="${off === 0}">이번 주</button><button type="button" data-act="sh-week" data-v="1" aria-pressed="${off === 1}">다음 주</button></div></div>
       ${ownerWeek(ctx, days)}
-    </section>`;
+    </section>
+    ${laborSettingsHtml(ctx)}`;
 }
 
 // 홈 타일
@@ -238,7 +241,7 @@ export function shiftsTile(ctx) {
         ${appr.length ? `<p><span class="stag st-soon">! 승인할 것 ${appr.length}건</span></p>` : ''}
         ${(() => { const f = staffing(s, ctx.today); const wk = weekDays(ctx.today); return `<p class="sh-tnow ${f.st}">${f.st === 'ok' ? '✓ 오늘 인원 다 찼어요' : f.st === 'wait' ? '오늘 인원: 승인만 하면 다 차요' : `! 오늘 ${f.short}명 모자라요`} <span class="small">${f.rows.map((r) => `${esc(r.tpl.label)} ${r.filled}/${r.need}`).join(' · ')}</span></p>
           <div class="sh-wdots" aria-label="이번 주 인원">${wk.map((d) => { const z = staffing(s, d); const g = d < ctx.today || z.closed ? 'past' : z.st; return `<span class="${g}${d === ctx.today ? ' today' : ''}"><b>${DOW_KO[dow(d)]}</b></span>`; }).join('')}</div>`; })()}
-        ${open.length ? `<p><span class="stag st-late">! 빈 근무 ${open.length}개</span> <span class="small">${esc(dlabel(open[0].day))} ${esc(open[0].start)}–${esc(open[0].end)}${(() => { const w = (s.swaps || []).find((x) => x.slotId === open[0].id && x.kind === 'sick' && ['asked', 'accepted'].includes(x.status)); return w ? ` · ${esc(memberName(s, w.from))} ${esc(REASON[w.reason] || '')}` : ''; })()}</span></p>` : ''}
+        ${open.length ? `<p><span class="stag st-late">! 빈 근무 ${open.length}개</span> <span class="small">${esc(dlabel(open[0].day))} ${esc(open[0].start)}–${esc(open[0].end)}${(() => { const w = (s.swaps || []).find((x) => x.slotId === open[0].id && x.kind === 'sick' && ['asked', 'accepted'].includes(x.status)); return w ? ` · ${esc(memberName(s, w.from))} ${esc(REASON[w.reason] || '')}` : ''; })()}</span> <b class="small">🚨 긴급 대타 찾기 ›</b></p>` : ''}
         <p class="small">오늘: ${today.length ? today.map((x) => `${x.open ? '<b>빈 근무</b>' : esc(memberName(s, x.memberId))} ${esc(x.start)}–${esc(x.end)}`).join(' · ') : '근무 없음'}</p>
         <p class="muted small">근무표 열기 ›</p></a>` };
   }
@@ -251,7 +254,8 @@ export function shiftsTile(ctx) {
   const next = slotsOf(s, [...days, ...weekDays(ctx.today, 1)]).find((x) => !x.open && x.memberId === me.id && x.day > ctx.today);
   const h = mine.reduce((a, x) => a + slotHours(x), 0);
   const month = slotsOf(s, (s.shiftPlan.slots || []).map((x) => x.day).filter((d) => d.slice(0, 7) === ctx.today.slice(0, 7))).filter((x) => !x.open && x.memberId === me.id).reduce((a, x) => a + slotHours(x), 0);
-  const cap = me.minijob ? Math.floor(633 / 14.6) : 48;
+  const LR = laborRules(s, ctx.today);
+  const cap = me.minijob ? Math.floor(LR.minijobEur / LR.wageEur) : 48; // 직원 화면은 그해 최저임금 기준 (개인 시급은 사장만)
   const val = me.minijob ? month : h;
   const pct = Math.min(100, Math.round((val / cap) * 100));
   const strip = days.map((d) => { const x = mine.find((y) => y.day === d); return `<div class="sh-sd${d === ctx.today ? ' today' : ''}"><b>${d === ctx.today ? T('오늘', 'Heute') : dowName(dow(d))}</b><small>${x ? `${esc(x.start)}<br>${esc(x.end)}` : leaveOn(s, me.id, d) ? T('휴가', 'Urlaub') : T('쉼', 'frei')}</small></div>`; }).join('');

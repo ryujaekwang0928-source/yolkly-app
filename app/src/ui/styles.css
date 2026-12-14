@@ -1478,3 +1478,16 @@ html.fl3-lock,html.fl3-lock body{overflow:hidden;overscroll-behavior:none}
 .fl3-num{position:relative}.fl3-num i{position:absolute;right:10px;bottom:12px;font-style:normal;color:var(--muted);font-size:13px;pointer-events:none}
 .fl3-num .in{padding-right:34px}
 .chip.on{border-color:var(--ink);font-weight:700}
+/* 긴급 대타 */
+.cv-band{border:2px solid var(--red);border-radius:18px}
+.cv-card{margin:8px 0}
+.cv-when{margin:0 0 6px}
+.cv-list,.cv-ok{list-style:none;padding:0;margin:6px 0;display:grid;gap:6px}
+.cv-ok li{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px}
+.cv-no summary{cursor:pointer;min-height:40px;display:flex;align-items:center}
+.cv-staff{border:2px solid var(--red);border-radius:18px}
+.cv-staff.done{border-color:var(--green)}
+.cv-q{font-size:20px;margin:4px 0 10px}
+.cv-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cv-two .btn.big{min-height:56px;font-size:17px}
+.cv-src{padding-left:18px}

@@ -63,6 +63,12 @@ export function diffToOps(prev, next, me) {
     const fresh = added(((prev.handovers || {})[day] || {}).notes, h.notes);
     if (fresh.length) ops.push({ type: 'handover.add', args: { day, items: fresh.map((n) => ({ text: n.text, kind: n.kind })), source: fresh[0].source || 'text' } });
   }
+  // 긴급 대타 1탭 응답 (내 답 칸만)
+  const pc = byId(prev.coverRequests);
+  for (const c of next.coverRequests || []) {
+    const a = (c.responses || {})[me]; const b = ((pc.get(c.id) || {}).responses || {})[me];
+    if (a && a !== b) ops.push({ type: 'cover.respond', args: { ref: c.id, answer: a } });
+  }
   for (const p of added(prev.photoPosts, next.photoPosts)) ops.push({ type: 'photo.add', args: { pid: p.id, day: p.day, note: p.note, caption: p.caption, lang: p.lang } });
   // 그 밖의 변화(설정·메뉴 등)는 직원이 서버에 저장할 수 없다
   for (const k of ['menus', 'ingredients', 'fixedCosts', 'team', 'shiftPlan', 'profile']) if (JSON.stringify(prev[k]) !== JSON.stringify(next[k])) unsupported += 1;
