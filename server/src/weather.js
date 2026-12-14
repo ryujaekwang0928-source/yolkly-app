@@ -61,12 +61,12 @@ export async function fetchWeather(loc, fetcher = fetch, timeoutMs = WEATHER_TIM
   }
 }
 
+// 한 번의 D1 묶음(batch)으로 저장: 날마다 따로 쿼리하면 Worker 한 번에 쓸 수 있는 요청 수를 넘어 중간에 끊긴다
 async function saveDays(db, loc, rows, at) {
   const key = locKey(loc);
-  for (const r of rows) {
-    await db.prepare('INSERT INTO weather_day (loc, day, tmax, tmin, precip, code, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(loc, day) DO UPDATE SET tmax=excluded.tmax, tmin=excluded.tmin, precip=excluded.precip, code=excluded.code, fetched_at=excluded.fetched_at')
-      .bind(key, r.day, r.tmax, r.tmin, r.precip, r.code, at).run();
-  }
+  const stmts = rows.map((r) => db.prepare('INSERT INTO weather_day (loc, day, tmax, tmin, precip, code, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(loc, day) DO UPDATE SET tmax=excluded.tmax, tmin=excluded.tmin, precip=excluded.precip, code=excluded.code, fetched_at=excluded.fetched_at')
+    .bind(key, r.day, r.tmax, r.tmin, r.precip, r.code, at));
+  for (let i = 0; i < stmts.length; i += 100) await db.batch(stmts.slice(i, i + 100));
 }
 
 // 이 위치의 이번 창(오전/오후)에 아직 안 가져왔으면 한 번 가져온다. 실패는 창마다 3번까지만 다시 해 본다.
@@ -79,10 +79,11 @@ export async function ensureWeather(env, loc, { now = new Date(), fetcher = env.
   if (row && (row.ok === 1 || row.tries >= 3)) return { fetched: false, ok: row.ok === 1 };
   const at = nowIso(now.getTime());
   const rows = await fetchWeather(loc, fetcher);
+  let saved = false;
+  if (rows) { try { await saveDays(db, loc, rows, at); saved = true; } catch { saved = false; } }
   await db.prepare('INSERT INTO weather_fetch (loc, slot, at, ok, tries) VALUES (?, ?, ?, ?, 1) ON CONFLICT(loc, slot) DO UPDATE SET at=excluded.at, ok=excluded.ok, tries=weather_fetch.tries + 1')
-    .bind(key, id, at, rows ? 1 : 0).run();
-  if (rows) await saveDays(db, loc, rows, at);
-  return { fetched: true, ok: Boolean(rows) };
+    .bind(key, id, at, saved ? 1 : 0).run();
+  return { fetched: true, ok: saved };
 }
 
 // 10분 cron: 살아 있는 가게들의 위치를 모아, 창마다 위치당 한 번만

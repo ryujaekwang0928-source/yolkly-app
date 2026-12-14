@@ -113,7 +113,12 @@ test('하루 2번만: 같은 창(오전/오후)에서는 다시 안 가져오고
   assert.equal((await ensureWeather(env, LEIPZIG, { now: am2, fetcher: f })).fetched, false);
   assert.equal((await ensureWeather(env, LEIPZIG, { now: pm, fetcher: f })).fetched, true);
   assert.equal(n, 2);
-  assert.ok((await env.DB.prepare('SELECT COUNT(*) AS n FROM weather_day').first()).n >= 37);
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM weather_day').first()).n, 37); // 37일 모두 (한 묶음으로 저장)
+  // 저장은 D1 batch 한 번 — 날마다 따로 쿼리하지 않는다 (Worker 요청 수 한도)
+  let calls = 0;
+  const counting = { ...env.DB, prepare: (q) => { if (/weather_day/.test(q)) calls += 1; return env.DB.prepare(q); }, batch: async (l) => { calls -= l.length - 1; return env.DB.batch(l); } };
+  await ensureWeather({ DB: counting }, LEIPZIG, { now: new Date(`${dayOff(2)}T07:00:00Z`), fetcher: f });
+  assert.equal(calls, 1);
   // 내일 오전 창: API가 죽어 있으면 3번 시도 후 멈춤
   let bad = 0;
   const down = async () => { bad += 1; throw new Error('down'); };
