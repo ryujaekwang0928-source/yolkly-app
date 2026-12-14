@@ -1499,3 +1499,15 @@ html.fl3-lock,html.fl3-lock body{overflow:hidden;overscroll-behavior:none}
 .ml-log li{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .ml-rot{border:1.5px solid var(--amber);border-radius:12px;padding:8px 12px;margin-top:6px}
 .ml-badge{display:inline-block;background:color-mix(in srgb,#3b82f6 14%,var(--bg));border-radius:999px;padding:1px 8px;font-weight:600}
+
+/* 손익분기 방어선 */
+.bep-head{margin:4px 0 8px;font-size:16px}
+.bep-bar{height:14px;border-radius:999px;background:var(--line);overflow:hidden}
+.bep-bar span{display:block;height:100%;border-radius:999px;background:var(--amber);transition:width .4s}
+.bep-ok .bep-bar span{background:#16a34a}
+.bep-bad .bep-bar span{background:#dc2626}
+.bep-nums{margin:6px 0 2px}
+.bep-parts{margin:6px 0;padding-left:18px;display:grid;gap:3px}
+.bep-miss{border-top:1px dashed var(--line);margin-top:8px;padding-top:6px}
+.bep-miss ul{margin:4px 0;padding-left:18px}
+.bt-card .bep-card{border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:8px 0}

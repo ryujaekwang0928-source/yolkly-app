@@ -85,12 +85,13 @@ export function laborSettingsHtml(ctx) {
   const s = ctx.state;
   const R = laborRules(s, ctx.today);
   const o = s.settings.labor || {};
-  const mj = (s.team || []).filter((m) => m.minijob);
+  const mj = (s.team || []).filter((m) => m.role !== 'owner'); // 직원 모두 (미니잡 상한 + 손익분기 인건비)
   const f = (k, label, step, unit, val) => `<label class="field fl3-num"><span>${label}</span><input class="in" type="number" inputmode="decimal" step="${step}" data-labor="${k}" value="${typeof o[k] === 'number' ? o[k] : ''}" placeholder="${val}"><i>${unit}</i></label>`;
-  return `<details class="band cv-law"><summary class="tb-h">근로시간·미니잡 기준 <span class="muted small">${R.lawYear}년 값 · 확인 ${esc(LAW.checkedAt)}</span></summary>
+  return `<details class="band cv-law" id="labor-settings"${ctx.ui.laborOpen ? ' open' : ''}><summary class="tb-h">근로시간·시급·인건비 기준 <span class="muted small">${R.lawYear}년 값 · 확인 ${esc(LAW.checkedAt)}</span></summary>
     <p class="small">대타 후보를 거를 때 쓰는 기준이에요. 비워 두면 ${R.lawYear}년 기본값을 써요. 앱은 법을 판단하지 않고, 넘을 것 같은 사람을 미리 보여 줄 뿐이에요.</p>
-    <div class="fl3-dims">${f('restH', '근무 사이 휴식', '0.5', '시간', R.restH)}${f('dayMaxH', '하루 최대', '0.5', '시간', R.dayMaxH)}${f('minijobEur', '미니잡 월 상한', '1', '€', R.minijobEur)}${f('wageEur', '기본 시급', '0.01', '€/시간', R.wageEur)}</div>
-    ${mj.length ? `<p class="ap-k">미니잡 직원 시급 <span class="muted small">(상한 계산에만 · 비우면 기본 시급)</span></p><div class="fl3-dims">${mj.map((m) => `<label class="field fl3-num"><span>${esc(m.name)}</span><input class="in" type="number" inputmode="decimal" step="0.01" data-wage="${esc(m.id)}" value="${typeof m.wageEur === 'number' ? m.wageEur : ''}" placeholder="${R.wageEur}"><i>€/시간</i></label>`).join('')}</div>` : ''}
+    <div class="fl3-dims">${f('restH', '근무 사이 휴식', '0.5', '시간', R.restH)}${f('dayMaxH', '하루 최대', '0.5', '시간', R.dayMaxH)}${f('minijobEur', '미니잡 월 상한', '1', '€', R.minijobEur)}${f('wageEur', '기본 시급', '0.01', '€/시간', R.wageEur)}${f('costFactor', '인건비 계수', '0.01', '× 시급', 1)}</div>
+    <p class="small muted">인건비 계수: 시급에 곱해 사장이 실제로 내는 돈을 셈해요 (사장 부담 사회보험·Minijob 부담금 등). 예: 일반 직원 약 1,2 · 미니잡 약 1,3. 정확한 값은 세무사에게 확인하세요. 손익분기 방어선에만 써요.</p>
+    ${mj.length ? `<p class="ap-k">직원 시급 <span class="muted small">(미니잡 상한·손익분기 인건비 계산 · 비우면 기본 시급)</span></p><div class="fl3-dims">${mj.map((m) => `<label class="field fl3-num"><span>${esc(m.name)}</span><input class="in" type="number" inputmode="decimal" step="0.01" data-wage="${esc(m.id)}" value="${typeof m.wageEur === 'number' ? m.wageEur : ''}" placeholder="${R.wageEur}"><i>€/시간</i></label>`).join('')}</div>` : ''}
     <p class="small muted">음식점은 근무 사이 휴식을 1시간 줄일 수 있지만, 한 달(4주) 안에 다른 휴식을 12시간 이상으로 늘려 메워야 해요(ArbZG §5(2)). 그렇게 운영할 때만 10시간으로 바꾸세요. 미니잡은 예상 못 한 초과가 해마다 정해진 횟수까지 허용되는 경우가 있으니, 애매하면 세무사·Minijob-Zentrale에 확인하세요.</p>
     <ul class="small cv-src">${LAW.sources.map((x) => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title)}</a></li>`).join('')}</ul>
     <div class="row-actions"><button type="button" class="btn small primary" data-act="labor-save">저장</button><button type="button" class="btn small ghost" data-act="labor-reset">기본값으로</button></div></details>`;

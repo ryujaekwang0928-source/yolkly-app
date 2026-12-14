@@ -159,7 +159,8 @@ export function normalize(raw) {
   s.floorMap = normalizeFloorMap(raw.floorMap, s.settings.businessPreset, s.profile.kind);
   // 근로시간·미니잡 기준을 가게가 바꾼 값 (없으면 shifts/plan.js LAW 의 그해 값). 사장만 본다.
   const lb = st.labor && typeof st.labor === 'object' ? st.labor : {};
-  const LB = { restH: [9, 12], dayMaxH: [6, 12], wageEur: [10, 60], minijobEur: [300, 1500] };
+  // costFactor: 시급 × 계수 = 사장이 실제로 내는 인건비 (사장 부담 사회보험 등). 손익분기 방어선에만 쓴다.
+  const LB = { restH: [9, 12], dayMaxH: [6, 12], wageEur: [10, 60], minijobEur: [300, 1500], costFactor: [1, 1.6] };
   s.settings.labor = Object.fromEntries(Object.entries(LB).filter(([k, [a, b]]) => typeof lb[k] === 'number' && lb[k] >= a && lb[k] <= b).map(([k]) => [k, Math.round(lb[k] * 100) / 100]));
   s.settings.placeSeen = st.placeSeen === true;
   s.settings.holSeen = Array.isArray(st.holSeen) ? st.holSeen.filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(-20) : [];

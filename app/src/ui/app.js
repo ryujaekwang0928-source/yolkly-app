@@ -54,6 +54,7 @@ import { compressPhoto, startRecording, canRecord } from './capture.js';
 import { floorView, mountFloor, floorEntry } from './views/floor.js';
 import { coverStaffHtml } from './views/cover.js';
 import { mailDraftReady } from './views/mail.js';
+import { bepCard } from './views/countdown.js';
 import { openCover, respondCover, approveCover, closeCover } from '../shifts/plan.js';
 import { floorStatus } from '../floor/model.js';
 import { captureBar, lastHeard, heardSummary } from './views/capture.js';
@@ -448,7 +449,8 @@ function nowBody() {
   loadAcks();
   const me = activeMember(state);
   const cover = me.role !== 'owner' ? coverStaffHtml(ctx, me.id) : ''; // 긴급 대타 요청은 맨 위 (이름·사유 없이 시간과 두 버튼)
-  return cover + batonCards(ctx) + blockNow(ctx) + (state.floorMap ? floorEntry(ctx, floorStatus(state, ctx.today).counts) : '') + nowView(ctx) + captureBar(ctx);
+  const bep = isOwnerHere() ? bepCard(ctx) : ''; // 손익분기 방어선: 사장만 (피크에는 위에서 이미 접힘)
+  return cover + batonCards(ctx) + blockNow(ctx) + bep + (state.floorMap ? floorEntry(ctx, floorStatus(state, ctx.today).counts) : '') + nowView(ctx) + captureBar(ctx);
 }
 // 바통 카드 '확인'은 이 기기에만 남긴다 (누가 읽었는지를 가게에 모으지 않는다 — 기록을 평가에 쓰지 않는다)
 const ackKey = () => `yk-ack:${(ui.web && ui.web.shopId) || 'local'}`;
@@ -1469,6 +1471,19 @@ document.body.addEventListener('click', async (e) => {
       const team = state.team.map((m) => { if (!(m.id in wages)) return m; const { wageEur, ...rest } = m; return wages[m.id] === undefined ? rest : { ...rest, wageEur: wages[m.id] }; });
       ctx.commit(withLog({ ...state, team, settings: { ...state.settings, labor } }, reset ? '근로시간·미니잡 기준을 기본값으로' : '근로시간·미니잡 기준 바꿈', who()));
       return toast(reset ? '기본값으로 돌렸어요.' : '저장했어요. 범위를 벗어난 값은 저장되지 않아요.');
+    }
+    // ── 손익분기 방어선: 빠진 입력 1탭 이동 ──
+    case 'bep-fix': {
+      if (!isOwnerHere()) return;
+      const to = t.dataset.to;
+      if (to === 'fixed') { openKeys.add('fixed'); openKeys.delete('closed:fixed'); location.hash = '#cost'; }
+      else if (to === 'menus') location.hash = '#cost';
+      else if (to === 'labor') { ui.laborOpen = true; location.hash = '#shifts'; }
+      else if (to === 'shifts') location.hash = '#shifts';
+      else if (to === 'closing') location.hash = '#stock';
+      render();
+      if (to === 'labor') setTimeout(() => { const el = document.getElementById('labor-settings'); if (el) el.scrollIntoView({ block: 'start' }); }, 60);
+      return;
     }
     // ── 증빙 이메일 수신함 ──
     case 'mail-copy': {
