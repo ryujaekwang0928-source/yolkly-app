@@ -377,8 +377,11 @@ function nowOne(ctx, items) {
 function trendsCard(ctx) {
   const t = ctx.ui.trends;
   if (!isOwner(ctx.state) || !t || !t.month || (ctx.state.settings.trendsSeen || '') >= t.month) return '';
-  const first = (t.items || [])[0];
-  return `<section class="band"><a class="tile-link" href="#trends"><p class="ap-k">가게 신문 · ${esc(t.month)}</p><h2 class="tb-h">${esc(first ? first.title : '이달의 트렌드')}</h2><p class="muted small">우리 가게에 맞는 기사 ${(t.items || []).length}개 · 읽기 ›</p></a></section>`;
+  // 이달 호: 우리 업종 지면이 있으면 그 헤드라인, 없으면 공통 지면 (기사 수 = 우리 업종 + 공통)
+  const mine = (t.cats || {})[ctx.state.profile.category] || null;
+  const head = (mine && mine.headline) || (t.common && t.common.headline) || '이달의 트렌드';
+  const n = ((mine && mine.items) || []).length + ((t.common && t.common.items) || []).length;
+  return `<section class="band"><a class="tile-link" href="#trends"><p class="ap-k">가게 신문 · ${esc(t.month)}</p><h2 class="tb-h">${esc(head)}</h2><p class="muted small">우리 가게에 맞는 기사 ${n}개 · 읽기 ›</p></a></section>`;
 }
 
 function receiptCard(ctx) {

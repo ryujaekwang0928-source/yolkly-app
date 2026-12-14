@@ -371,3 +371,13 @@ test('사람 모형: 익명 역할만 (이름·직원 연결 칸 없음) · 12�
   // 지도 30KB 상한 안 (모형·재료 포함 꽉 채워도)
   assert.ok(floorBytes(fm) <= LIMITS.bytes);
 });
+
+test('가게 신문 홈 카드: 우리 업종 헤드라인과 기사 수 (업종 + 공통)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const js = readFileSync(new URL('../src/ui/views/v6.js', import.meta.url), 'utf8');
+  assert.match(js, /\(t\.cats \|\| \{\}\)\[ctx\.state\.profile\.category\]/);
+  assert.ok(!/\(t\.items \|\| \[\]\)/.test(js), '없는 t.items를 읽지 않는다');
+  const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8');
+  assert.match(app, /\/api\/shared\?path=/); // 웹앱도 공유 자료를 읽는다
+  assert.match(app, /loadTrends\(shared\);\n  loadAuthorities\(shared\);\n  loadRuleUpdates\(shared\);/);
+});
