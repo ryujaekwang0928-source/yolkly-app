@@ -1443,9 +1443,6 @@ ul.hol{list-style:none;margin:0;padding:0}ul.hol li{padding:4px 0;font-size:14px
 .fl3-st{list-style:none;padding:0;margin:4px 0 8px;display:grid;gap:4px}
 .fl3-st .bad{color:var(--red);font-weight:600}.fl3-st .ok{color:var(--green)}
 .fl3-guide{margin:4px 0 8px;padding-left:20px}
-.fl3-entry{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--ink)}
-.fl3-entry>span:nth-child(2){display:flex;flex-direction:column;flex:1}
-.fl3-entry .ico{width:28px;height:28px}
 .bt-layout{display:flex;gap:8px;align-items:flex-start;background:var(--warn);border-radius:12px;padding:8px 10px;margin:6px 0}
 .bt-layout .ico{flex:none;width:20px;height:20px}
 
@@ -1545,3 +1542,84 @@ html.fl3-lock,html.fl3-lock body{overflow:hidden;overscroll-behavior:none}
 @media (max-width:360px){.day-t{width:36px}.day{gap:8px}}
 .day-miss-btn{font:inherit;font-size:12px;font-weight:700;color:var(--ink);background:var(--line);border:0;border-radius:999px;padding:4px 10px;min-height:32px;margin-left:4px;cursor:pointer}
 .day.past .day-b{padding-top:2px;padding-bottom:2px}
+
+/* 남기기 시트 안의 찍기·말하기 (홈에 떠 있던 큰 막대 대신) */
+.zt-bar.in-sheet{position:static;margin:0 0 4px;padding:0;border:0;background:none;box-shadow:none;backdrop-filter:none}
+.zt-bar.in-sheet .zt-btn{min-height:72px;font-size:17px;flex-direction:column;gap:6px}
+.cap-or{margin:4px 0 0;text-align:center}
+.zt-strip{margin:12px max(4vw,16px) 0;padding:8px 12px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-size:13px}
+
+/* ── 카드 언어 하나로: 아낀 시간 · 접는 카드 · 설정 카드 · 스위치 줄 ── */
+.sv-card,.set-card,.fold-card{background:var(--surface);border:1px solid var(--line);border-radius:18px}
+.sv-card{padding:16px 18px;display:flex;flex-direction:column;gap:10px}
+.sv-k{margin:0;font-size:12px;font-weight:700;color:var(--soft)}
+.sv-big{margin:0;font-size:18px;line-height:1.35;font-weight:600}
+.sv-big b{font-size:30px;font-weight:800;letter-spacing:-.01em}
+.sv-top{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.sv-top li{display:grid;grid-template-columns:32px 1fr auto;align-items:center;gap:10px;font-size:14px}
+.sv-ic{width:32px;height:32px;border-radius:10px;background:var(--bg);display:grid;place-items:center}.sv-ic svg{width:18px;height:18px}
+.sv-table{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:8px}
+.sv-table li{display:grid;grid-template-columns:1fr auto auto;gap:2px 10px;font-size:13px}
+.sv-calc{color:var(--soft);font-variant-numeric:tabular-nums}
+.sv-basis{grid-column:1/-1;font-size:12px;color:var(--soft)}
+.fold-card{border-top:1px solid var(--line)}
+.fold-card:last-of-type{border-bottom:1px solid var(--line)}
+.fold-card>summary{padding:12px 16px;min-height:64px;gap:12px}
+.fold-card>.acc-body{padding:0 16px 16px}
+.fold-card .hp-card{border:0;padding:0;background:none}
+.fc-ic{width:40px;height:40px;flex:none;border-radius:12px;background:var(--bg);display:grid;place-items:center}.fc-ic svg{width:22px;height:22px}
+.fc-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.fc-t b{font-size:16px}
+.fc-s{font-size:13px;font-weight:400;color:var(--soft);line-height:1.4}
+.set-card{padding:6px 16px}
+.set-h{margin:0;padding:12px 0 6px;font-size:16px;display:flex;align-items:center;gap:8px}.set-h svg{width:20px;height:20px}
+.set-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;padding:8px 0;border-top:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:600}
+.set-row .ar-go{font-size:20px;color:var(--soft)}
+.lang-row{flex-wrap:wrap}.lang-row .fc-s{flex:1 1 180px}
+.set-danger{display:flex;flex-wrap:wrap;gap:8px;padding:12px 0 14px;border-top:1px solid var(--line)}
+.set-danger .inv{flex:1 1 100%}
+.sw-row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:60px;padding:10px 0;border-top:1px solid var(--line);cursor:pointer}
+.sw-row.off{cursor:default}.sw-row.off .sw{opacity:.45}
+.sw-txt{display:flex;flex-direction:column;gap:2px;min-width:0}.sw-txt b{font-size:15px}
+.sw-row .sw{width:52px;height:32px}
+.sw-row .sw span{border-radius:16px}
+.sw-row .sw span::after{width:26px;height:26px}
+.sw-row .sw input:checked + span::after{transform:translateX(20px)}
+/* 기록 탭: 접히는 영역 카드 (손익분기) */
+.area-fold{border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+.area-fold>summary{display:grid;grid-template-columns:auto auto 1fr auto;grid-template-areas:"i n s g" "i w w g" "b b b b";align-items:center;gap:4px 10px;padding:12px 14px;min-height:60px}
+.area-fold>summary>.chev{grid-area:g}
+.area-fold>.acc-body{padding:0 14px 14px}
+.bep-mini{grid-area:b;height:6px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:6px}
+.bep-mini i{display:block;height:100%;background:var(--amber);border-radius:99px}
+.bep-card.bare{padding:0}
+.sv-chip{margin-left:auto;font-size:12px;font-weight:600;color:var(--ink);text-decoration:none;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 10px;white-space:nowrap;transition:background .3s}
+.sv-chip b{font-weight:800}.sv-chip i{font-style:normal;font-weight:800;color:#00733F}
+.sv-chip.bump{background:color-mix(in srgb,#16a34a 14%,var(--surface))}
+.day-date{flex-wrap:wrap}
+/* 간격: 붙어 있는 카드 묶음 사이는 한 번만 (20px + 20px = 40px 이 되던 것) */
+.shell.v6 main>.band+.band,.shell.v6 main>.band+section.band{padding-top:0}
+.shell.v6 main>.day-list+.band{padding-top:4px}
+.area-fold .stag{grid-area:s;justify-self:start}.area-fold .ar-n{grid-area:n}
+/* ── 간격·터치 점검 (자동 검사로 찾은 것) ── */
+/* "!" 설명 버튼: 보이는 원은 24px 그대로, 누르는 자리는 44px. 안쪽 여백 때문에 "!"가 잘리던 것 */
+.bang{padding:0}
+.bang::after{content:"";position:absolute;inset:-10px}
+/* 넘김 점: 점은 작게, 누르는 자리는 크게 */
+.dot{width:32px;height:44px}
+.dot::before{content:"";position:absolute}
+/* 글자 링크 버튼도 손가락 크기 */
+button.link{min-height:44px;padding:4px 8px}
+/* 좁은 화면(폴더블 바깥 화면 320px)에서 두 칸 고르기 글자가 잘리지 않게 */
+.seg>button{white-space:normal;line-height:1.25;min-height:44px}
+.seg{max-width:100%}.seg>button{flex:1 1 auto;padding:6px 12px}
+/* 좁은 화면(폴더블 바깥 화면 ~360px 이하): 알약은 아이콘을 빼고 글자에 자리를 준다 */
+@media (max-width:380px){
+  .pill{grid-template-columns:1fr;padding:8px;min-height:58px}
+  .pl-ic{display:none}
+  .pl-n{font-size:13px}
+  .pl-t{font-size:11.5px}
+  .day-head{padding-left:12px;padding-right:12px}
+  .day-list{padding-left:12px;padding-right:12px}
+  .day.now>.day-b>.band{padding:10px 12px}
+}

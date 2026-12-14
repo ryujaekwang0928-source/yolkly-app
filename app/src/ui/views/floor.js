@@ -812,5 +812,6 @@ export function floorEntry(ctx, counts) {
     counts.stock ? `🟡 ${T(`재고 ${counts.stock}`, `Bestand ${counts.stock}`)}` : '',
     counts.pins ? `📌 ${counts.pins}` : '',
   ].filter(Boolean);
-  return `<a class="fl3-entry band" href="#floor">${icon('h_floor')}<span><b>${T('3D 가게 지도', '3D-Karte')}</b><span class="small muted">${esc(bits.join(' · ') || T('설비·배치·동선', 'Geräte · Aufstellung · Laufwege'))}</span></span><span class="ar-go">›</span></a>`;
+  // 다른 영역 카드와 같은 모양
+  return `<section class="band"><ul class="areas"><li><a class="area fl3-entry" href="#floor"><span class="ar-ic">${icon('h_floor')}</span><span class="ar-n">${T('3D 가게 지도', '3D-Karte')}</span><span class="ar-why">${esc(bits.join(' · ') || T('설비·배치·동선', 'Geräte · Aufstellung · Laufwege'))}</span><span class="ar-go" aria-hidden="true">›</span></a></li></ul></section>`;
 }

@@ -34,3 +34,22 @@ test('이번 주 영수증: 이번 주 것만 세고, 계산식대로 분을 더
   assert.equal(N.weeklyReceipt(t, '2026-12-10').answer, 30);
   assert.deepEqual(Object.keys(t.settings.receipt), ['2026-12-07']);
 });
+
+test('이번 주 아낀 시간: 앱 안에서 끝낸 일만 · 보수적 분 × 건수 · 묻지 않는다', () => {
+  const s = emptyState();
+  s.hygiene = [{ at: '2026-12-08T08:00:00Z' }, { at: '2026-12-01T08:00:00Z' }]; // 이번 주 1
+  s.shifts = [{ id: 'a', start: '2026-12-08T08:00:00Z', end: '2026-12-08T14:00:00Z' }, { id: 'b', start: '2026-12-09T08:00:00Z', end: '' }]; // 끝난 근무 1
+  s.swaps = [{ id: 'w', status: 'approved', decidedAt: '2026-12-09T11:00:00Z' }];
+  s.coverRequests = [{ id: 'cv', status: 'approved', closedAt: '2026-12-09T12:00:00Z' }, { id: 'cv2', status: 'open', createdAt: '2026-12-09T12:00:00Z' }];
+  s.orders = { ing1: '2026-12-09', ing2: '2026-11-30' };
+  s.ingredients = [{ id: 'i', purchases: [{ id: 'p1', date: '2026-12-08', source: 'receipt' }, { id: 'p2', date: '2026-12-09', source: 'receipt', stornoOf: 'p1' }, { id: 'p3', date: '2026-12-09', source: 'estimate' }] }];
+  const r = N.timeSaved(s, '2026-12-10');
+  const by = Object.fromEntries(r.items.map((x) => [x.key, x.count]));
+  assert.deepEqual(by, { temps: 1, clock: 1, swaps: 1, cover: 1, orders: 1, buys: 1 });
+  assert.equal(r.minutes, 1 + 1 + 10 + 20 + 5 + 2);
+  assert.equal(r.items[0].key, 'cover'); // 많이 아낀 순
+  assert.ok(r.items.every((x) => x.basis.length > 5)); // 근거 문장
+  assert.equal(N.hoursMin(490), '8시간 10분');
+  assert.equal(N.hoursMin(60), '1시간');
+  assert.equal(N.timeSaved(emptyState(), '2026-12-10').minutes, 0);
+});

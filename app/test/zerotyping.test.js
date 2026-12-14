@@ -139,10 +139,26 @@ test('찍기·말하기 버튼: 서버가 쓸 수 있다고 한 것만 보인다
   assert.equal(captureBar({ ui: { ...base, caps: null } }), '');
   assert.equal(captureBar({ ui: { caps: { photo: true, voice: true } } }), ''); // 웹앱(로그인) 아닐 때
   const both = captureBar({ ui: { ...base, caps: { photo: true, voice: true } } });
-  assert.match(both, /id="cap-file"/);
+  assert.match(both, /id="zt-file"/); // 남기기 시트의 글·사진 입력(cap-file)과 id가 겹치면 서버 접수로 가지 않는다
   assert.match(both, /data-act="cap-voice"/);
   const voiceOnly = captureBar({ ui: { ...base, caps: { photo: false, voice: true } } });
-  assert.doesNotMatch(voiceOnly, /cap-file/);
+  assert.doesNotMatch(voiceOnly, /zt-file/);
   assert.equal(captureBar({ ui: { ...base, canRecord: false, caps: { photo: false, voice: true } } }), ''); // 녹음 못 하는 기기
   assert.match(captureBar({ ui: { ...base, rec: {}, caps: { photo: true, voice: true } } }), /듣는 중/);
+});
+
+test('[남기기] 시트 하나로: 시트 맨 위에 찍기·말하기, 같은 id의 사진 입력이 둘이 되지 않는다', async () => {
+  const { captureBar } = await import('../src/ui/views/capture.js');
+  const { captureSheetHtml } = await import('../src/ui/views/inbox.js');
+  const { emptyState, normalize } = await import('../src/store/schema.js');
+  const ui = { web: { role: 'owner', shopId: 's' }, caps: { photo: true, voice: true }, canRecord: true, sheet: { kind: 'cap', text: '' } };
+  const ctx = { state: normalize(emptyState()), ui, today: '2026-12-18', aiImages: true };
+  const html = captureSheetHtml({ ...ctx, captureTop: captureBar(ctx, { inSheet: true }) });
+  assert.match(html, /zt-bar in-sheet/);
+  assert.equal((html.match(/id="zt-file"/g) || []).length, 1);
+  assert.equal((html.match(/id="cap-file"/g) || []).length, 0); // 서버 접수가 있으면 예전 사진 버튼은 숨김
+  assert.match(html, /또는 글로 적기/);
+  // 서버 접수가 없는 화면(로컬 모드)은 예전 글·사진 입력 그대로
+  const local = captureSheetHtml({ ...ctx, ui: { ...ui, web: null }, captureTop: '' });
+  assert.equal((local.match(/id="cap-file"/g) || []).length, 1);
 });

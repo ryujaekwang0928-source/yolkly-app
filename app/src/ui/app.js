@@ -57,7 +57,7 @@ import { mailDraftReady } from './views/mail.js';
 import { timelineView } from './views/timeline.js';
 import { openCover, respondCover, approveCover, closeCover } from '../shifts/plan.js';
 import { floorStatus } from '../floor/model.js';
-import { captureBar, lastHeard, heardSummary } from './views/capture.js';
+import { captureBar, lastHeard, heardSummary, heardStrip } from './views/capture.js';
 import { blockNow, blocksView, currentBlock } from './views/blocks.js';
 import { checkItem, buildPreset, PRESET_LABEL } from '../rhythm/blocks.js';
 import { batonCards } from './views/baton.js';
@@ -88,7 +88,7 @@ import { initLang, setLang, T } from './i18n.js';
 import { marketingView, marketingHomeTile } from './views/marketing.js';
 import { aiButton, aiSheetHtml, navHtml, nowView, approveView, recordsView, shopView, meView, dutyView, approvalCount, tabOf, isOwner as v6Owner, OWNER_TABS, STAFF_TABS, PARENT, tabLabel } from './views/v6.js';
 import * as PP from '../advisor/photos.js';
-import { weeklyReceipt, peaksOf } from '../now/now.js';
+import { weeklyReceipt, peaksOf, timeSaved } from '../now/now.js';
 import { sampleData } from '../store/sample.js';
 import { REASON_TEXT } from '../core/units.js';
 import { receiptPrompt, draftFromExtraction, manualDraft, emptyLine, applyDraft, lineProblems } from '../intake/receipt.js';
@@ -444,10 +444,14 @@ let renderQueued = false;
 // '지금' = 오늘 한 장 (하루 타임라인, 시안 A). 피크에는 다른 칸이 접히고 [남기기]만 커진다. 집 모드는 예전 화면.
 function nowBody() {
   loadAcks();
-  if (state.profile.kind === 'home') return nowView(ctx) + captureBar(ctx);
+  // 아낀 시간이 늘었으면 머리말 칩에 +n분을 잠깐 (다시 그려질 때 사라짐)
+  const sv = timeSaved(state, ctx.today).minutes;
+  if (ui.savedPrev !== undefined && sv > ui.savedPrev) { ui.savedBump = sv - ui.savedPrev; clearTimeout(ui.savedT); ui.savedT = setTimeout(() => { ui.savedBump = 0; if ((location.hash || '#now') === '#now') render(); }, 2600); }
+  ui.savedPrev = sv;
+  if (state.profile.kind === 'home') return heardStrip(ctx) + nowView(ctx);
   const b = currentBlock(ctx);
   const peak = Boolean(b && b.mode === 'peak' && ui.peakOpen !== b.id);
-  return timelineView(ctx) + captureBar(ctx, peak ? { big: true } : undefined);
+  return heardStrip(ctx) + timelineView(ctx) + (peak ? captureBar(ctx, { big: true }) : '');
 }
 // 바통 카드 '확인'은 이 기기에만 남긴다 (누가 읽었는지를 가게에 모으지 않는다 — 기록을 평가에 쓰지 않는다)
 const ackKey = () => `yk-ack:${(ui.web && ui.web.shopId) || 'local'}`;
@@ -542,7 +546,7 @@ function renderSheet() {
   const k = fkey(document.activeElement);
   const scroller = sheetRoot.querySelector('.sheet-b');
   const sTop = scroller ? scroller.scrollTop : 0;
-  sheetRoot.innerHTML = d.kind === 'ai' ? aiSheetHtml(ctx) : d.kind === 'ritual' ? ritualSheetHtml(ctx) : d.kind === 'cap' ? captureSheetHtml(ctx) : d.kind === 'menu' ? menuEditorHtml(ctx, d) : d.kind === 'props' ? propsSheetHtml(ctx, advisorModel(ctx)) : ingEditorHtml(ctx, d);
+  sheetRoot.innerHTML = d.kind === 'ai' ? aiSheetHtml(ctx) : d.kind === 'ritual' ? ritualSheetHtml(ctx) : d.kind === 'cap' ? captureSheetHtml({ ...ctx, captureTop: captureBar(ctx, { inSheet: true }) }) : d.kind === 'menu' ? menuEditorHtml(ctx, d) : d.kind === 'props' ? propsSheetHtml(ctx, advisorModel(ctx)) : ingEditorHtml(ctx, d);
   wireCarousels(sheetRoot);
   document.body.classList.add('locked');
   const sb = sheetRoot.querySelector('.sheet-b');
@@ -722,7 +726,7 @@ function watchCapture() {
 const capDone = () => (ui.web && ui.web.role === 'owner' ? '접수 완료! 정리되면 승인 탭에 올라와요.' : T('접수 완료! 사장님께 정리돼서 가요.', 'Angenommen! Geht sortiert an die Leitung.'));
 async function capturePhoto(file) {
   if (!ui.web || ui.capBusy) return;
-  ui.capBusy = true; render();
+  ui.capBusy = true; capRender();
   try {
     const img = await compressPhoto(file); // 1400px · 흑백 대비 · 250KB 이하
     const r = await sendCapture(ui.web.shopId, { kind: 'photo', image: { ...img, name: `beleg-${ctx.today}.jpg` } });
@@ -730,12 +734,14 @@ async function capturePhoto(file) {
     if (r.accepted) watchCapture();
   } catch (e) {
     toast(e && e.code === 'too-big' ? '사진이 너무 커요. 조금 떨어져서 다시 찍어 주세요.' : '사진을 읽지 못했어요. 다시 찍어 주세요.');
-  } finally { ui.capBusy = false; render(); }
+  } finally { ui.capBusy = false; if (ui.sheet && ui.sheet.kind === 'cap') ui.sheet = null; capRender(); }
 }
+// 찍기·말하기 상태가 바뀌면 홈과 [남기기] 시트를 함께 다시 그린다
+function capRender() { render(); if (ui.sheet && ui.sheet.kind === 'cap') renderSheet(); else if (!ui.sheet) renderSheet(); }
 async function captureVoice() {
   if (!ui.web) return;
   if (ui.rec) {
-    const rec = ui.rec; ui.rec = null; render();
+    const rec = ui.rec; ui.rec = null; if (ui.sheet && ui.sheet.kind === 'cap') ui.sheet = null; capRender();
     try {
       const a = await rec.stop();
       if (a.ms < 800 || !a.data) { toast('너무 짧아요. 버튼을 누르고 말한 뒤 끝내기를 눌러 주세요.'); return; }
@@ -748,8 +754,8 @@ async function captureVoice() {
   }
   try {
     ui.rec = await startRecording({ onAutoStop: () => { if (ui.rec) captureVoice(); } });
-    render();
-  } catch { ui.rec = null; toast('마이크를 쓸 수 없어요. 휴대폰 설정에서 이 앱의 마이크를 허용해 주세요.'); render(); }
+    capRender();
+  } catch { ui.rec = null; toast('마이크를 쓸 수 없어요. 휴대폰 설정에서 이 앱의 마이크를 허용해 주세요.'); capRender(); }
 }
 
 // ── 전자 인보이스(XRechnung·ZUGFeRD): AI 없이 파일 그대로 읽고, 원본은 서버에 10년 보관 ──
@@ -2001,7 +2007,8 @@ function onField(e, isChange) {
     if (isChange && t.files && t.files[0]) readReceipt(t.files[0]);
     return;
   }
-  if (t.id === 'cap-file') {
+  // [찍기] (서버 접수: 원본 보관 → 정리 → 승인 탭). 예전엔 cap-file 과 id가 같아 위의 AI 사진 읽기로 새고 있었다
+  if (t.id === 'zt-file') {
     if (isChange && t.files && t.files[0]) { const f = t.files[0]; t.value = ''; capturePhoto(f); }
     return;
   }

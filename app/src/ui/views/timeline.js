@@ -3,6 +3,7 @@
 // 기능마다 자기 시각에 붙는다: 오픈 = 바통·날씨·프렙 / 지금 = 할 것 1개·체크리스트 / 마감 = 바통·손익분기·내일 날씨.
 // 피크에는 다른 칸이 모두 접히고 [남기기]만 커진다. 계산은 모두 기존 엔진 그대로, 이 파일은 자리만 정한다.
 import { esc, koDate } from '../dom.js';
+import { timeSaved, hoursMin } from '../../now/now.js';
 import { T } from '../i18n.js';
 import { blocksFor, matchBlock, blockProgress, itemDone, toMin } from '../../rhythm/blocks.js';
 import { blockNow, nowMinutes } from './blocks.js';
@@ -73,6 +74,14 @@ function nowContent(ctx, b, { peak, owner, minutes }) {
   return `<section class="band">${nowOne(ctx, items, { skipRitual: true, blockPeak: true })}</section>${batonCards(ctx, minutes)}${b ? blockNow(ctx) : ''}${nextDecisions(items)}${briefCard(ctx)}`;
 }
 
+// 이번 주 아낀 시간 (사장): 앱에서 일을 끝낼 때마다 +n분이 잠깐 보인다
+function savedChip(ctx) {
+  const m = timeSaved(ctx.state, ctx.today).minutes;
+  if (!m) return '';
+  const bump = ctx.ui.savedBump || 0;
+  return `<a class="sv-chip${bump ? ' bump' : ''}" href="#shop" aria-label="${T(`이번 주 아낀 시간 ${hoursMin(m)}`, '')}">${T('이번 주', 'Woche')} <b>${esc(hoursMin(m))}</b> ${T('아낌', 'gespart')}${bump ? ` <i>+${bump}분</i>` : ''}</a>`;
+}
+
 export function timelineView(ctx, { minutes = ctx.ui.nowMin ?? nowMinutes() } = {}) {
   const s = ctx.state;
   const owner = isOwnerHere(ctx);
@@ -81,7 +90,7 @@ export function timelineView(ctx, { minutes = ctx.ui.nowMin ?? nowMinutes() } = 
   const peak = Boolean(cur && cur.block.mode === 'peak' && ctx.ui.peakOpen !== cur.block.id);
   const wx = weatherShort(ctx);
   const busy = ctx.ui.ibBusy ? `<div class="ib-busy" role="status"><span class="spin" aria-hidden="true"></span>${esc(ctx.ui.ibBusy.text)}<button class="btn small ghost" data-act="ib-stop">${T('그만', 'Stopp')}</button></div>` : '';
-  const head = `<header class="day-head"><div class="day-date"><h2>${esc(koDate(ctx.today, false))} ${esc(weekdayKo(ctx.today))}</h2></div>
+  const head = `<header class="day-head"><div class="day-date"><h2>${esc(koDate(ctx.today, false))} ${esc(weekdayKo(ctx.today))}</h2>${owner ? savedChip(ctx) : ''}</div>
     ${owner ? pills(ctx) : ''}${wx ? `<p class="day-wx">${esc(wx)}</p>` : ''}</header>`;
   // 직원 안내(휴일·작업 중 표시)는 지금 칸 안의 직원 화면이 이미 그린다
   // 지금 바로 할 안내만 위에, 며칠 뒤 공휴일 안내는 타임라인 아래에
