@@ -10,7 +10,8 @@ export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const PITCH = { min: 18, max: 88, top: 88, tilt: 52 };
 export const ZOOM = { min: 0.6, max: 3.2 };
 
-export function camera({ yaw = -28, pitch = PITCH.tilt, zoom = 1, w = 360, h = 300, room, pan = [0, 0] }) {
+// left·right: 지도가 보이는 가로 구간 (옆에 패널이 펼쳐지면 남은 곳의 가운데로)
+export function camera({ yaw = -28, pitch = PITCH.tilt, zoom = 1, w = 360, h = 300, room, pan = [0, 0], left = 0, right = w }) {
   const T = [room.width / 2 + pan[0], room.depth / 2 + pan[1], 0];
   const span = Math.hypot(room.width, room.depth);
   const z = clamp(zoom, ZOOM.min, ZOOM.max);
@@ -22,8 +23,9 @@ export function camera({ yaw = -28, pitch = PITCH.tilt, zoom = 1, w = 360, h = 3
   const r = norm(cross(f, [0, 0, 1]));
   const u = cross(r, f);
   // 방 전체가 화면에 들어오는 초점 거리
-  const focal = Math.min(w / (span * 0.62), h / (span * 0.5)) * span * 0.8; // 줌 1의 거리 기준 (줌은 카메라를 당긴다)
-  return { C, f, r, u, focal, cx: w / 2, cy: h / 2 + h * 0.04, w, h, yaw, pitch: clamp(pitch, PITCH.min, PITCH.max), zoom: z, dist };
+  const vw = Math.max(120, right - left);
+  const focal = Math.min(vw / (span * 0.62), h / (span * 0.5)) * span * 0.8; // 줌 1의 거리 기준 (줌은 카메라를 당긴다)
+  return { C, f, r, u, focal, cx: left + vw / 2, cy: h / 2 + h * 0.04, w, h, yaw, pitch: clamp(pitch, PITCH.min, PITCH.max), zoom: z, dist };
 }
 
 // 세계 점 → 화면 { x, y, z(깊이) }. 카메라 뒤면 null

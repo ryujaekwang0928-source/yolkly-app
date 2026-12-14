@@ -19,7 +19,7 @@ const BASE = { wall: [226, 229, 234], fridge: [205, 222, 238], freezer: [190, 21
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
 export function floorState(ui) {
-  if (!ui.floor) ui.floor = { yaw: -28, pitch: PITCH.tilt, zoom: 1.25, viewId: '', mode: 'view', draft: null, sel: '', drawing: null, notify: false, photo: null, sheetId: '', newName: '' };
+  if (!ui.floor) ui.floor = { yaw: -28, pitch: PITCH.tilt, zoom: 1.25, viewId: '', mode: 'view', draft: null, sel: '', drawing: null, notify: false, photo: null, sheetId: '', newName: '', full: false, tools: true, nativeFull: false };
   return ui.floor;
 }
 
@@ -31,6 +31,8 @@ export function floorView(ctx) {
       <canvas class="fl3-cv" style="touch-action:none" role="img" aria-label="${T('3D 가게 지도', '3D-Karte des Betriebs')}"></canvas>
       <div class="fl3-banner" data-fl-banner hidden></div>
       <div class="fl3-cam">
+        <button type="button" data-fl="full" aria-pressed="false" aria-label="${T('최대 화면', 'Vollbild')}"><span aria-hidden="true">⛶</span></button>
+        <button type="button" data-fl="tools" class="fl3-only-full" aria-pressed="true" aria-label="${T('도구 열고 닫기', 'Werkzeuge')}">${T('도구', 'Tools')}</button>
         <button type="button" data-fl="tilt" aria-label="${T('탑뷰와 입체 보기 바꾸기', 'Draufsicht / 3D')}">${T('탑뷰', '2D')}</button>
         <button type="button" data-fl="zoom" data-v="1" aria-label="${T('크게', 'Vergrößern')}">+</button>
         <button type="button" data-fl="zoom" data-v="-1" aria-label="${T('작게', 'Verkleinern')}">−</button>
@@ -106,7 +108,10 @@ export function mountFloor(root, api) {
       for (const key of Object.keys(tween.to)) st[key] = tween.from[key] + (tween.to[key] - tween.from[key]) * e;
       if (k >= 1) tween = null;
     }
-    cam = camera({ yaw: st.yaw, pitch: st.pitch, zoom: st.zoom, w, h, room: rm });
+    // 최대 화면에서 넓은 화면은 오른쪽에 도구 패널이 떠 있다: 가려지지 않는 곳의 가운데로
+    let right = w;
+    if (st.full && st.tools && w >= 760) { const pr = panel.getBoundingClientRect(); const cr = cv.getBoundingClientRect(); if (pr.width) right = Math.max(w * 0.4, pr.left - cr.left - 12); }
+    cam = camera({ yaw: st.yaw, pitch: st.pitch, zoom: st.zoom, w, h, room: rm, right });
     g.clearRect(0, 0, w, h);
     g.fillStyle = th.bg; g.fillRect(0, 0, w, h);
     // 바닥 + 1m 격자
@@ -453,7 +458,43 @@ export function mountFloor(root, api) {
       <div class="row-actions">${ph.busy ? `<span class="ib-busy" role="status"><span class="spin" aria-hidden="true"></span>${esc(ph.busy)}</span>` : `${btn('photo-go', T('3D 지도 만들기', 'Erstellen'), ph.files.length ? '' : 'disabled', 'btn small primary')}${btn('photo-close', T('닫기', 'Schließen'), '', 'btn small ghost')}`}</div></div>`;
   }
 
-  const toStage = () => { const el = root.querySelector('.fl3-stage'); if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+  // ── 최대 화면: 지도가 화면을 가득 채운다 (회의·짧은 의논·전체 구상용) ──
+  // 노트북·안드로이드·아이패드는 브라우저 전체화면(문서 전체)도 함께. 아이폰 Safari는 웹의 전체화면을 막아 두어 화면 안에서 가득 채운다.
+  // 문서 전체를 전체화면으로 하므로 다시 그려도 풀리지 않고, 알림·바로 하기 창도 그대로 보인다.
+  const docFull = () => document.fullscreenElement || document.webkitFullscreenElement;
+  function applyFull() {
+    root.classList.toggle('fl3--full', st.full);
+    root.classList.toggle('fl3--tools-off', st.full && !st.tools);
+    document.documentElement.classList.toggle('fl3-lock', st.full);
+    const fb = root.querySelector('[data-fl="full"]');
+    if (fb) { fb.setAttribute('aria-pressed', String(st.full)); fb.setAttribute('aria-label', st.full ? T('최대 화면 끝내기', 'Vollbild beenden') : T('최대 화면', 'Vollbild')); fb.firstElementChild.textContent = st.full ? '✕' : '⛶'; }
+    const tb = root.querySelector('[data-fl="tools"]');
+    if (tb) tb.setAttribute('aria-pressed', String(st.tools));
+    redraw();
+  }
+  function enterFull() {
+    st.full = true;
+    st.tools = window.innerWidth >= 760; // 넓은 화면은 도구를 옆에 펼치고, 휴대폰은 지도부터
+    const el = document.documentElement;
+    const req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (req && !docFull()) {
+      try { const r = req.call(el); st.nativeFull = true; if (r && r.catch) r.catch(() => { st.nativeFull = false; }); } catch { st.nativeFull = false; }
+    }
+    applyFull();
+  }
+  function exitFull() {
+    st.full = false;
+    if (st.nativeFull && docFull()) { const ex = document.exitFullscreen || document.webkitExitFullscreen; try { const r = ex && ex.call(document); if (r && r.catch) r.catch(() => {}); } catch { /* 이미 나옴 */ } }
+    st.nativeFull = false;
+    applyFull();
+  }
+  // 사용자가 ESC·뒤로 가기로 브라우저 전체화면을 끝내면 지도도 작게
+  const onFsChange = () => { if (!docFull() && st.nativeFull) { st.nativeFull = false; if (st.full) { st.full = false; applyFull(); } } };
+  document.addEventListener('fullscreenchange', onFsChange);
+  document.addEventListener('webkitfullscreenchange', onFsChange);
+  const onKey = (e) => { if (e.key === 'Escape' && st.full && !st.nativeFull) exitFull(); };
+  document.addEventListener('keydown', onKey);
+  const toStage = () => { if (st.full) { if (!st.tools) return; if (window.innerWidth < 760) { st.tools = false; applyFull(); } return; } const el = root.querySelector('.fl3-stage'); if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
   function startDraft(source = 'edit', d = null) {
     const vp = viewPreset();
     st.draft = d ? { ...d, isNew: true, changed: true } : { preset: clone(vp), room: clone(fm().room), source, isNew: false, changed: false };
@@ -502,6 +543,8 @@ export function mountFloor(root, api) {
     const it = st.sel ? itemById(st.sel) : null;
     const touch = () => { if (st.draft) st.draft.changed = true; dirty(); paint(); redraw(); };
     switch (k) {
+      case 'full': if (st.full) exitFull(); else enterFull(); return;
+      case 'tools': st.tools = !st.tools; applyFull(); return;
       case 'tilt': tweenTo({ pitch: st.pitch > 80 ? PITCH.tilt : PITCH.top }); setTimeout(tiltLabel, 450); return;
       case 'zoom': tweenTo({ zoom: clamp(st.zoom * (Number(b.dataset.v) > 0 ? 1.25 : 0.8), ZOOM.min, ZOOM.max) }); return;
       case 'reset': tweenTo({ yaw: -28, pitch: PITCH.tilt, zoom: 1.25 }); setTimeout(tiltLabel, 450); return;
@@ -583,9 +626,16 @@ export function mountFloor(root, api) {
   document.addEventListener('visibilitychange', onVis);
 
   paint();
+  applyFull();
   if (st.sheetId && !st.draft) openSheet(st.sheetId);
   redraw();
-  return () => { alive = false; cancelAnimationFrame(raf); for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) stage.removeEventListener(ev, stopGesture); window.removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', onVis); };
+  return () => {
+    document.removeEventListener('fullscreenchange', onFsChange);
+    document.removeEventListener('webkitfullscreenchange', onFsChange);
+    document.removeEventListener('keydown', onKey);
+    // 다른 화면으로 가면 최대 화면도 끝 (같은 지도 화면을 다시 그릴 때는 그대로)
+    if (!String(location.hash).startsWith('#floor') && st.full) exitFull();
+    alive = false; cancelAnimationFrame(raf); for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) stage.removeEventListener(ev, stopGesture); window.removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', onVis); };
 }
 
 // 지금 화면의 한 줄 입구: 설비 상태 요약 + 1탭으로 3D 지도

@@ -1448,3 +1448,17 @@ ul.hol{list-style:none;margin:0;padding:0}ul.hol li{padding:4px 0;font-size:14px
 .fl3-entry .ico{width:28px;height:28px}
 .bt-layout{display:flex;gap:8px;align-items:flex-start;background:var(--warn);border-radius:12px;padding:8px 10px;margin:6px 0}
 .bt-layout .ico{flex:none;width:20px;height:20px}
+
+/* 3D 지도 최대 화면 (노트북·태블릿·휴대폰 모두) */
+.fl3-only-full{display:none}
+.fl3--full .fl3-only-full{display:block}
+html.fl3-lock,html.fl3-lock body{overflow:hidden;overscroll-behavior:none}
+.fl3--full{position:fixed;inset:0;z-index:45;margin:0;gap:0;background:light-dark(#eef1f4,#0b0f14)}
+.fl3--full .fl3-stage{position:absolute;inset:0;border:0;border-radius:0}
+.fl3--full .fl3-cv{height:100vh;height:100dvh}
+.fl3--full .fl3-cam{top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right))}
+.fl3--full .fl3-banner{top:calc(10px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left))}
+.fl3--full .fl3-panel{position:absolute;z-index:2;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.22);left:0;right:0;bottom:0;max-height:46dvh;border-radius:18px 18px 0 0;padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+@media (min-width:760px){.fl3--full .fl3-panel{left:auto;top:calc(12px + env(safe-area-inset-top));right:72px;bottom:12px;width:min(380px,40vw);max-height:none;border-radius:18px}}
+.fl3--tools-off .fl3-panel{display:none}
+.fl3--full .fl3-sheet{z-index:48}

@@ -243,3 +243,30 @@ test('3D 지도 사진 하루 한도에 걸리면: 멈추지 않고 기본 배�
   assert.equal(d.error, 'floor-limit');
   assert.ok(d.preset.items.length > 0);
 });
+
+test('최대 화면 옆 패널: 지도 가운데를 가려지지 않는 구간으로 옮기고, 그 구간 안에서 역투영도 맞다', () => {
+  const room = { width: 12, depth: 9 };
+  const full = camera({ w: 1180, h: 820, room });
+  const side = camera({ w: 1180, h: 820, room, right: 720 });
+  assert.equal(full.cx, 590); assert.equal(side.cx, 360);
+  const mid = project(side, [6, 4.5, 0]);
+  assert.ok(mid.x < 720 && Math.abs(mid.x - 360) < 40, `${mid.x}`);
+  for (const c of [[0, 0], [12, 0], [12, 9], [0, 9]]) assert.ok(project(side, [...c, 0]).x < 740, '방 전체가 패널 왼쪽에');
+  const back = unproject(side, mid.x, mid.y);
+  assert.ok(Math.abs(back.x - 6) < 1e-6 && Math.abs(back.y - 4.5) < 1e-6);
+});
+
+test('최대 화면: 버튼·문서 전체 전체화면(다시 그려도 안 풀림)·ESC·화면 이동 시 끝내기·아이폰 대체', async () => {
+  const { readFileSync } = await import('node:fs');
+  const js = readFileSync(new URL('../src/ui/views/floor.js', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/ui/styles.css', import.meta.url), 'utf8');
+  assert.match(js, /data-fl="full"/);
+  assert.match(js, /const el = document\.documentElement;/); // 지도 요소가 아니라 문서 전체
+  assert.match(js, /el\.requestFullscreen \|\| el\.webkitRequestFullscreen/);
+  assert.match(js, /'fullscreenchange', onFsChange/);
+  assert.match(js, /e\.key === 'Escape'/);
+  assert.match(js, /startsWith\('#floor'\) && st\.full\) exitFull\(\)/);
+  assert.match(css, /\.fl3--full\{position:fixed;inset:0;z-index:45/); // 브라우저 전체화면이 없어도 (아이폰) 화면을 가득
+  assert.match(css, /height:100dvh/);
+  assert.match(css, /@media \(min-width:760px\)\{\.fl3--full \.fl3-panel/);
+});
