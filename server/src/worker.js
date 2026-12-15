@@ -18,6 +18,8 @@ import { EV_ID, checkEvidence, putEvidence, listEvidence, getEvidence } from './
 import { captureCaps, checkCapture, processCapture } from './capture.js';
 import { handleEmail, currentAlias, rotateAlias, mailLog, mailDomain } from './intake_mail.js';
 import { weatherCron, weatherBrief } from './weather.js';
+import { effectiveTier, canUseFeature, getMaxStaffLimit } from '../../app/src/core/plan.js';
+import { billingEnabled, createCheckout, createPortal, cancelSubscriptionNow, verifyStripeSignature, handleStripeEvent } from './billing.js';
 import { IgError, igReady, startLink, takeState, finishLink, saveLink, linkInfo, unlink, tempLink, readTempLink, publish, instaMaintain } from './insta.js';
 
 const SESSION_DAYS = 30; // = KEEP.sessionDays (housekeep.js, /datenschutz)
@@ -51,7 +53,7 @@ app.use('*', async (c, next) => {
 
 // ── 바꾸는 요청은 같은 출처에서만 (CSRF) ──
 app.use('/api/*', async (c, next) => {
-  if (!['GET', 'HEAD'].includes(c.req.method)) {
+  if (!['GET', 'HEAD'].includes(c.req.method) && c.req.path !== '/api/stripe/webhook') { // Stripe 웹훅은 출처 대신 서명으로 검사
     const origin = c.req.header('Origin');
     const self = new URL(c.req.url).origin;
     if (c.req.header('X-Gage') !== '1' || (origin && origin !== self)) return c.json({ error: 'bad-origin' }, 403);
@@ -108,12 +110,21 @@ const needUser = async (c, next) => (c.get('user') ? next() : c.json({ error: 'l
 
 // 가게 소속 확인 → c.get('member')
 const needMember = async (c, next) => {
-  const m = await c.env.DB.prepare('SELECT m.role, m.member_key, m.delegated, s.name AS shop_name FROM members m JOIN shops s ON s.id = m.shop_id WHERE m.shop_id = ? AND m.user_id = ? AND s.deleted_at IS NULL')
+  const m = await c.env.DB.prepare('SELECT m.role, m.member_key, m.delegated, s.name AS shop_name, s.plan_status, s.plan_tier, s.plan_ends_at, s.stripe_customer_id, s.stripe_subscription_id FROM members m JOIN shops s ON s.id = m.shop_id WHERE m.shop_id = ? AND m.user_id = ? AND s.deleted_at IS NULL')
     .bind(c.req.param('shop'), c.get('user').id).first();
   if (!m) return c.json({ error: 'not-member' }, 404); // 남의 가게는 있는지조차 알리지 않는다
-  c.set('member', { ...m, delegated: JSON.parse(m.delegated || '[]'), name: c.get('user').name });
+  const { plan_status, plan_tier, plan_ends_at, stripe_customer_id, stripe_subscription_id, ...rest } = m;
+  c.set('member', { ...rest, delegated: JSON.parse(m.delegated || '[]'), name: c.get('user').name });
+  const plan = { status: plan_status, tier: plan_tier, endsAt: plan_ends_at, customerId: stripe_customer_id, subscriptionId: stripe_subscription_id };
+  plan.effective = effectiveTier(plan);
+  c.set('plan', plan);
+  // 해지된 가게: 읽기·문서·내보내기·지우기·다시 구독만. 새로 쓰는 요청(POST·PUT·PATCH)은 막는다 (지우기 DELETE 는 언제나)
+  if (plan.effective === 'readonly' && ['POST', 'PUT', 'PATCH'].includes(c.req.method) && !/\/billing\/(checkout|portal)$/.test(c.req.path)) return c.json({ error: 'PLAN_READONLY' }, 403);
   return next();
 };
+// Pro 전용: Starter 가게가 부르면 403 + 무엇이 필요한지
+const pro = (feature) => async (c, next) => (canUseFeature(c.get('plan'), feature) ? next() : c.json({ error: 'PLAN_UPGRADE_REQUIRED', requiredTier: 'pro', feature }, 403));
+const planOf = (c) => c.get('plan');
 const only = (action) => async (c, next) => (can(c.get('member'), action) ? next() : c.json({ error: 'owner-only' }, 403));
 
 // ── 로그인: 이메일 링크 ──
@@ -235,7 +246,12 @@ app.post('/api/shops', needUser, async (c) => {
 app.get('/api/shops/:shop/state', needUser, needMember, async (c) => {
   const m = c.get('member');
   const { version, state } = await loadState(c.env.DB, c.req.param('shop'));
-  return c.json({ version, role: m.role, memberKey: m.member_key, state: m.role === 'owner' ? state : staffProjection(state, m) });
+  const p = c.get('plan');
+  // 화면용 플랜 정보: 직원에게는 등급 이름만 (구독 상태·만료일·결제 여부·Stripe 번호는 사장에게만)
+  const plan = m.role === 'owner'
+    ? { effectiveTier: p.effective, maxStaff: getMaxStaffLimit(p), status: p.status, tier: p.tier, endsAt: p.endsAt, billing: billingEnabled(c.env), hasCustomer: Boolean(p.customerId) }
+    : { effectiveTier: p.effective };
+  return c.json({ version, role: m.role, memberKey: m.member_key, plan, state: m.role === 'owner' ? state : staffProjection(state, m) });
 });
 
 // 권한 위임: 화면의 '마케팅 담당'(가게 상태 team[].marketing)을 서버 권한(members.delegated)에 맞춘다.
@@ -260,6 +276,14 @@ async function syncDelegation(db, shopId, before, after) {
 app.put('/api/shops/:shop/state', needUser, needMember, only('state.put'), async (c) => {
   const body = await c.req.json().catch(() => null);
   if (!body || !Number.isInteger(body.baseVersion) || !body.state || typeof body.state !== 'object') return c.json({ error: 'body' }, 400);
+  // Starter: 3D 지도 저장·새 긴급 대타 요청은 Pro (이미 있는 기록은 그대로 둔다 — 지우거나 덮지 않음)
+  if (!canUseFeature(planOf(c), 'floorMap') || !canUseFeature(planOf(c), 'cover')) {
+    const cur = (await loadState(c.env.DB, c.req.param('shop'))).state;
+    const nx = body.state;
+    if (!canUseFeature(planOf(c), 'floorMap') && nx.floorMap !== undefined && JSON.stringify(nx.floorMap ?? null) !== JSON.stringify(cur.floorMap ?? null)) return c.json({ error: 'PLAN_UPGRADE_REQUIRED', requiredTier: 'pro', feature: 'floorMap' }, 403);
+    const had = new Set((cur.coverRequests || []).map((x) => x.id));
+    if (!canUseFeature(planOf(c), 'cover') && Array.isArray(nx.coverRequests) && nx.coverRequests.some((x) => x && !had.has(x.id))) return c.json({ error: 'PLAN_UPGRADE_REQUIRED', requiredTier: 'pro', feature: 'cover' }, 403);
+  }
   try {
     const m = c.get('member');
     const source = ['restore', 'import'].includes(body.source) ? body.source : 'save';
@@ -279,8 +303,8 @@ app.put('/api/shops/:shop/state', needUser, needMember, only('state.put'), async
 
 // ── 무타자 입력: 찍기·말하기 (선 접수, 후 처리) ──
 // 무엇을 쓸 수 있는지: 화면은 이것을 보고 버튼을 숨긴다 (AI 키·음성 인식이 없으면 기존 수동 흐름 그대로)
-app.get('/api/shops/:shop/captures/caps', needUser, needMember, (c) => c.json(captureCaps(c.env)));
-app.post('/api/shops/:shop/captures', needUser, needMember, async (c) => {
+app.get('/api/shops/:shop/captures/caps', needUser, needMember, (c) => c.json(canUseFeature(planOf(c), 'aiCapture') ? captureCaps(c.env) : { photo: false, voice: false, plan: 'starter' }));
+app.post('/api/shops/:shop/captures', needUser, needMember, pro('aiCapture'), async (c) => {
   const body = await c.req.json().catch(() => null);
   const checked = await checkCapture(c.env, body);
   if (!checked.ok) return c.json({ error: checked.error }, checked.status);
@@ -353,7 +377,7 @@ app.get('/api/shared', needUser, async (c) => {
   c.header('Cache-Control', 'private, max-age=300');
   return c.json({ doc, updatedAt: row.updated_at });
 });
-app.post('/api/shops/:shop/ai', needUser, needMember, async (c) => {
+app.post('/api/shops/:shop/ai', needUser, needMember, pro('ai'), async (c) => {
   const body = await c.req.json().catch(() => null);
   const r = await runAi(c.env, c.env.DB, c.req.param('shop'), c.get('member'), body, c.env.AI_FETCH || fetch);
   return c.json(r.json, r.status);
@@ -375,6 +399,11 @@ app.post('/api/shops/:shop/invites', needUser, needMember, only('invite'), async
   const token = randomToken();
   if (body.memberKey !== undefined && !(typeof body.memberKey === 'string' && /^[A-Za-z0-9_-]{2,40}$/.test(body.memberKey))) return c.json({ error: 'member-key' }, 400);
   const key = body.memberKey || newId('mb');
+  // 직원 수 상한: 들어온 직원 + 아직 안 쓴 초대 (같은 자리 다시 초대는 한 번만 센다)
+  const max = getMaxStaffLimit(planOf(c));
+  const n = await db.prepare("SELECT (SELECT COUNT(*) FROM members WHERE shop_id = ?1 AND role = 'staff') + (SELECT COUNT(DISTINCT member_key) FROM invites WHERE shop_id = ?1 AND used_at IS NULL AND expires_at > ?2 AND member_key != ?3 AND member_key NOT IN (SELECT member_key FROM members WHERE shop_id = ?1)) AS n").bind(shop, nowIso(), key).first();
+  const already = await db.prepare('SELECT 1 FROM members WHERE shop_id = ? AND member_key = ?').bind(shop, key).first();
+  if (!already && n && n.n >= max) return c.json(planOf(c).effective === 'starter' ? { error: 'PLAN_UPGRADE_REQUIRED', requiredTier: 'pro', feature: 'staff', maxStaff: max } : { error: 'STAFF_LIMIT', maxStaff: max }, 403);
   await db.prepare('INSERT INTO invites (token_hash, shop_id, email, name, member_key, invited_by, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(await sha256(token), shop, email, name, key, c.get('user').id, addMin(7 * 1440)).run();
   const link = `${new URL(c.req.url).origin}/login?invite=${token}`;
@@ -463,9 +492,45 @@ app.delete('/api/shops/:shop', needUser, needMember, only('shop.delete'), async 
   const body = await c.req.json().catch(() => ({}));
   if (body.confirm !== c.get('member').shop_name) return c.json({ error: 'confirm-name' }, 400);
   await c.env.DB.prepare('UPDATE shops SET deleted_at = ? WHERE id = ?').bind(nowIso(), c.req.param('shop')).run();
+  // 지운 가게에 돈이 계속 나가지 않게: 살아 있는 구독은 바로 끝낸다 (실패해도 지우기는 막지 않고 기록만)
+  const plan = planOf(c);
+  if (plan.subscriptionId && plan.status !== 'canceled') {
+    try { await cancelSubscriptionNow(c.env, plan.subscriptionId); await audit(c.env.DB, c.req.param('shop'), c.get('user').id, 'billing.cancel-on-delete'); } catch { await audit(c.env.DB, c.req.param('shop'), c.get('user').id, 'billing.cancel-failed'); }
+  }
   await closeShop(c.env.DB, c.req.param('shop')); // 바깥 연결·알림·초대는 바로 끊고, 기록은 30일 뒤 완전 삭제
   await audit(c.env.DB, c.req.param('shop'), c.get('user').id, 'shop.delete');
   return c.json({ ok: true });
+});
+
+// ── 구독 (Stripe): 사장만. 결제 키가 없으면 404 — 화면에는 버튼 자체가 없다 ──
+app.post('/api/shops/:shop/billing/checkout', needUser, needMember, only('billing'), async (c) => {
+  if (!billingEnabled(c.env)) return c.json({ error: 'not-configured' }, 404);
+  const { tier } = await c.req.json().catch(() => ({}));
+  if (!['starter', 'pro'].includes(tier)) return c.json({ error: 'tier' }, 400);
+  const p = planOf(c);
+  try {
+    const r = await createCheckout(c.env, { shop: { id: c.req.param('shop'), stripe_customer_id: p.customerId }, tier, email: c.get('user').email, origin: new URL(c.req.url).origin });
+    await audit(c.env.DB, c.req.param('shop'), c.get('user').id, `billing.checkout-start:${tier}`);
+    return c.json({ url: r.url });
+  } catch (e) { return c.json({ error: 'stripe', code: e.message }, e.status === 400 ? 400 : 502); }
+});
+app.post('/api/shops/:shop/billing/portal', needUser, needMember, only('billing'), async (c) => {
+  if (!billingEnabled(c.env)) return c.json({ error: 'not-configured' }, 404);
+  try {
+    const r = await createPortal(c.env, { shop: { stripe_customer_id: planOf(c).customerId }, origin: new URL(c.req.url).origin });
+    return c.json({ url: r.url });
+  } catch (e) { return c.json({ error: e.message === 'no-customer' ? 'no-customer' : 'stripe' }, e.status === 409 ? 409 : 502); }
+});
+// Stripe → 우리: 서명(STRIPE_WEBHOOK_SECRET) 확인 후 플랜 상태를 맞춘다. 로그인·출처 검사 대신 서명
+app.post('/api/stripe/webhook', async (c) => {
+  if (!c.env.STRIPE_WEBHOOK_SECRET) return c.json({ error: 'not-configured' }, 404);
+  const raw = await c.req.text();
+  if (raw.length > 512 * 1024) return c.json({ error: 'size' }, 413);
+  if (!(await verifyStripeSignature(c.env.STRIPE_WEBHOOK_SECRET, raw, c.req.header('Stripe-Signature')))) return c.json({ error: 'signature' }, 400);
+  let event;
+  try { event = JSON.parse(raw); } catch { return c.json({ error: 'json' }, 400); }
+  const r = await handleStripeEvent(c.env, event);
+  return c.json({ received: true, ...('shopId' in r ? { status: r.status } : {}) });
 });
 
 // ── 알림 (P10) ──
@@ -523,14 +588,14 @@ app.post('/api/shops/:shop/evidence', needUser, needMember, async (c) => {
   return c.json(await putEvidence(c.env.DB, c.req.param('shop'), c.get('member'), ev));
 });
 // 날씨·요일 프렙 가이드 (오픈 브리핑용). 사장: 매출 증감 포함 · 직원: 날씨 + 주의 재료 이름만. 실패하면 { ok:false } — 화면은 날씨만 생략
-app.get('/api/shops/:shop/weather', needUser, needMember, async (c) => c.json(await weatherBrief(c.env, c.req.param('shop'), c.get('member').role)));
+app.get('/api/shops/:shop/weather', needUser, needMember, async (c) => c.json(canUseFeature(planOf(c), 'prepGuide') ? await weatherBrief(c.env, c.req.param('shop'), c.get('member').role) : { ok: false }));
 // 가게 전용 증빙 이메일 수신함 (사장만). INVOICE_EMAIL_DOMAIN 이 없으면 주소를 만들지도 보여 주지도 않는다
 app.get('/api/shops/:shop/mail', needUser, needMember, only('mail'), async (c) => {
-  if (!mailDomain(c.env)) return c.json({ enabled: false });
+  if (!mailDomain(c.env) || !canUseFeature(planOf(c), 'mailInbox')) return c.json({ enabled: false }); // Starter: 주소를 만들지도 보여 주지도 않음
   const shopId = c.req.param('shop');
   return c.json({ enabled: true, ...(await currentAlias(c.env, c.env.DB, shopId)), log: await mailLog(c.env.DB, shopId, 20) });
 });
-app.post('/api/shops/:shop/mail/rotate', needUser, needMember, only('mail'), async (c) => {
+app.post('/api/shops/:shop/mail/rotate', needUser, needMember, only('mail'), pro('mailInbox'), async (c) => {
   if (!mailDomain(c.env)) return c.json({ enabled: false }, 404);
   const a = await rotateAlias(c.env, c.env.DB, c.req.param('shop'));
   await audit(c.env.DB, c.req.param('shop'), c.get('user').id, 'mail.rotate');

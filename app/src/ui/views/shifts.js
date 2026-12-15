@@ -1,3 +1,4 @@
+import { canHere } from '../../core/plan.js';
 // 근무표 화면: 사장은 짜고 승인, 직원은 내 근무 · 바꾸기 · 받기.
 import { holidaysFor } from '../../rules/holidays.js';
 import { esc, hhmm, localDay } from '../dom.js';
@@ -215,7 +216,7 @@ export function shiftsView(ctx) {
   if (me.role !== 'owner') return `${head}${staffView(ctx)}`;
   const inc = incomingFor(s, me.id);
   return `${head}
-    ${coverOwnerHtml(ctx)}
+    ${canHere(ctx, 'cover') ? coverOwnerHtml(ctx) : ''}
     ${approvalsHtml(ctx)}
     ${inc.length ? `<section class="band sh-inc"><h2 class="tb-h">사장님께 온 요청 ${inc.length}</h2>${inc.map((w) => `<div class="sh-card"><p><b>${swapLine(s, w)}</b></p><div class="row-actions"><button class="btn small primary" data-act="sw-accept" data-id="${w.id}">제가 할게요</button></div></div>`).join('')}</section>` : ''}
     <section class="band">

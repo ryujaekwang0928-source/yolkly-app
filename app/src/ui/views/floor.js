@@ -487,7 +487,8 @@ export function mountFloor(root, api) {
     const chips = simOn()
       ? `<span class="chip on">${esc(p.name)}${st.draft.isNew ? ` · ${T('새 배치', 'neu')}` : ''}</span>`
       : f.presets.map((x) => `<button type="button" class="chip${x.id === st.viewId ? ' on' : ''}" data-fl="view-preset" data-id="${esc(x.id)}" aria-pressed="${x.id === st.viewId}">${esc(x.name)}${x.id === f.activePresetId ? ` <span class="muted small">${T('지금', 'aktiv')}</span>` : ''}</button>`).join('');
-    const seg = `<div class="seg" role="group" aria-label="${T('모드', 'Modus')}">
+    if (api.viewOnly && st.mode !== 'view') st.mode = 'view';
+    const seg = api.viewOnly ? '' : `<div class="seg" role="group" aria-label="${T('모드', 'Modus')}">
       <button type="button" data-fl="mode" data-v="view" aria-pressed="${st.mode === 'view'}">${T('보기', 'Ansehen')}</button>
       <button type="button" data-fl="mode" data-v="sim" aria-pressed="${st.mode === 'sim'}">${T('시뮬레이션', 'Simulation')}</button></div>`;
     let body = '';
@@ -495,7 +496,7 @@ export function mountFloor(root, api) {
       const stat = statusOf();
       const equip = p.items.filter((x) => x.type !== 'wall' && x.type !== 'table');
       const chip = (s0) => [s0.ring === 'ok' ? '🟢' : s0.ring === 'alert' ? '🔴' : s0.ring === 'none' ? '⚪' : '', s0.badge ? '🟡' : '', s0.pins && s0.pins.length ? '📌' : ''].join('');
-      const pending = st.draft && st.draft.changed ? `<div class="fl3-pending"><p class="small"><b>${T('저장하지 않은 시뮬레이션이 있어요', 'Ungespeicherte Simulation')}</b> · ${esc(st.draft.preset.name)}</p><div class="row-actions">${btn('mode', T('이어서 하기', 'Weitermachen'), 'data-v="sim"', 'btn small primary')}${btn('cancel', T('버리기', 'Verwerfen'), '', 'btn small ghost')}</div></div>` : '';
+      const pending = !api.viewOnly && st.draft && st.draft.changed ? `<div class="fl3-pending"><p class="small"><b>${T('저장하지 않은 시뮬레이션이 있어요', 'Ungespeicherte Simulation')}</b> · ${esc(st.draft.preset.name)}</p><div class="row-actions">${btn('mode', T('이어서 하기', 'Weitermachen'), 'data-v="sim"', 'btn small primary')}${btn('cancel', T('버리기', 'Verwerfen'), '', 'btn small ghost')}</div></div>` : '';
       body = `${pending}
         ${api.owner && st.viewId !== f.activePresetId ? `<p>${btn('use-active', T('이 배치를 지금 쓰는 배치로', 'Diese Aufstellung verwenden'))}</p>` : ''}
         <p class="small muted fl3-legend">🟢 ${T('온도 정상', 'ok')} · 🔴 ${T('기준 벗어남', 'außerhalb')} · ⚪ ${T('오늘 미기록', 'offen')} · 🟡 ${T('재고', 'Bestand')} · 📌 ${T('어제 마감 메모', 'Übergabe')} · <span style="color:#3b82f6">━</span> ${T('서빙', 'Service')} · <span style="color:#f58c1e">━</span> ${T('퇴식', 'Abräumen')}</p>

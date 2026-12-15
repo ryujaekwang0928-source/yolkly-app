@@ -139,6 +139,8 @@ export const RULES = [
     title: '전자 계산대(POS) 세무서 신고',
     de: 'Mitteilung nach § 146a Abs. 4 AO',
     plain: '전자 계산대나 계산 앱을 쓰면 산 날(또는 쓰기 시작한 날)부터 1개월 안에 ELSTER로 세무서에 알립니다. 계산대를 없앨 때도 알립니다.',
+    if: { pos: true },
+    ask: { field: 'pos', question: '전자 계산대(POS)나 계산 앱을 쓰나요?', why: '쓴다면 산 날(또는 쓰기 시작한 날)부터 1개월 안에 세무서에 알려야 합니다.' },
     when: { anchor: 'pos', offsetDays: 30, label: '계산대를 산 뒤 1개월 안' },
     who: 'advisorOrOwner',
     where: { DE: '세무서 (Finanzamt), Mein ELSTER' },

@@ -31,6 +31,7 @@ import { PRESET_LABEL } from '../../rhythm/blocks.js';
 import { floorEntry } from './floor.js';
 import { floorStatus } from '../../floor/model.js';
 import { bepCard, bepArea } from './countdown.js';
+import { canHere, PRICE_EUR, PLAN_COMPARE } from '../../core/plan.js';
 
 // ── 탭 ──
 export const OWNER_TABS = [['now', '지금', 'now'], ['approve', '승인', 'approve'], ['records', '기록', 'records'], ['shop', '가게', 'shop']];
@@ -233,7 +234,7 @@ export function approvalItems(ctx) {
   if (due2 && /2주 시험 끝/.test(due2.html)) items.push({ key: 'idea-due', kind: '아이디어', days: 0, order: order++, title: '2주 시험 끝난 아이디어', html: `<p class="ap-k">아이디어 · <b>결과 정하기</b></p>${due2.html.replace(/<div class="sec-head">.*?<\/div>/s, '').replace('<a class="link more-link" href="#stock">아이디어 전체 ›</a>', '')}` });
   const weekly = [...(s.agentRuns || [])].reverse().find((r) => r.agent === 'weekly' && (r.cards || []).some((c) => !r.acted[c.key]));
   if (weekly && isOwner(s)) for (const c of weekly.cards.filter((x) => !weekly.acted[x.key])) items.push({ key: `ai:${c.key}`, kind: 'AI 제안', order: order++, title: c.idea, html: `<p class="ap-k">AI 제안 · 2주 시험</p>${cardHtml(weekly, c)}` });
-  for (const x of coverApprovalItems(ctx)) items.push({ ...x, order: order++ });
+  if (canHere(ctx, 'cover')) for (const x of coverApprovalItems(ctx)) items.push({ ...x, order: order++ });
   for (const x of mailApprovalItems(ctx)) items.push({ ...x, order: order++ });
   return sortApprovals(items);
 }
@@ -485,7 +486,7 @@ export function recordsView(ctx) {
   const rows = recordAreas(ctx);
   const tone = { ok: 'st-done', warn: 'st-soon', bad: 'st-late', idle: 'st-idle' };
   // 손익분기 방어선: 홈에서는 마감 칸에, 기록 탭에서는 언제든 (사장만 오는 탭)
-  return `<section class="band"><ul class="areas bento2">${bepArea(ctx)}${rows.map((r) => `<li class="${r.level === 'bad' ? 'wide' : ''}"><a href="${r.href}" class="area"><span class="ar-ic">${fi(r.id)}</span><span class="ar-n">${esc(r.name)}</span><span class="stag ${tone[r.level] || 'st-idle'}">${esc(r.label)}</span><span class="ar-why">${esc(r.why)}</span><span class="ar-go" aria-hidden="true">›</span></a></li>`).join('')}</ul>
+  return `<section class="band"><ul class="areas bento2">${canHere(ctx, 'bep') ? bepArea(ctx) : ''}${rows.map((r) => `<li class="${r.level === 'bad' ? 'wide' : ''}"><a href="${r.href}" class="area"><span class="ar-ic">${fi(r.id)}</span><span class="ar-n">${esc(r.name)}</span><span class="stag ${tone[r.level] || 'st-idle'}">${esc(r.label)}</span><span class="ar-why">${esc(r.why)}</span><span class="ar-go" aria-hidden="true">›</span></a></li>`).join('')}</ul>
     ${(() => { const s = ctx.state; const have = new Set(rows.map((r) => r.id)); const more = [
       ['shifts', '#shifts', '근무표', '직원 근무·바꾸기·휴가'], ['cost', '#cost', '메뉴 원가', '메뉴 하나부터'], ['stock', '#stock', '재고·폐기', '"우유 2팩 남음"처럼 남기면 시작'],
       ['intake', '#intake', '구입 증빙', '거래처 인보이스 파일(XRechnung·ZUGFeRD)로 재료 가격 넣기'],
@@ -536,6 +537,33 @@ function savedBlock(ctx) {
       ${acc('sv-why', '<span class="small">어떻게 셌나요</span>', `<ul class="sv-table">${table}</ul><p class="muted small">이번 주 앱 안에서 끝낸 일만 세요. 일마다 앱 없이 직접 했다면 걸렸을 시간의 낮은 쪽 값을 곱했어요.</p>`, { cls: 'flat' })}`
     : '<h2 class="sv-big">이번 주는 아직 <b>0분</b></h2><p class="muted small">온도 기록·인수인계·영수증 반영처럼 앱에서 일을 끝낼 때마다 여기 쌓여요.</p>'}
   </div></section>`;
+}
+
+// ── 구독 관리 (사장만, 서버에 Stripe 설정이 있을 때만). 플랜 차이는 오직 여기서만 보여 준다 ──
+const PLAN_BADGE = { beta: '베타 이용 중 (Pro 체험)', trial: 'Pro 체험 중', canceled: '구독 끝남 · 읽기 전용' };
+export function planCard(ctx) {
+  const w = ctx.ui.web;
+  const p = w && w.role === 'owner' ? w.plan : null;
+  if (!p || p.billing !== true) return '';
+  const badge = PLAN_BADGE[p.status] || (p.status === 'past_due' ? `${p.tier === 'starter' ? 'Starter' : 'Pro'} · 결제 확인 필요` : `${p.tier === 'starter' ? 'Starter' : 'Pro'} 구독 중`);
+  const until = p.endsAt ? ` · ${esc(koDate(p.endsAt.slice(0, 10), false))}${p.status === 'canceled' ? '에 끝남' : '까지'}` : '';
+  const mark = (v) => (v === true ? '<span class="pc-y" aria-label="포함">✓</span>' : v === false ? '<span class="pc-n" aria-label="없음">–</span>' : `<span class="pc-t">${esc(v)}</span>`);
+  const table = `<table class="pc-table"><thead><tr><th></th><th>Starter<br><b>€${PRICE_EUR.starter}</b><span>/월</span></th><th>Pro<br><b>€${PRICE_EUR.pro}</b><span>/월</span></th></tr></thead>
+    <tbody>${PLAN_COMPARE.map(([k, a, b]) => `<tr><td>${esc(k)}</td><td>${mark(a)}</td><td>${mark(b)}</td></tr>`).join('')}</tbody></table>
+    <p class="muted small">세전(Netto) 금액, 부가세는 결제 화면에서 더해져요. 카드·SEPA 자동이체. 쿠폰 코드를 넣을 수 있어요. 어느 플랜이든, 해지해도 쌓인 기록 보기·독일어 문서·전체 내보내기·가게 지우기는 그대로예요.</p>`;
+  const paying = (p.status === 'active' || p.status === 'past_due') && p.hasCustomer;
+  const buttons = paying
+    ? `<button type="button" class="btn primary" data-act="bill-portal">플랜 변경·영수증 관리</button>`
+    : `<div class="pc-pick"><button type="button" class="btn" data-act="bill-checkout" data-tier="starter">Starter 선택</button><button type="button" class="btn primary" data-act="bill-checkout" data-tier="pro">Pro 선택</button></div>`;
+  return foldCard('shop-plan', 'money', '구독 관리', `${badge}${until}`, `${table}${buttons}`);
+}
+// 모든 화면 맨 위: 해지(읽기 전용)·결제 실패일 때만 한 줄
+export function planBanner(ctx) {
+  const p = ctx.ui.web && ctx.ui.web.plan;
+  if (!p) return '';
+  if (p.effectiveTier === 'readonly') return `<p class="plan-banner" role="status">구독이 끝나 읽기 전용이에요. 기록 보기·독일어 문서·전체 내보내기·가게 지우기는 그대로 돼요.${ctx.ui.web.role === 'owner' && p.billing ? ' <a href="#shop">다시 구독하기 ›</a>' : ''}</p>`;
+  if (p.status === 'past_due' && ctx.ui.web.role === 'owner') return `<p class="plan-banner warn" role="status">결제가 되지 않았어요. 결제 수단을 확인해 주세요.${p.billing && p.hasCustomer ? ' <button type="button" class="link-btn" data-act="bill-portal">결제 수단 고치기</button>' : ''}</p>`;
+  return '';
 }
 
 // 접는 카드: 한 줄(아이콘 · 제목 · 요약) → 누르면 펼침. 열림 상태는 다시 그려도 유지
@@ -643,7 +671,7 @@ export function shopView(ctx) {
     s.profile.kind === 'home' ? '' : switchRow('mk-on', '마케팅', '사진→게시물, 리뷰 답글, 인스타 올리기', mk),
     ctx.ui.web ? pushRow(ctx) : '',
   ].filter(Boolean).join('');
-  return `${savedBlock(ctx)}${floor}
+  return `${planCard(ctx)}${savedBlock(ctx)}${floor}
     ${mailCard(ctx)}
     ${foldCard('shop-team', 'people', '권한 위임', staffN ? `직원 ${staffN}명 · 마케팅 담당 ${mkN}명` : '아직 직원 없음 · 초대하면 맡길 일을 골라요', teamBody)}
     ${s.profile.kind === 'home' ? '' : hoursBlock(ctx)}
@@ -675,7 +703,7 @@ export function meView(ctx) {
 export function dutyView(ctx, marketingHtml) {
   const s = ctx.state;
   const me = activeMember(s);
-  const floor = s.floorMap ? floorEntry(ctx, floorStatus(s, ctx.today).counts) : ''; // 3D 가게 지도: 홈에서 이리로
+  const floor = s.floorMap && canHere(ctx, 'floorMap') ? floorEntry(ctx, floorStatus(s, ctx.today).counts) : ''; // 3D 가게 지도: 홈에서 이리로 (Starter 현장 화면엔 없음)
   if (canMarketing(s, me) && marketingHtml) return floor + marketingHtml;
   return `${floor}<section class="band"><div class="calm-card"><h2>${T('맡은 일이 없어요', 'Keine Aufgaben übertragen')}</h2><p class="muted">${T('사장님이 마케팅·근무표·발주·위생을 맡기면 여기에 나타나요.', 'Überträgt dir die Leitung z. B. Marketing, Bestellungen oder Hygiene, erscheint es hier.')}</p></div></section>
     <section class="band">${ritualTile(ctx).html}</section>`;
@@ -692,7 +720,7 @@ export function aiCount(ctx) {
   return (b && b.day === ctx.today ? b.findings.filter((f) => f.level === 'bad' || f.level === 'warn').length : 0) + (w ? (w.cards || []).filter((c) => !w.acted[c.key]).length : 0);
 }
 export function aiButton(ctx) {
-  if (!isOwner(ctx.state) || ctx.state.profile.kind === 'home') return '';
+  if (!isOwner(ctx.state) || ctx.state.profile.kind === 'home' || !canHere(ctx, 'ai')) return '';
   const n = aiCount(ctx);
   return `<button type="button" class="ai-btn" data-act="ai-open" aria-label="AI 참모 열기${n ? ` · 볼 것 ${n}개` : ''}">${fi('ai')}<span>AI 참모</span>${n ? `<i class="ai-n">${n > 9 ? '9+' : n}</i>` : ''}</button>`;
 }

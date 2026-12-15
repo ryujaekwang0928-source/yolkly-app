@@ -21,6 +21,7 @@ import { checkProposal } from '../../app/src/core/proposals.js';
 import { intentContext, intentsPrompt, parseIntents } from '../../app/src/inbox/intents.js';
 import { fence } from '../../app/src/guard/guard.js';
 import { shopClock } from '../../app/src/core/clock.js';
+import { canUseFeature } from '../../app/src/core/plan.js';
 
 export const MAIL_MAX_RAW = 12 * 1024 * 1024;   // 메일 한 통 (첨부 여러 개 base64 포함)
 export const MAIL_MAX_FILES = 5;                // 한 통에서 처리하는 첨부 수
@@ -67,8 +68,9 @@ export async function shopForAddress(env, db, to) {
   const domain = mailDomain(env);
   const m = /^inv-([a-z2-7]{26})@([a-z0-9.-]+)$/.exec(String(to || '').trim().toLowerCase());
   if (!domain || !m || m[2] !== domain) return null;
-  const row = await db.prepare('SELECT a.shop_id FROM mail_alias a JOIN shops s ON s.id = a.shop_id WHERE a.token = ? AND a.active = 1 AND s.deleted_at IS NULL').bind(m[1]).first();
-  return row ? row.shop_id : null;
+  const row = await db.prepare('SELECT a.shop_id, s.plan_status, s.plan_tier FROM mail_alias a JOIN shops s ON s.id = a.shop_id WHERE a.token = ? AND a.active = 1 AND s.deleted_at IS NULL').bind(m[1]).first();
+  // 증빙 이메일 수신함은 Pro (Starter·해지 가게로 온 메일은 받지 않고 돌려보낸다 — 받아 놓고 버리지 않는다)
+  return row && canUseFeature({ status: row.plan_status, tier: row.plan_tier }, 'mailInbox') ? row.shop_id : null;
 }
 
 const extOf = (name) => (/\.([a-z0-9]{1,5})$/i.exec(String(name || '')) || [])[1]?.toLowerCase() || '';

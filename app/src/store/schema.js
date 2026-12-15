@@ -127,6 +127,8 @@ export function normalize(raw) {
     priorYearVatCents: num(p.priorYearVatCents),
     dauerfrist: p.dauerfrist === true,
     employees: p.employees === true,
+    // 전자 계산대(POS)를 쓰는가 (온보딩 스위치). 모르면 null → 관청 규칙이 물어본다
+    pos: typeof p.pos === 'boolean' ? p.pos : null,
     lstPeriod: oneOf(p.lstPeriod, ['auto', 'monthly', 'quarterly', 'annual'], 'auto'),
     priorYearLstCents: num(p.priorYearLstCents),
     prepay: {
@@ -147,6 +149,11 @@ export function normalize(raw) {
   // 게시 방식: owner = 담당이 준비하고 사장이 올림(기본) · delegate = 담당이 직접 올림(사장이 켰을 때만)
   s.settings.mkPost = st.mkPost === 'delegate' ? 'delegate' : 'owner';
   // v6: 영업시간·피크(지금 탭의 시간대), 마케팅 켜기, 이번 주 영수증 답(주 → 실제로 덜 한 분)
+  // 셀프 온보딩 (11단계): 새 가게만 false 로 시작한다. 값이 없는 예전 가게는 끝난 것으로 본다
+  s.settings.onboardingDone = st.onboardingDone !== false;
+  // 첫날 환영 카드 · 점진 제안 카드(닫은 것)
+  s.settings.welcome = st.welcome && typeof st.welcome === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(st.welcome.on || '') ? { on: st.welcome.on, tempDone: st.welcome.tempDone === true, closed: st.welcome.closed === true } : null;
+  s.settings.nudges = st.nudges && typeof st.nudges === 'object' ? Object.fromEntries(Object.entries(st.nudges).filter(([k, v]) => /^[a-z-]{2,20}$/.test(k) && v === true).slice(0, 20)) : {};
   s.settings.openHour = Number.isInteger(st.openHour) && st.openHour >= 0 && st.openHour <= 23 ? st.openHour : null;
   s.settings.closeHour = Number.isInteger(st.closeHour) && st.closeHour >= 1 && st.closeHour <= 27 ? st.closeHour : null;
   s.settings.peak = Array.isArray(st.peak) ? st.peak.filter((p) => Array.isArray(p) && p.length === 2 && Number.isInteger(p[0]) && Number.isInteger(p[1]) && p[0] < p[1] && p[0] >= 0 && p[1] <= 24).slice(0, 4) : [];

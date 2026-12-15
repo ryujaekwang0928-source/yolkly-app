@@ -4,6 +4,8 @@
 // 피크에는 다른 칸이 모두 접히고 [남기기]만 커진다. 계산은 모두 기존 엔진 그대로, 이 파일은 자리만 정한다.
 import { esc, koDate } from '../dom.js';
 import { timeSaved, hoursMin } from '../../now/now.js';
+import { canHere } from '../../core/plan.js';
+import { obligationCount, nextNudge } from '../../core/onboard.js';
 import { T } from '../i18n.js';
 import { blocksFor, matchBlock, blockProgress, itemDone, toMin } from '../../rhythm/blocks.js';
 import { blockNow, nowMinutes } from './blocks.js';
@@ -66,12 +68,16 @@ function laterRow(b, st, owner) {
 // 지금 칸의 내용 (사장/직원)
 function nowContent(ctx, b, { peak, owner, minutes }) {
   const me = activeMember(ctx.state);
-  if (peak) return `${owner ? '' : coverStaffHtml(ctx, me.id)}${blockNow(ctx, { peakCollapsed: true })}`;
-  if (!owner) return `${coverStaffHtml(ctx, me.id)}${batonCards(ctx, minutes)}${blockNow(ctx)}${nowView(ctx, { inTimeline: true })}`;
+  // Pro 기능은 플랜에 없으면 그냥 그리지 않는다 (자물쇠 없음)
+  const cover = (id) => (canHere(ctx, 'cover') ? coverStaffHtml(ctx, id) : '');
+  const baton = () => (canHere(ctx, 'baton') ? batonCards(ctx, minutes) : '');
+  const bep = () => (canHere(ctx, 'bep') ? bepCard(ctx) : '');
+  if (peak) return `${owner ? '' : cover(me.id)}${blockNow(ctx, { peakCollapsed: true })}`;
+  if (!owner) return `${cover(me.id)}${baton()}${blockNow(ctx)}${nowView(ctx, { inTimeline: true })}`;
   const items = approvalItems(ctx);
   // 마감: 실제 마감 순서대로 (체크리스트 → 이번 달 방어선 → 내일 조에게 바통 → 남은 결정)
-  if (b && b.mode === 'closing') return `${blockNow(ctx)}${bepCard(ctx)}${batonCards(ctx, minutes)}<section class="band">${nowOne(ctx, items, { skipRitual: true, blockPeak: true })}</section>${nextDecisions(items)}`;
-  return `<section class="band">${nowOne(ctx, items, { skipRitual: true, blockPeak: true })}</section>${batonCards(ctx, minutes)}${b ? blockNow(ctx) : ''}${nextDecisions(items)}${briefCard(ctx)}`;
+  if (b && b.mode === 'closing') return `${blockNow(ctx)}${bep()}${baton()}<section class="band">${nowOne(ctx, items, { skipRitual: true, blockPeak: true })}</section>${nextDecisions(items)}`;
+  return `<section class="band">${nowOne(ctx, items, { skipRitual: true, blockPeak: true })}</section>${baton()}${b ? blockNow(ctx) : ''}${nextDecisions(items)}${briefCard(ctx)}`;
 }
 
 // 이번 주 아낀 시간 (사장): 앱에서 일을 끝낼 때마다 +n분이 잠깐 보인다
@@ -94,7 +100,7 @@ export function timelineView(ctx, { minutes = ctx.ui.nowMin ?? nowMinutes() } = 
     ${owner ? pills(ctx) : ''}${wx ? `<p class="day-wx">${esc(wx)}</p>` : ''}</header>`;
   // 직원 안내(휴일·작업 중 표시)는 지금 칸 안의 직원 화면이 이미 그린다
   // 지금 바로 할 안내만 위에, 며칠 뒤 공휴일 안내는 타임라인 아래에
-  const notices = owner ? `${placeOnboard(ctx)}${peak ? '' : answerCard(ctx)}` : '';
+  const notices = owner ? `${welcomeCard(ctx) || `${nudgeCard(ctx)}${placeOnboard(ctx)}`}${peak ? '' : answerCard(ctx)}` : '';
   // 영업 시간 밖: 시작 전이면 맨 위, 끝난 뒤면 맨 아래에 '지금' 칸
   const outside = !cur && rows.length;
   const before = outside && rows.every((r) => r.st !== 'past');
@@ -105,8 +111,34 @@ export function timelineView(ctx, { minutes = ctx.ui.nowMin ?? nowMinutes() } = 
     return peak ? `<li class="day later"><span class="day-t">${esc(r.block.startTime)}</span><div class="day-b"><p class="day-l">${esc(r.block.label)}</p></div></li>` : laterRow(r.block, r.st, owner);
   });
   if (outside && before) list.unshift(nowBox(null, T('영업 전', 'Vor dem Öffnen')));
-  if (outside && !before) list.push(`${nowBox(null, T('오늘 영업 끝', 'Feierabend'))}${owner ? `<li class="day now-extra"><span class="day-t"></span><div class="day-b">${bepCard(ctx)}</div></li>` : ''}`);
+  if (outside && !before) list.push(`${nowBox(null, T('오늘 영업 끝', 'Feierabend'))}${owner && canHere(ctx, 'bep') ? `<li class="day now-extra"><span class="day-t"></span><div class="day-b">${bepCard(ctx)}</div></li>` : ''}`);
   if (!rows.length) list.push(nowBox(null, ''));
   const extra = peak ? '' : owner ? `${holidayNotice(ctx)}${trendsCard(ctx)}${receiptCard(ctx)}` : holidayNotice(ctx);
   return `${busy}${head}${notices}<ol class="day-list" aria-label="${T('오늘 하루', 'Heute')}">${list.join('')}</ol>${extra}`;
+}
+
+// ── 셀프 온보딩 3단계: 첫 화면 환영 카드 (닫을 때까지) ──
+// ① 우리 가게 의무 수 → 행정 ② 실제 냉장고 온도로 첫 기록 → 독일어 위생 문서 미리보기 (4°C는 예시로 채워 둘 뿐, 온도계를 보고 고친다)
+export function welcomeCard(ctx) {
+  const s = ctx.state;
+  const w = s.settings.welcome;
+  if (!w || w.closed || !isOwnerHere(ctx)) return '';
+  const n = obligationCount(s, ctx.today);
+  const temp = w.tempDone
+    ? `<p class="wc-ok">✓ ${T('첫 온도 기록 완료', 'Erste Temperatur erfasst')} · ${ctx.ui.web ? `<a href="${hyLink(ctx)}">${T('위생 문서 다시 보기', 'Hygiene-Protokoll ansehen')}</a>` : ''}</p>`
+    : `<div class="wc-temp"><label class="wc-in"><span>${T('냉장고 온도', 'Kühlschrank')}</span><input class="in" id="wc-temp" type="number" inputmode="decimal" step="0.1" min="-30" max="30" value="4" aria-describedby="wc-hint"><span aria-hidden="true">°C</span></label>
+      <button type="button" class="btn primary" data-act="wc-temp">${T('첫 기록 → 위생 PDF 미리보기', 'Erfassen → Hygiene-PDF')}</button></div>
+      <p class="muted small" id="wc-hint">${T('온도계에 보이는 숫자로 고친 뒤 누르세요.', 'Wert vom Thermometer eintragen.')}</p>`;
+  return `<section class="calm-card wc" aria-labelledby="wc-h"><div class="wc-top"><h3 id="wc-h">${T('가게가 준비됐어요', 'Dein Laden ist bereit')}</h3><button type="button" class="link" data-act="wc-close" aria-label="${T('닫기', 'Schließen')}">✕</button></div>
+    <a class="wc-row" href="#admin"><b class="wc-n">${n}</b><span>${T(`개의 관청·세무 의무가 우리 가게에 해당해요`, `Pflichten von Ämtern und Finanzamt gelten für dich`)} ›</span></a>
+    ${temp}</section>`;
+}
+export const hyLink = (ctx) => `/api/shops/${encodeURIComponent(ctx.ui.web.shopId)}/reports/hygiene?month=${ctx.today.slice(0, 7)}&back=now`;
+
+// 점진 제안: 한 줄, 하나씩, 닫을 수 있음
+export function nudgeCard(ctx) {
+  const staffCount = (ctx.state.team || []).filter((m) => m.role !== 'owner').length;
+  const n = nextNudge(ctx.state, ctx.today, { owner: isOwnerHere(ctx), staffCount, canPro: (f) => canHere(ctx, f) });
+  if (!n) return '';
+  return `<p class="nudge"><a href="${n.go}">${esc(T(n.ko, n.de))}</a><button type="button" class="link" data-act="nudge-close" data-id="${n.id}" aria-label="${T('닫기', 'Schließen')}">✕</button></p>`;
 }

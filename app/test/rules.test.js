@@ -8,7 +8,7 @@ import { RULES } from '../src/rules/registry.js';
 
 const leipzig = (extra = {}) => {
   const s = emptyState();
-  s.profile = { ...s.profile, country: 'DE', state: 'SN', city: 'leipzig', foundedOn: '2027-01-15', employees: true, alcohol: true, ...extra };
+  s.profile = { ...s.profile, country: 'DE', state: 'SN', city: 'leipzig', foundedOn: '2027-01-15', employees: true, alcohol: true, pos: true, ...extra }; // pos: 계산대를 쓰는 가게 (11단계부터 묻는 칸)
   return s;
 };
 const TODAY = '2026-12-04';

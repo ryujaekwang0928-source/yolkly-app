@@ -92,7 +92,7 @@ test('조건: 소규모사업자·인스타·포장·직원', () => {
 test('질문은 하나씩, 의무 먼저', () => {
   const q = nextQuestion(shop(), TODAY);
   assert.ok(q && q.rule.kind === 'obligation' && q.rule.ask);
-  const all = shop({ takeaway: false, b2b: false, online: false, algI: false });
+  const all = shop({ takeaway: false, b2b: false, online: false, algI: false, pos: false }); // 계산대 질문도 (11단계: 온보딩 스위치와 같은 칸)
   assert.equal(nextQuestion(all, TODAY), null);
 });
 

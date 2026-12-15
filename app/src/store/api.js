@@ -127,6 +127,11 @@ export function apiRepo({ shopId, role, memberKey, onRemote = () => {}, onNote =
         if (q.queued) { synced = state; queuedNote(); return true; }
         const r = q.res;
         if (r.status === 200) { version = r.json.version; synced = state; return true; }
+        // 플랜 때문에 막힘: 이 기기의 바뀐 것을 되돌리고(서버 것을 다시 받음) 이유를 한 줄로
+        if (r.status === 403 && r.json && (r.json.error === 'PLAN_READONLY' || r.json.error === 'PLAN_UPGRADE_REQUIRED')) {
+          onRemote(await this.load(), r.json.error === 'PLAN_READONLY' ? '구독이 끝나 지금은 읽기만 돼요. 기록 보기·문서·내보내기는 그대로예요.' : '이 기능은 Pro 플랜이에요. 가게 → 구독 관리에서 바꿀 수 있어요.');
+          return false;
+        }
         if (r.status === 409 && r.json && r.json.reason === 'conflict') {
           // 다른 기기에서 저장됨: 서버 것을 받아 화면을 바꾼다
           onRemote(await this.load(), '다른 기기에서 바뀐 내용이 있어 새로 불러왔어요.');
@@ -141,6 +146,7 @@ export function apiRepo({ shopId, role, memberKey, onRemote = () => {}, onNote =
       // 담아 뒀으면 이 기기 상태를 기준으로 삼는다 (같은 동작을 다음 저장 때 또 만들지 않게)
       if (q.queued) { synced = normalize(state); queuedNote(); return true; }
       const r = q.res;
+      if (r.status === 403 && r.json && r.json.error === 'PLAN_READONLY') { onRemote(await this.load(), '구독이 끝나 지금은 읽기만 돼요.'); return false; }
       if (r.status !== 200) return false;
       version = r.json.version;
       synced = normalize(r.json.state);
@@ -168,7 +174,7 @@ export function apiRepo({ shopId, role, memberKey, onRemote = () => {}, onNote =
 
 // 웹앱 모드의 AI: 아티팩트의 window.claude 대신 우리 서버를 거친다 (같은 모양: sample(input) · sample.json(input))
 const fileToData = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
-const AI_CODE = { 403: 'forbidden', 429: 'daily-limit', 503: 'no-ai-key' };
+const AI_CODE = { 403: 'forbidden', 429: 'daily-limit', 503: 'no-ai-key' }; // 403 PLAN_UPGRADE_REQUIRED 는 error 값 그대로
 export function serverSample(shopId, taskOf = () => 'chat') {
   const call = async (input, opts = {}, json = false) => {
     const images = opts.images ? await Promise.all(opts.images.map((f) => (typeof f === 'string' ? f : fileToData(f)))) : undefined;

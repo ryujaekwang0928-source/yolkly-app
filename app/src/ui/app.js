@@ -55,10 +55,15 @@ import { floorView, mountFloor } from './views/floor.js';
 import { coverStaffHtml } from './views/cover.js';
 import { mailDraftReady } from './views/mail.js';
 import { timelineView } from './views/timeline.js';
+import { canHere } from '../core/plan.js';
+import { planBanner } from './views/v6.js';
 import { openCover, respondCover, approveCover, closeCover } from '../shifts/plan.js';
 import { floorStatus } from '../floor/model.js';
 import { captureBar, lastHeard, heardSummary, heardStrip } from './views/capture.js';
 import { blockNow, blocksView, currentBlock } from './views/blocks.js';
+import { applyOnboarding } from '../core/onboard.js';
+import { OB_KINDS, staffOnboardView } from './views/auth.js';
+import { hyLink } from './views/timeline.js';
 import { checkItem, buildPreset, PRESET_LABEL } from '../rhythm/blocks.js';
 import { batonCards } from './views/baton.js';
 import { addHandover, splitNotes, openingBriefing, briefingFacts } from '../advisor/baton.js';
@@ -84,7 +89,7 @@ function readProposalEdit(p) {
   return patch;
 }
 import { authView, AUTH_ERR, LOGO } from './views/auth.js';
-import { initLang, setLang, T } from './i18n.js';
+import { initLang, setLang, T, LANG } from './i18n.js';
 import { marketingView, marketingHomeTile } from './views/marketing.js';
 import { aiButton, aiSheetHtml, navHtml, nowView, approveView, recordsView, shopView, meView, dutyView, approvalCount, tabOf, isOwner as v6Owner, OWNER_TABS, STAFF_TABS, PARENT, tabLabel } from './views/v6.js';
 import * as PP from '../advisor/photos.js';
@@ -291,6 +296,7 @@ function route() {
 
 function render() {
   if (ui.auth) { app.innerHTML = authView(ui); return; }
+  if (ui.staffOb && ui.web) { app.innerHTML = staffOnboardView(LANG, (state.profile || {}).shopName || ''); return; }
   runAgents();
   if (ui.unmount) { ui.unmount(); ui.unmount = null; }
   let r = route();
@@ -338,7 +344,7 @@ function render() {
     : isTab ? `<span class="shop">${ui.web ? `<span class="top-logo">${LOGO(22)}</span>` : ''}${esc(state.profile.shopName || '내 가게')}</span><h1 class="t tab-t">${esc(title)}</h1>`
     : `<a class="back" href="#${parent}" aria-label="${esc(TAB_TITLE[parent] || '지금')}으로">${icon('back')}</a><h1 class="t">${esc(title)}</h1>`;
   const nav = ui.inStart || r === 'start' ? '' : navHtml(ctx, r, owner ? approvalCount(ctx) : 0);
-  app.innerHTML = `<div class="shell v6${nav ? '' : ' no-side'}">${nav}<div class="mainwrap"><header class="top">${top}${r === 'start' ? '' : aiButton(ctx)}${ui.demo ? '<span class="save">체험 중</span>' : `<span class="save ${saveStatus}">${SAVE_LABEL[saveStatus]}</span>`}${ui.outboxN ? `<span class="save queued" role="status">${T(`보낼 기록 ${ui.outboxN}건 · 연결되면 보내요`, `${ui.outboxN} Einträge warten · werden gesendet, sobald Netz da ist`)}</span>` : ''}</header><main class="v-${r}">${demoBar(ui)}${body}</main></div></div>`;
+  app.innerHTML = `<div class="shell v6${nav ? '' : ' no-side'}">${nav}<div class="mainwrap"><header class="top">${top}${r === 'start' ? '' : aiButton(ctx)}${ui.demo ? '<span class="save">체험 중</span>' : `<span class="save ${saveStatus}">${SAVE_LABEL[saveStatus]}</span>`}${ui.outboxN ? `<span class="save queued" role="status">${T(`보낼 기록 ${ui.outboxN}건 · 연결되면 보내요`, `${ui.outboxN} Einträge warten · werden gesendet, sobald Netz da ist`)}</span>` : ''}</header><main class="v-${r}">${demoBar(ui)}${planBanner(ctx)}${body}</main></div></div>`;
   document.title = title ? `${title} · 운영 대시보드` : '운영 대시보드';
   hydratePhotos();
   renderSheet();
@@ -346,7 +352,7 @@ function render() {
   wireStack(app);
   if (r === 'floor' && state.floorMap) {
     const el = app.querySelector('#fl3');
-    if (el) ui.unmount = mountFloor(el, { ctx, owner, toast, who: () => activeMember(state), ai: sample, compressPhoto, canPhotos: () => Boolean(ui.web && ui.caps && ui.caps.photo && sample) });
+    if (el) ui.unmount = mountFloor(el, { ctx, owner: owner && canHere(ctx, 'floorMap'), viewOnly: !canHere(ctx, 'floorMap'), toast, who: () => activeMember(state), ai: sample, compressPhoto, canPhotos: () => Boolean(ui.web && ui.caps && ui.caps.photo && sample) });
   }
   if (model && sample && !ui.briefBusy && state.advisor.key !== model.key && !ui.briefTried.has(model.key)) runBrief(model, false);
 }
@@ -1086,6 +1092,58 @@ document.body.addEventListener('click', async (e) => {
       return;
     }
     case 'auth-back': ui.auth = { step: 'email' }; return render();
+    case 'staff-ob-go': {
+      ui.staffOb = false;
+      try { localStorage.setItem(`yk-staff-ob:${ui.web.shopId}:${state.settings.activeMember}`, '1'); } catch { /* */ }
+      location.hash = 'now';
+      return render();
+    }
+    case 'wc-close': case 'nudge-close': {
+      if (activeMember(state).role !== 'owner') return;
+      const st = state.settings;
+      const next = t.dataset.act === 'wc-close'
+        ? { ...state, settings: { ...st, welcome: st.welcome ? { ...st.welcome, closed: true } : null } }
+        : { ...state, settings: { ...st, nudges: { ...(st.nudges || {}), [t.dataset.id]: true } } };
+      ctx.commit(next); return render();
+    }
+    case 'wc-temp': {
+      if (activeMember(state).role !== 'owner') return;
+      const v = parseFloat(String((document.getElementById('wc-temp') || {}).value || '').replace(',', '.'));
+      if (!Number.isFinite(v) || v < -30 || v > 30) { toast(T('온도를 숫자로 적어 주세요.', 'Bitte eine Zahl eingeben.')); return; }
+      const dev = devicesOf(state).find((d) => d.kind === 'fridge') || { name: '냉장고', kind: 'fridge' };
+      let next = recordTemps(state, [{ name: dev.name, kind: 'fridge', temp: v }], { by: activeMember(state).name || '', at: new Date().toISOString(), context: 'open' });
+      next = { ...next, settings: { ...next.settings, welcome: { ...next.settings.welcome, tempDone: true } } };
+      ctx.commit(next);
+      if (ui.web && saver && saver.flushNow) { t.disabled = true; await saver.flushNow(); location.href = hyLink(ctx); return; }
+      return render();
+    }
+    case 'ob-kind': {
+      const k = OB_KINDS.find((x) => x.id === t.dataset.k);
+      if (!k || !ui.auth) return;
+      ui.auth = { ...ui.auth, step: 'ob2', err: '', ob: { ...(ui.auth.ob || {}), kind: k.id, open: k.hours[0], close: k.hours[1], takeaway: k.id === 'takeaway' ? true : (ui.auth.ob || {}).takeaway } };
+      return render();
+    }
+    case 'ob-back': if (ui.auth) { ui.auth = { ...ui.auth, ob: obRead(ui.auth.ob), step: 'ob1' }; } return render();
+    case 'ob-toggle': if (ui.auth && ui.auth.ob) ui.auth.ob[t.dataset.k] = t.checked; return;
+    case 'ob-finish': {
+      if (!ui.auth) return;
+      const ob = obRead(ui.auth.ob);
+      if (!ob.name) { ui.auth = { ...ui.auth, ob, err: T('가게 이름을 적어 주세요.', 'Bitte gib den Namen ein.') }; return render(); }
+      if (ui.auth.shopId && ui.web) {
+        state = applyOnboarding(state, ob, ctx.today);
+        ctx.commit(state); ui.auth = null; stampJoined(true); location.hash = 'home';
+        return render();
+      }
+      t.disabled = true;
+      (async () => {
+        if (ob.me) await apiFetch('/api/me', { method: 'POST', body: { name: ob.me } });
+        const r = await apiFetch('/api/shops', { method: 'POST', body: { name: ob.name } });
+        if (r.status !== 200) { ui.auth = { step: 'ob2', ob, err: AUTH_ERR[(r.json || {}).error] || T('만들지 못했어요.', 'Konnte nicht anlegen.') }; render(); return; }
+        ui.obPending = ob;
+        bootWeb();
+      })();
+      return;
+    }
     case 'auth-shop': {
       const name = (document.getElementById('auth-shop') || {}).value || '';
       const me = (document.getElementById('auth-name') || {}).value || '';
@@ -1497,6 +1555,17 @@ document.body.addEventListener('click', async (e) => {
       render();
       if (to === 'labor') setTimeout(() => { const el = document.getElementById('labor-settings'); if (el) el.scrollIntoView({ block: 'start' }); }, 60);
       return;
+    }
+    // ── 구독 (Stripe 결제 화면·고객 포털로 넘어간다. 카드·계좌는 Stripe 화면에서만) ──
+    case 'bill-checkout': case 'bill-portal': {
+      if (!ui.web || ui.web.role !== 'owner') return;
+      t.disabled = true;
+      const isCheckout = t.dataset.act === 'bill-checkout';
+      const path = isCheckout ? 'checkout' : 'portal';
+      const r = await apiFetch(`/api/shops/${ui.web.shopId}/billing/${path}`, { method: 'POST', body: isCheckout ? { tier: t.dataset.tier } : {} }).catch(() => null);
+      if (r && r.status === 200 && r.json.url && /^https:\/\/(checkout|billing)\.stripe\.com\//.test(r.json.url)) { location.href = r.json.url; return; }
+      t.disabled = false;
+      return toast(r && r.json && r.json.error === 'no-customer' ? '아직 결제한 적이 없어서 관리할 구독이 없어요.' : '결제 화면을 열지 못했어요. 잠시 뒤 다시 해 주세요.');
     }
     // ── 증빙 이메일 수신함 ──
     case 'mail-copy': {
@@ -2135,10 +2204,23 @@ async function bootWeb() {
     return true;
   }
   const shops = p.me.shops || [];
-  if (!shops.length) { ui.auth = { step: 'shop', name: p.me.user.name || '' }; render(); return true; }
+  if (!shops.length) { ui.auth = { step: 'ob1', ob: { me: p.me.user.name || '' } }; render(); return true; }
   let pick = shops[0];
   try { const want = localStorage.getItem('gage-shop'); pick = shops.find((x) => x.id === want) || pick; } catch { /* */ }
   return openShop(pick, p.me);
+}
+
+// 온보딩 2단계 입력값 (스위치는 누를 때마다 ob 에 이미 들어 있다)
+function obRead(prev = {}) {
+  const v = (id) => (document.getElementById(id) || {}).value;
+  const ob = { ...prev };
+  if (v('ob-name') !== undefined) ob.name = String(v('ob-name')).trim();
+  if (v('ob-me') !== undefined) ob.me = String(v('ob-me')).trim();
+  if (v('ob-open') !== undefined) ob.open = parseInt(v('ob-open'), 10);
+  if (v('ob-close') !== undefined) ob.close = parseInt(v('ob-close'), 10);
+  const c = v('ob-city');
+  if (c) { const [st, city] = String(c).split('|'); ob.state = (st || '').replace(/^DE-/, ''); ob.city = city; }
+  return ob;
 }
 
 async function loadWebMembers() {
@@ -2181,7 +2263,9 @@ async function openShop(shop, me) {
   repo = ar;
   sample = serverSample(shop.id, () => aiTask);
   aiImages = true;
-  ui.web = { shopId: shop.id, role: r.json.role, email: me.user.email, shops: me.shops };
+  // 플랜: 사장은 상태·결제 여부까지, 직원은 등급 이름만 (서버가 그렇게 보낸다)
+  ui.web = { shopId: shop.id, role: r.json.role, email: me.user.email, shops: me.shops, plan: r.json.plan || { effectiveTier: 'pro' } };
+  if (!canHere(ctx, 'ai')) sample = null; // Starter·해지: AI 버튼들이 저절로 사라진다
   ui.auth = null;
   loadWebMembers();
   photos = apiPhotoStore(shop.id);
@@ -2199,7 +2283,30 @@ async function openShop(shop, me) {
   loadWeather();
   saver = makeSaver(ar, { onStatus });
   ui.ready = true;
-  stampJoined(r.json.role === 'owner');
+  // 셀프 온보딩: 방금 만든 가게면 고른 답을 채우고, 아직 안 끝난 새 가게면 마법사로
+  if (r.json.role === 'owner' && ui.obPending) {
+    state = applyOnboarding(state, ui.obPending, ctx.today); ui.obPending = null; ui.inStart = false;
+    ctx.commit(state); location.hash = 'home';
+  } else if (r.json.role === 'owner' && (state.settings.onboardingDone === false || ui.inStart)) {
+    ui.inStart = false;
+    ui.auth = { step: 'ob1', shopId: shop.id, ob: { name: state.profile.shopName || shop.name, me: state.profile.ownerName || me.user.name || '' } };
+  }
+  // Stripe 결제 창에서 돌아옴: 웹훅이 플랜을 바꿀 시간을 잠깐 두고 다시 읽는다
+  const bill = new URLSearchParams(location.search).get('billing');
+  if (bill && r.json.role === 'owner') {
+    try { history.replaceState(null, '', `${location.pathname}${location.hash}`); } catch { /* */ }
+    if (bill === 'done') {
+      toast(T('결제가 끝났어요. 구독 상태를 곧 반영해요.', 'Zahlung erledigt – der Status wird gleich aktualisiert.'));
+      const sid = shop.id;
+      setTimeout(async () => {
+        const x = await apiFetch(`/api/shops/${encodeURIComponent(sid)}/state`).catch(() => null);
+        if (x && x.status === 200 && ui.web && ui.web.shopId === sid) { ui.web.plan = x.json.plan || ui.web.plan; sample = canHere(ctx, 'ai') ? serverSample(sid, () => aiTask) : null; render(); }
+      }, 4000);
+    } else toast(T('결제를 취소했어요. 바뀐 것은 없어요.', 'Zahlung abgebrochen – nichts geändert.'));
+  }
+  // 직원 첫 입장: 이 기기에서 처음이면 10초 화면 한 장
+  if (r.json.role !== 'owner') { try { ui.staffOb = !localStorage.getItem(`yk-staff-ob:${shop.id}:${r.json.memberKey}`); } catch { ui.staffOb = false; } }
+  stampJoined(r.json.role === 'owner' && !ui.auth);
   render();
   return true;
 }

@@ -2,6 +2,52 @@
 // 시안 A '노른자 아침' (2026-12-09 채택): 따뜻한 크림색, 로고·이름·한 줄 약속, 실제로 하는 일 세 가지, 폼은 한 칸.
 import { esc } from '../dom.js';
 import { T, langSwitch } from '../i18n.js';
+import { CITY_DATA } from '../../rules/places.js';
+
+// ── 사장 셀프 온보딩 (60초 · 3탭): ① 업종 → ② 가게 조건 → ③ 완성된 홈 + 환영 카드 ──
+export const OB_KINDS = [
+  { id: 'cafe', ic: '☕', ko: '카페·베이커리', de: 'Café · Bäckerei', hours: [7, 18] },
+  { id: 'restaurant', ic: '🍽️', ko: '일반 음식점', de: 'Restaurant', hours: [11, 22] },
+  { id: 'takeaway', ic: '🥡', ko: '배달·포장 전문', de: 'Lieferung · Abholung', hours: [11, 23] },
+];
+const hourOpts = (from, to, sel) => Array.from({ length: to - from + 1 }, (_, i) => from + i).map((h) => `<option value="${h}"${h === sel ? ' selected' : ''}>${String(h % 24).padStart(2, '0')}:00${h >= 24 ? ' (+1)' : ''}</option>`).join('');
+const cityOpts = (sel) => Object.entries(CITY_DATA).flatMap(([st, cities]) => Object.entries(cities).map(([id, [name]]) => `<option value="${st}|${id}"${id === sel ? ' selected' : ''}>${esc(name)}</option>`)).join('');
+const obSwitch = (key, label, sub, on) => `<label class="sw-row"><span class="sw-txt"><b>${label}</b><span class="fc-s">${sub}</span></span><span class="sw"><input type="checkbox" role="switch" data-act="ob-toggle" data-k="${key}"${on ? ' checked' : ''} aria-label="${label}"><span></span></span></label>`;
+// ── 직원 첫 입장 (10초 · 1화면): 언어 + 약속 한 줄 + 시작 ──
+export const STAFF_PROMISE = '이 앱의 기록은 절대 직원 평가나 점수에 쓰이지 않습니다.';
+const STAFF_PROMISE_DE = 'Die Einträge in dieser App werden nie zur Bewertung oder Benotung von Mitarbeitenden verwendet.';
+export function staffOnboardView(lang, shopName = '') {
+  const b = (v, label) => `<button type="button" class="btn${lang === v ? ' primary' : ''}" data-act="lang" data-v="${v}" aria-pressed="${lang === v}">${label}</button>`;
+  return shell(`<section class="au-card ob st-ob"><p class="au-k">${esc(shopName)}</p><h1 class="au-h">${T('환영해요', 'Willkommen')}</h1>
+    <div class="ob-langs" role="group" aria-label="Sprache · 언어">${b('ko', '한국어')}${b('de', 'Deutsch')}</div>
+    <p class="promise"><b>${lang === 'de' ? STAFF_PROMISE_DE : STAFF_PROMISE}</b></p>
+    <button type="button" class="btn primary wide" data-act="staff-ob-go">${T('시작하기', 'Los geht’s')}</button></section>`);
+}
+
+export function onboardView(a) {
+  const ob = a.ob || {};
+  const dots = (n) => `<p class="ob-dots" aria-label="${n}/3">${[1, 2, 3].map((i) => `<span class="${i <= n ? 'on' : ''}"></span>`).join('')}</p>`;
+  if (a.step === 'ob1') {
+    return `<section class="au-card ob">${dots(1)}<p class="au-k">${T('처음 한 번만 · 1분', 'Nur einmal · 1 Minute')}</p><h1 class="au-h">${T('어떤 가게인가요?', 'Was für ein Betrieb?')}</h1>
+      <div class="ob-kinds">${OB_KINDS.map((k) => `<button type="button" class="ob-kind${ob.kind === k.id ? ' on' : ''}" data-act="ob-kind" data-k="${k.id}"><span class="ob-ic" aria-hidden="true">${k.ic}</span><b>${T(k.ko, k.de)}</b></button>`).join('')}</div>
+      <p class="au-p small">${T('고르면 시간대별 할 일·기본 가게 배치가 바로 채워져요. 나중에 바꿀 수 있어요.', 'Danach sind Tagesablauf und Grundriss sofort da. Später änderbar.')}</p>${err(a)}</section>`;
+  }
+  const k = OB_KINDS.find((x) => x.id === ob.kind) || OB_KINDS[1];
+  return `<section class="au-card ob">${dots(2)}<button type="button" class="link-btn" data-act="ob-back">‹ ${T(k.ko, k.de)}</button><h1 class="au-h">${T('가게 조건', 'Dein Betrieb')}</h1>
+    <label class="field"><span>${T('가게 이름', 'Name des Ladens')}</span><input class="in" id="ob-name" maxlength="60" autocomplete="organization" value="${esc(ob.name || '')}" placeholder="${T('예: 서울 식당', 'z. B. Seoul Imbiss')}"></label>
+    ${a.shopId ? '' : `<label class="field"><span>${T('내 이름', 'Dein Name')}</span><input class="in" id="ob-me" maxlength="30" autocomplete="name" value="${esc(ob.me || '')}"></label>`}
+    <div class="field"><span>${T('영업시간', 'Öffnungszeiten')}</span><div class="ob-hours"><select class="in" id="ob-open" aria-label="${T('여는 시간', 'Öffnet')}">${hourOpts(5, 14, ob.open ?? k.hours[0])}</select><span aria-hidden="true">~</span><select class="in" id="ob-close" aria-label="${T('닫는 시간', 'Schließt')}">${hourOpts(14, 27, ob.close ?? k.hours[1])}</select></div></div>
+    <label class="field"><span>${T('도시', 'Stadt')}</span><select class="in" id="ob-city">${cityOpts(ob.city || 'leipzig')}</select></label>
+    <div class="ob-sw">
+      ${obSwitch('alcohol', T('주류 판매', 'Alkoholausschank'), T('맥주·와인·소주를 팔아요', 'Bier, Wein …'), ob.alcohol === true)}
+      ${obSwitch('takeaway', T('포장·배달', 'Abholung · Lieferung'), T('포장 용기·배달 앱', 'Verpackung, Liefer-Apps'), ob.takeaway ?? (k.id === 'takeaway'))}
+      ${obSwitch('pos', T('POS(전자 계산대) 사용', 'Kassensystem'), T('계산대·계산 앱', 'Kasse oder Kassen-App'), ob.pos === true)}
+      ${obSwitch('staff', T('직원 있음', 'Mitarbeitende'), T('알바·미니잡 포함', 'auch Minijob'), ob.staff === true)}
+    </div>
+    <p class="au-p small">${T('네 가지로 독일 관청·세무 의무 중 우리 가게에 해당하는 것만 골라요.', 'Damit filtern wir die Pflichten, die für dich gelten.')}</p>
+    <button type="button" class="btn primary wide" data-act="ob-finish">${T('완성된 가게 열기', 'Laden öffnen')}</button>${err(a)}</section>`;
+}
+
 
 export const LOGO = (size = 72) => `<svg class="y-logo" viewBox="0 0 512 512" width="${size}" height="${size}" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#111827"/><path d="M256 92c96 0 172 62 172 158 0 104-78 170-172 170S84 354 84 250c0-96 76-158 172-158z" fill="#F9FAFB"/><circle cx="256" cy="262" r="86" fill="#F5B301"/><circle cx="228" cy="236" r="18" fill="#FFE08A"/></svg>`;
 
@@ -17,6 +63,7 @@ export function authView(ui) {
       ${a.devLink ? `<p class="au-p small">${T('개발 모드 링크', 'Entwickler-Link')}: <a href="${esc(a.devLink)}">${T('바로 들어가기', 'direkt öffnen')}</a></p>` : ''}
       <button class="btn ghost" data-act="auth-back">${T('다른 주소로', 'Andere Adresse')}</button></section>`);
   }
+  if (a.step === 'ob1' || a.step === 'ob2') return shell(onboardView(a));
   if (a.step === 'shop') {
     return shell(`<section class="au-card"><p class="au-k">${T('처음 한 번만', 'Nur beim ersten Mal')}</p><h1 class="au-h">${T('가게 이름을 알려 주세요', 'Wie heißt dein Laden?')}</h1>
       <label class="field"><span>${T('가게 이름', 'Name des Ladens')}</span><input class="in" id="auth-shop" maxlength="60" autocomplete="organization" placeholder="${T('예: 서울 식당', 'z. B. Seoul Imbiss')}"></label>

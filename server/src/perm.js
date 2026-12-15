@@ -303,5 +303,5 @@ export function applyOp(state, rop) {
 // floorMap: 3D 지도·배치 프리셋·동선 저장은 사장만 (사장 저장 state.put으로만, 직원 동작은 applyOp에서 막는다)
 // coverRequests 만들기·승인·닫기, settings.labor(근로시간·미니잡 기준) 는 사장만
 // mail: 증빙 이메일 수신 주소 보기·재발급·이력
-export const OWNER_ONLY = new Set(['mail', 'settings.timeBlocks', 'floorMap', 'coverRequests', 'settings.labor', 'state.put', 'invite', 'member.update', 'member.remove', 'export', 'shop.delete', 'backups', 'insta.link', 'ledger', 'reports.owner', 'evidence']);
+export const OWNER_ONLY = new Set(['billing', 'mail', 'settings.timeBlocks', 'floorMap', 'coverRequests', 'settings.labor', 'state.put', 'invite', 'member.update', 'member.remove', 'export', 'shop.delete', 'backups', 'insta.link', 'ledger', 'reports.owner', 'evidence']);
 export const can = (member, action) => Boolean(member) && (member.role === 'owner' || !OWNER_ONLY.has(action));

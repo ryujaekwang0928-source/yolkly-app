@@ -153,7 +153,8 @@ export function batonMoments(state) {
 export async function batonNotices(db, at = nowIso()) {
   const { day, hour, minute } = localParts(at);
   const now = hour * 60 + minute;
-  const { results } = await db.prepare('SELECT ss.shop_id, ss.state FROM shop_state ss JOIN shops s ON s.id = ss.shop_id WHERE s.deleted_at IS NULL LIMIT 500').all();
+  // 오픈 브리핑·마감 피드백 알림은 Pro (베타·체험은 Pro, Starter·해지 가게에는 보내지 않는다)
+  const { results } = await db.prepare("SELECT ss.shop_id, ss.state FROM shop_state ss JOIN shops s ON s.id = ss.shop_id WHERE s.deleted_at IS NULL AND (s.plan_status IN ('beta', 'trial') OR (s.plan_status IN ('active', 'past_due') AND s.plan_tier = 'pro')) LIMIT 500").all();
   let made = 0;
   for (const row of results || []) {
     let state;
