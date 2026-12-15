@@ -204,7 +204,7 @@ export function costView(ctx) {
         ? `<ul class="mgrid">${list.map((x, i) => menuTile(x.m, x.e, alert, i)).join('')}</ul><p class="note">빨간 선이 경고선입니다. 누르면 그 메뉴 카드로 갑니다.</p>`
         : carousel('menu-car', list.map((x) => menuCard(x.m, x.e, alert, byId, vatMode)), { start, label: '메뉴 카드' });
       return `${head}${body}<div class="row-actions"><button class="btn" data-act="new-menu">${icon('plus')}메뉴 추가</button></div>`;
-    })() : `<div class="empty-box"><p>아직 메뉴가 없습니다.</p><p class="muted">메뉴 이름, 판매가, 재료를 넣으면 한 그릇에 얼마가 남는지 보입니다. 그램을 정확히 몰라도 '대략'으로 넣을 수 있습니다.</p><div class="row-actions"><button class="btn primary" data-act="new-menu">${icon('plus')}첫 메뉴 넣기</button>${s.sample ? '' : '<button class="btn ghost" data-act="load-sample">예시 가게로 둘러보기</button>'}</div></div>`}
+    })() : `<div class="empty-box"><p>아직 메뉴가 없습니다.</p><p class="muted">메뉴 이름, 판매가, 재료를 넣으면 한 그릇에 얼마가 남는지 보입니다. 그램을 정확히 몰라도 '대략'으로 넣을 수 있습니다.</p><div class="row-actions"><button class="btn primary" data-act="new-menu">${icon('plus')}첫 메뉴 넣기</button>${s.sample ? '' : '<button class="btn ghost" data-act="load-sample">예시 가게 보기</button>'}</div></div>`}
   </section>
   <section class="band more">
     ${acc('fixed', `한 달 고정비 <span class="muted">${formatEuro(totalFixed)}</span>`, `<ul class="fixed">${fixedRows}</ul><button class="btn ghost" data-act="add-fixed">${icon('plus')}항목 추가</button><p class="note">임대료, 인건비, 보험, 전기·가스처럼 팔든 안 팔든 매달 나가는 돈입니다.</p>`)}

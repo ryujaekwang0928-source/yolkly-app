@@ -45,7 +45,7 @@ export function onboardView(a) {
       ${obSwitch('staff', T('직원 있음', 'Mitarbeitende'), T('알바·미니잡 포함', 'auch Minijob'), ob.staff === true)}
     </div>
     <p class="au-p small">${T('네 가지로 독일 관청·세무 의무 중 우리 가게에 해당하는 것만 골라요.', 'Damit filtern wir die Pflichten, die für dich gelten.')}</p>
-    <button type="button" class="btn primary wide" data-act="ob-finish">${T('완성된 가게 열기', 'Laden öffnen')}</button>${err(a)}</section>`;
+    <button type="button" class="btn primary wide" data-act="ob-finish">${T('시작', 'Los')}</button>${err(a)}</section>`;
 }
 
 
@@ -76,7 +76,7 @@ export function authView(ui) {
   const form = `<form class="au-form" onsubmit="return false">
       <label class="field"><span>${T('이메일', 'E-Mail')}</span><input class="in" id="auth-email" type="email" inputmode="email" autocomplete="email" placeholder="name@beispiel.de" value="${esc(a.email || '')}"></label>
       ${dev ? `<label class="field"><span>${T('개발 키', 'Entwickler-Schlüssel')} <span class="muted small">(${T('테스트 기간에만', 'nur im Test')})</span></span><input class="in" id="auth-devkey" type="password" autocomplete="off" placeholder="${hasDevKey() ? T('이 기기에 저장됨', 'auf diesem Gerät gespeichert') : ''}"></label>` : ''}
-      <button class="btn primary wide" data-act="auth-send">${T('로그인 링크 받기', 'Anmeldelink senden')}</button>
+      <button class="btn primary wide" data-act="auth-send">${T('링크 받기', 'Link senden')}</button>
       <p class="au-p small center">${T('비밀번호 없이, 메일로 온 링크를 누르면 들어와요', 'Ohne Passwort – du bekommst einen Link per E-Mail')}</p>${err(a)}</form>`;
   if (a.invite) {
     // 직원 초대: 누가, 어느 가게에서 불렀는지 먼저. 직원에게 약속하는 것(평가에 안 씀)을 첫 화면에.
@@ -84,7 +84,7 @@ export function authView(ui) {
     return shell(`<section class="au-brand">${LOGO(56)}<p class="au-k">${T('초대받았어요', 'Du bist eingeladen')}</p>
       <h1 class="au-h">${shop ? T(`${shop}에서 함께 써요`, `${shop} lädt dich ein`) : T('가게에서 함께 써요', 'Dein Team lädt dich ein')}</h1>
       <p class="au-p">${T('내 근무표, 근무 바꾸기, 휴가 신청을 내 폰에서. 이 기록은 평가에 쓰지 않아요.', 'Dein Schichtplan, Schichten tauschen, Urlaub beantragen – auf deinem Handy. Diese Einträge dienen nicht deiner Bewertung.')}</p></section>
-      ${form.replace(T('로그인 링크 받기', 'Anmeldelink senden'), T('초대받은 이메일로 들어가기', 'Mit der eingeladenen E-Mail anmelden'))}`, { hero: true });
+      ${form.replace(T('링크 받기', 'Link senden'), T('초대 메일로 로그인', 'Mit Einladung anmelden'))}`, { hero: true });
   }
   return shell(`<section class="au-brand">${LOGO(72)}<p class="au-name">Yolkly</p>
       <h1 class="au-h">${T('작은 가게의 하루를, 한 화면에', 'Der Tag deines Ladens – auf einen Blick')}</h1>

@@ -60,7 +60,7 @@ function openingCard(ctx, b, v, acked) {
   }
   const layout = b.layout && !betaHides(ctx, 'floorMap') ? `<p class="bt-layout">${icon('h_floor')}<span>${esc(T(b.layout.text, `Einrichtung / Laufwege geändert (${b.layout.presetName}). Bitte die 3D-Karte ansehen.`))} <a href="#floor">${T('3D 지도 열기', '3D-Karte öffnen')}</a></span></p>` : '';
   return `<section class="band bt-card">${head}${layout}${weatherHtml(ctx, v.role)}${owner}${notes}${list}
-    <div class="row-actions"><button type="button" class="btn primary" data-act="bt-ack" data-card="open">${T('확인했어요', 'Gelesen')}</button>${v.role === 'owner' && ctx.ai && !ctx.ui.obAi ? '<button type="button" class="btn ghost" data-act="ob-ai">AI로 한 문단 요약</button>' : ''}</div></section>`;
+    <div class="row-actions"><button type="button" class="btn primary" data-act="bt-ack" data-card="open">${T('확인', 'Gelesen')}</button>${v.role === 'owner' && ctx.ai && !ctx.ui.obAi ? '<button type="button" class="btn ghost" data-act="ob-ai">AI 요약</button>' : ''}</div></section>`;
 }
 
 function closingCard(ctx, f, v, acked) {
@@ -72,7 +72,7 @@ function closingCard(ctx, f, v, acked) {
     return `<section class="band bt-card">${head}
       <p class="bt-ok">${mine.length ? T(`오늘 남긴 ${mine.length}개가 내일 오픈 조에게 잘 전달됐어요. 수고 많았어요!`, `${mine.length} Einträge gehen an die Frühschicht. Danke für heute!`) : T('오늘도 수고 많았어요. 내일 오픈 조에게 남길 말이 있으면 적어 주세요.', 'Danke für heute! Gibt es etwas für die Frühschicht?')}</p>
       ${mine.length ? noteList(mine.map((x) => ({ ...x, by: '' }))) : ''}${input}
-      <div class="row-actions"><button type="button" class="btn ghost" data-act="bt-ack" data-card="close">${T('확인했어요', 'Gelesen')}</button></div></section>`;
+      <div class="row-actions"><button type="button" class="btn ghost" data-act="bt-ack" data-card="close">${T('확인', 'Gelesen')}</button></div></section>`;
   }
   const cash = f.cash ? `현금 ${formatEuro(f.cash.countedCents)}${f.cash.zCents !== null ? ` · Z-Bon ${formatEuro(f.cash.zCents)}` : ''}` : '아직 현금 기록 없음';
   const warn = [
@@ -84,7 +84,7 @@ function closingCard(ctx, f, v, acked) {
       <li>${icon('now')}<span>승인 대기 ${f.pending}건</span></li>${f.notes.length ? `<li>${icon('mic')}<span>내일 오픈 조 바통 메모 ${f.notes.length}개</span></li>` : ''}</ul>
     ${weatherHtml(ctx, 'owner', { only: '내일' })}
     ${input}
-    <div class="row-actions">${f.pending ? `<a class="btn primary" href="#approve">승인 ${f.pending}건 한 번에 결재</a>` : ''}<button type="button" class="btn ghost" data-act="bt-ack" data-card="close">확인했어요</button></div></section>`;
+    <div class="row-actions">${f.pending ? `<a class="btn primary" href="#approve">승인 ${f.pending}건</a>` : ''}<button type="button" class="btn ghost" data-act="bt-ack" data-card="close">${T('확인', 'Gelesen')}</button></div></section>`;
 }
 
 export function batonCards(ctx, minutes = ctx.ui.nowMin ?? nowMinutes()) {

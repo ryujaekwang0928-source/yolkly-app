@@ -36,7 +36,7 @@ function briefCard(ctx, key) {
   let body;
   if (ui.briefBusy) body = `<p id="brief-live" class="brief-t">${esc(ui.briefBusy.text || '정리하는 중…')}</p>`;
   else if (ad.brief) {
-    body = `<p class="brief-t">${esc(ad.brief)}</p>${ad.unverified.length ? `<p class="unv">데이터에 없는 숫자: ${ad.unverified.map(esc).join(', ')} — 확인 필요</p>` : ''}${fresh ? '' : '<p class="unv">그 뒤로 데이터가 바뀌었습니다.</p>'}${ctx.ai ? `<button class="link" data-act="brief-refresh">${fresh ? '다시 정리' : '새 데이터로 다시 정리'}</button>` : ''}`;
+    body = `<p class="brief-t">${esc(ad.brief)}</p>${ad.unverified.length ? `<p class="unv">데이터에 없는 숫자: ${ad.unverified.map(esc).join(', ')} — 확인 필요</p>` : ''}${fresh ? '' : '<p class="unv">그 뒤로 데이터가 바뀌었습니다.</p>'}${ctx.ai ? `<button class="link" data-act="brief-refresh">다시 정리</button>` : ''}`;
   } else if (ctx.ai) body = '<p class="brief-t muted">정리하려면 AI 사용을 허락해 주세요.</p><button class="btn small" data-act="brief-refresh">정리 받기</button>';
   else body = '<p class="brief-t muted">AI 요약은 아티팩트 화면에서 열면 나옵니다. 다음 카드들은 계산 엔진이 만든 것이라 여기서도 정확합니다.</p>';
   return `<li class="icard brief-card"><p class="ic-k">참모 한마디</p>${body}</li>`;

@@ -13,7 +13,7 @@ export function dayWord(day, today) {
   return T(`${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일(${DOW_KO[dow(day)]})`, `${day.slice(8)}.${day.slice(5, 7)}.`);
 }
 // WhatsApp 공유 버튼 두 개 (한국어·독일어 문구). 문구에는 날짜·시간·링크만 (shifts/share.js)
-const waButtons = (slotId) => `<span class="cv-wa"><button type="button" class="btn small" data-act="cv-wa" data-slot="${esc(slotId)}" data-lang="ko">WhatsApp으로 공유</button><button type="button" class="btn small ghost" data-act="cv-wa" data-slot="${esc(slotId)}" data-lang="de" aria-label="WhatsApp (Deutsch)">DE</button></span>`;
+const waButtons = (slotId) => `<span class="cv-wa"><button type="button" class="btn small" data-act="cv-wa" data-slot="${esc(slotId)}" data-lang="ko">WhatsApp</button><button type="button" class="btn small ghost" data-act="cv-wa" data-slot="${esc(slotId)}" data-lang="de" aria-label="WhatsApp (Deutsch)">DE</button></span>`;
 const RULE_DE = { leave: 'Urlaub', avail: 'nicht verfügbar', busy: 'schon eingeteilt', rest: 'Ruhezeit', day: 'Tageshöchstzeit', minijob: 'Minijob-Grenze' };
 
 // ── 사장: 빈 근무마다 긴급 대타 카드 ──
@@ -36,13 +36,13 @@ function slotCard(ctx, slot) {
     const t = coverTally(req);
     const avail = req.targetMemberKeys.filter((k) => req.responses[k] === 'available');
     return `<div class="sh-card cv-card">${head}
-      <p class="small"><span class="stag st-doing">● 물어봤어요</span> 가능 ${t.available} · 어려움 ${t.declined} · 아직 ${t.waiting}</p>
+      <p class="small"><span class="stag st-doing">● 요청 중</span> 가능 ${t.available} · 불가 ${t.declined} · 대기 ${t.waiting}</p>
       ${avail.length ? `<ul class="cv-ok">${avail.map((k) => `<li><span>${esc(memberName(s, k))} <span class="muted small">가능해요</span></span><button type="button" class="btn small primary" data-act="cv-approve" data-id="${esc(req.id)}" data-m="${esc(k)}">승인</button></li>`).join('')}</ul>` : '<p class="small muted">답을 기다리는 중이에요. 가능하다는 답이 오면 알림이 가요.</p>'}
       <div class="row-actions">${waButtons(slot.id)}<button type="button" class="btn small ghost" data-act="cv-close" data-id="${esc(req.id)}">요청 닫기</button></div>
       <p class="small muted">WhatsApp 문구에는 날짜·시간·링크만 들어가요. 링크로 답할 수 있는 사람은 위 ${req.targetMemberKeys.length}명이에요.</p></div>`;
   }
   if (ctx.ui.coverPreview !== slot.id) {
-    return `<div class="sh-card cv-card">${head}<div class="row-actions"><button type="button" class="btn primary" data-act="cv-preview" data-slot="${esc(slot.id)}">🚨 긴급 대타 찾기</button></div></div>`;
+    return `<div class="sh-card cv-card">${head}<div class="row-actions"><button type="button" class="btn primary" data-act="cv-preview" data-slot="${esc(slot.id)}">🚨 대타 찾기</button></div></div>`;
   }
   const cand = coverCandidates(s, slot, { now: ctx.nowIso || new Date().toISOString() });
   const ok = cand.filter((c) => c.ok);
@@ -53,7 +53,7 @@ function slotCard(ctx, slot) {
     ${ok.length ? `<ul class="cv-list">${ok.map((c) => `<li><b>${esc(c.name)}</b>${c.minijob ? ' <small class="muted">미니잡</small>' : ''}${month(c)}${c.warns.map((w) => `<br><span class="small"><span class="stag st-soon">!</span> ${esc(w.text)}</span>`).join('')}</li>`).join('')}</ul>` : '<p class="small">지금 규칙 안에서 맡을 수 있는 사람이 없어요. 아래 이유를 보고 근무표에서 직접 정하세요.</p>'}
     ${no.length ? `<details class="cv-no"><summary class="small">빠진 사람 ${no.length} · 이유 보기</summary><ul class="cv-list">${no.map((c) => `<li><b>${esc(c.name)}</b> <span class="small">${c.blocks.map((b) => `<span class="stag st-late">${esc(COVER_RULE[b.rule])}</span> ${esc(b.text)}`).join(' · ')}</span></li>`).join('')}</ul></details>` : ''}
     <p class="small muted">알림에는 날짜와 시간만 가요. 누가·왜 빠졌는지는 직원에게 보이지 않아요.</p>
-    <div class="row-actions"><button type="button" class="btn primary" data-act="cv-send" data-slot="${esc(slot.id)}" ${ok.length ? '' : 'disabled'}>${ok.length}명에게 급하게 묻기</button>${ok.length ? waButtons(slot.id) : ''}<button type="button" class="btn ghost" data-act="cv-preview" data-slot="">닫기</button></div>
+    <div class="row-actions"><button type="button" class="btn primary" data-act="cv-send" data-slot="${esc(slot.id)}" ${ok.length ? '' : 'disabled'}>${ok.length}명에게 묻기</button>${ok.length ? waButtons(slot.id) : ''}<button type="button" class="btn ghost" data-act="cv-preview" data-slot="">닫기</button></div>
     ${ok.length ? '<p class="small muted">WhatsApp으로 공유해도 요청은 같은 사람들에게 열려요. 문구에는 날짜·시간·링크만 들어가요.</p>' : ''}</div>`;
 }
 
@@ -80,7 +80,7 @@ export function coverStaffHtml(ctx, me) {
     return `<section class="band cv-staff" aria-label="${T('긴급 대타 요청', 'Dringende Vertretung')}"><p class="ap-k">🚨 ${T('긴급 대타', 'Dringend')}</p>
       <h2 class="cv-q">${esc(T(`${when} 대타 가능하신가요?`, `${when}: Kannst du einspringen?`))}</h2>
       ${mine ? `<p class="small">${T(mine === 'available' ? '“가능해요”라고 답했어요. 사장님이 정하면 알려 드려요.' : '“어려워요”라고 답했어요. 괜찮아요.', mine === 'available' ? 'Du hast „Ja“ gesagt. Du bekommst Bescheid.' : 'Du hast „Nein“ gesagt. Kein Problem.')}</p>` : ''}
-      <div class="row-actions cv-two"><button type="button" class="btn ${mine === 'available' ? 'primary' : ''} big" data-act="cv-answer" data-id="${esc(c.id)}" data-v="available" aria-pressed="${mine === 'available'}">${T('가능해요', 'Ja, kann ich')}</button><button type="button" class="btn ${mine === 'declined' ? 'primary' : 'ghost'} big" data-act="cv-answer" data-id="${esc(c.id)}" data-v="declined" aria-pressed="${mine === 'declined'}">${T('어려워요', 'Leider nicht')}</button></div></section>`;
+      <div class="row-actions cv-two"><button type="button" class="btn ${mine === 'available' ? 'primary' : ''} big" data-act="cv-answer" data-id="${esc(c.id)}" data-v="available" aria-pressed="${mine === 'available'}">${T('가능', 'Ja')}</button><button type="button" class="btn ${mine === 'declined' ? 'primary' : 'ghost'} big" data-act="cv-answer" data-id="${esc(c.id)}" data-v="declined" aria-pressed="${mine === 'declined'}">${T('불가', 'Nein')}</button></div></section>`;
   }).join('');
 }
 

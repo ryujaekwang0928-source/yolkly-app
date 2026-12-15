@@ -9,7 +9,7 @@ import { weekKey } from './marketing.js';
 export const PHOTO_DAYS = 14;   // 사진 원본 보관
 export const FRESH_DAYS = 3;    // 사장 홈에 '올릴 사진'으로 보이는 기간
 export const MAX_PHOTO_BYTES = 300 * 1024; // 압축한 사진(data URL) 최대 크기
-export const PP_STATUS = { new: '올릴 사진', posted: '올렸음', skipped: '안 올림' };
+export const PP_STATUS = { new: '올릴 사진', posted: '게시됨', skipped: '안 올림' };
 
 const days = (a, b) => (Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b.slice(0, 10)}T00:00:00Z`)) / 86400000;
 

@@ -41,7 +41,7 @@ ${web ? '' : `      <div class="pref"><div><p class="ob-t">${s.sample ? '예시 
 `}      <div class="pref"><div><p class="ob-t">백업에서 되살리기</p><p class="ob-sub">${web ? '서버가' : '공유 저장소는'} 매일 요일별 백업 7개를 남깁니다. 잘못 지워졌을 때 여기서 고릅니다.</p>
       ${ctx.ui.backups ? (ctx.ui.backups.length ? `<ul class="idl">${ctx.ui.backups.map((b, i) => `<li class="small">${esc(b.where)} · ${esc(b.savedAt.slice(0, 16).replace('T', ' '))} · 재료 ${b.state.ingredients.length} · 메뉴 ${b.state.menus.length} · 기록 ${b.state.events.length} <button class="btn small" data-act="bk-restore" data-i="${i}">되살리기</button></li>`).join('')}</ul>` : '<p class="small muted">아직 백업이 없습니다.</p>') : ''}</div>
       <button class="btn" data-act="bk-list">백업 보기</button></div>
-${web ? '' : `      <div class="pref danger"><div><p class="ob-t">모두 지우고 처음부터</p><p class="ob-sub">모든 데이터(메뉴, 재료, 영수증, 일정 체크, 대화)를 지우고 가입 전으로 돌아갑니다. 공유 저장소의 기록도 지워지고 되돌릴 수 없습니다.</p></div><button class="btn ${armed ? 'danger-on' : 'danger'}" data-act="reset-all">${armed ? '한 번 더 누르면 지웁니다' : '모두 지우기'}</button></div>
+${web ? '' : `      <div class="pref danger"><div><p class="ob-t">모두 지우고 처음부터</p><p class="ob-sub">모든 데이터(메뉴, 재료, 영수증, 일정 체크, 대화)를 지우고 가입 전으로 돌아갑니다. 공유 저장소의 기록도 지워지고 되돌릴 수 없습니다.</p></div><button class="btn ${armed ? 'danger-on' : 'danger'}" data-act="reset-all">${armed ? '다시 눌러 삭제' : '모두 지우기'}</button></div>
 `}    </div>
     ${web ? '<p class="note">가게를 통째로 지우려면 가게 → 내 데이터에서 해요.</p>' : '<p class="note">지우기 전에 남겨 두고 싶으면 먼저 "데이터 복사"를 누르세요.</p>'}
     <button class="btn ghost" data-act="copy-json">데이터 복사</button>

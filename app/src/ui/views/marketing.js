@@ -49,7 +49,7 @@ function channels(ctx) {
   return `<section class="band mk-sec"><h2 class="tb-h">채널 · 맡기기</h2>${delegation(ctx)}
     <div class="mk-ch"><p><b>인스타그램</b> ${st.insta ? `<span class="muted">@${esc(st.insta)}</span>` : ''}</p>
       ${owner && !ctx.ui.web ? `<label class="field"><span>가게 계정 이름</span><input class="in" data-mk="insta" value="${esc(st.insta)}" placeholder="예: hana.kitchen.leipzig" maxlength="31" autocomplete="off"></label>
-      <label class="chk"><input type="checkbox" data-mk="instaPro" ${st.instaPro ? 'checked' : ''}> 비즈니스(프로페셔널) 계정으로 바꿨어요 <span class="muted small">· 인스타 설정 → 계정 유형, 무료</span></label>` : ''}
+      <label class="chk"><input type="checkbox" data-mk="instaPro" ${st.instaPro ? 'checked' : ''}> 비즈니스 계정 전환 완료 <span class="muted small">· 인스타 설정 → 계정 유형 (무료)</span></label>` : ''}
       ${ctx.ui.web ? igLink(ctx, owner) : `<p class="small"><span class="stag st-doing">시험 중</span> [인스타에 올리기] 한 번으로 바로 게시. claude.ai에 <b>Windsor.ai for Social Media</b>(게시)와 <b>Cloudinary</b>(사진을 몇 초만 공개 주소로)가 연결돼 있어야 해요.</p>`}
       <p class="small muted">연결하지 않아도 사진 카드의 [내보내기]로 캡션을 복사하고 사진을 저장해 인스타에 바로 올릴 수 있어요.</p>
       ${journeyLine(ctx)}</div>

@@ -38,7 +38,7 @@ test('화면: 지금 칸 하나만 크게, 지난 칸은 빠진 것 개수, 다�
   const s = shop();
   const html = timelineView(ctx(s, at('15:20')));
   assert.equal((html.match(/class="day now/g) || []).length, 1);
-  assert.match(html, /<li class="day past">[\s\S]*?오픈 준비[\s\S]*?빠진 것 2개/);
+  assert.match(html, /<li class="day past">[\s\S]*?오픈 준비[\s\S]*?미완료 2/);
   assert.match(html, /<li class="day next">[\s\S]*?다음[\s\S]*?사장 정산/);
   assert.doesNotMatch(html, /fl3-entry|3D 가게 지도 열기|오늘 흐름/);
   // 빠진 것 펼치기 → 지금 했어요 버튼 (기존 체크 동작 그대로)

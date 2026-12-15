@@ -114,15 +114,15 @@ export function adminView(ctx) {
     ? `<div class="hero empty"><p class="k">오픈 날짜가 필요합니다</p><p class="lead">기한은 오픈 날짜를 기준으로 계산합니다.</p><label class="field"><span>오픈일 (또는 예정일)</span><input class="in" type="date" id="ad-open" data-p="foundedOn" value=""></label></div>`
     : next.length
       ? `<div class="hero admin"><p class="k">다음에 할 일 <span class="muted">${next.length > 1 ? `${next.length}건 · 옆으로 밀기` : ''}</span></p>${carousel('ad-car', next
-          .map((x) => `<li class="nxcard${x.overdue ? ' late' : ''}"><div class="has-tip"><p class="nx-t">${esc(x.rule.title)}</p>${bang(ruleDetail(x, s), '자세히')}</div><p class="nx-d">${dueText(x, today)}</p><p class="nx-w">${esc(x.where || whoText(x.rule, p))}</p><div class="nx-a">${hasPacket(x.rule.id) ? `<button class="btn small primary" data-act="pk-open" data-rule="${esc(x.rule.id)}">서류 꾸러미</button>` : ''}<button class="btn small${hasPacket(x.rule.id) ? '' : ' primary'}" data-task="${esc(x.rule.id)}" data-v="done">끝냈어요</button>${x.task === 'doing' ? '<span class="tag">진행 중</span>' : `<button class="btn small ghost" data-task="${esc(x.rule.id)}" data-v="doing">진행 중</button>`}</div></li>`), { label: '다음에 할 일' })}</div>`
+          .map((x) => `<li class="nxcard${x.overdue ? ' late' : ''}"><div class="has-tip"><p class="nx-t">${esc(x.rule.title)}</p>${bang(ruleDetail(x, s), '자세히')}</div><p class="nx-d">${dueText(x, today)}</p><p class="nx-w">${esc(x.where || whoText(x.rule, p))}</p><div class="nx-a">${hasPacket(x.rule.id) ? `<button class="btn small primary" data-act="pk-open" data-rule="${esc(x.rule.id)}">서류 꾸러미</button>` : ''}<button class="btn small${hasPacket(x.rule.id) ? '' : ' primary'}" data-task="${esc(x.rule.id)}" data-v="done">완료</button>${x.task === 'doing' ? '<span class="tag">진행 중</span>' : `<button class="btn small ghost" data-task="${esc(x.rule.id)}" data-v="doing">진행 중</button>`}</div></li>`), { label: '다음에 할 일' })}</div>`
       : '<div class="hero"><p class="k">다음에 할 일</p><p class="big">기한 있는 일이 없습니다</p><p class="lead">아래 "계속 지킬 것"만 챙기면 됩니다.</p></div>';
 
   // Yolkly를 쓰기 전에 기한이 있던 한 번짜리 일: 몰아세우지 않고 한 번에 확인
   const pre = plan.filter((x) => x.task === 'prejoin');
   const preCard = pre.length ? `<div class="calm-card pre-card"><p class="k">Yolkly를 쓰기 전에 기한이 있던 일 ${pre.length}건</p>
     <p class="small">이미 영업 중이시면 대부분 끝내셨을 거예요. 맞으면 한 번에 정리하고, 아직 안 한 것만 골라 주세요.</p>
-    <ul class="pre-l">${pre.map((x) => `<li><span>${esc(x.rule.title)}</span><button type="button" class="btn small ghost" data-task="${esc(x.rule.id)}" data-v="notyet">안 했어요</button></li>`).join('')}</ul>
-    <button class="btn primary" data-act="prejoin-all">나머지는 다 했어요</button></div>` : '';
+    <ul class="pre-l">${pre.map((x) => `<li><span>${esc(x.rule.title)}</span><button type="button" class="btn small ghost" data-task="${esc(x.rule.id)}" data-v="notyet">미완료</button></li>`).join('')}</ul>
+    <button class="btn primary" data-act="prejoin-all">나머지 완료</button></div>` : '';
   let benefit = '';
   if (ask) {
     const q = ask.rule.ask;

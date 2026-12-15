@@ -7,7 +7,7 @@ import { sourceStats } from '../../store/schema.js';
 import { reviewQueue } from '../../rules/engine.js';
 import { SOURCE_LIST, CHECKED as TAX_CHECKED } from '../../tax/facts.js';
 
-const STATUS = { human: ['사람 확인 완료', 'ok'], official: ['공식 출처 · 사람 확인 전', ''], secondary: ['해설 자료만 · 확인 필요', 'warn'], unverified: ['출처 없음 · 화면에 숨김', 'warn'] };
+const STATUS = { human: ['확인 완료', 'ok'], official: ['공식 출처', ''], secondary: ['확인 필요', 'warn'], unverified: ['출처 없음', 'warn'] };
 
 // 화면에 쓰이는 모든 입력 숫자
 export function numberRegistry(s) {
@@ -85,6 +85,6 @@ export function verifyView(ctx) {
     ${acc('ai-acc', `영수증 AI 읽기 정확도 <span class="muted">${acc1 === null ? '아직 없음' : formatPct(acc1)}</span>`, `<p>확인한 영수증 ${is.receipts}장 · 줄 ${is.lines}개 · AI가 읽은 칸 ${is.fields}개 중 사람이 고친 칸 ${is.changed}개.</p><p class="note">10장을 넘기 전에는 자동 저장을 켜지 않습니다.</p>`)}
     ${acc('srcs', `세금 일정의 근거 <span class="muted">확인일 ${TAX_CHECKED}</span>`, `<ul class="srcs">${SOURCE_LIST.map((x) => `<li><b>${esc(x.title)}</b><br><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.source)}</a></li>`).join('')}</ul>`)}
     ${acc('store', '저장 위치', `<p>${esc(ctx.whereSaved)}${s.updatedAt ? ` · 마지막 수정 ${esc(s.updatedAt.slice(0, 16).replace('T', ' '))} (UTC)` : ''}</p><p class="note">공유 저장소면 사장님과 루크가 같은 기록을 봅니다. 이 기기면 다른 기기에서는 보이지 않습니다.</p>`)}
-    ${acc('io', '데이터 내보내기·가져오기', `<button class="btn" data-act="copy-json">전체 데이터 복사</button><label class="field"><span>가져올 데이터 붙여넣기</span><textarea class="in" id="import-box" rows="4" placeholder='{"v":1, ...}'></textarea></label><button class="btn ghost" data-act="import-json">가져오기 (지금 데이터를 바꿉니다)</button>`)}
+    ${acc('io', '데이터 내보내기·가져오기', `<button class="btn" data-act="copy-json">전체 데이터 복사</button><label class="field"><span>가져올 데이터 붙여넣기</span><textarea class="in" id="import-box" rows="4" placeholder='{"v":1, ...}'></textarea></label><button class="btn ghost" data-act="import-json">가져오기 (덮어쓰기)</button>`)}
   </section>`;
 }

@@ -108,7 +108,7 @@ export function basket(state, today) {
       ...x,
       rank: x.late ? 0 : 1,
       when: x.late ? `기한 ${-x.days}일 지남` : x.days === 0 ? '오늘까지' : `${short(x.date)} · ${x.days}일 남음`,
-      approve: x.kind === 'admin' ? { label: '끝냈어요', op: 'task-done', id: x.ruleId } : { label: '챙겼어요', op: 'tax-done', id: x.taxId },
+      approve: x.kind === 'admin' ? { label: '완료', op: 'task-done', id: x.ruleId } : { label: '완료', op: 'tax-done', id: x.taxId },
       link: x.kind === 'admin' ? '#admin' : '#tax',
     });
   }

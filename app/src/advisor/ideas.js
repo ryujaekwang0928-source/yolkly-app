@@ -3,7 +3,7 @@
 import { menuEconomics, indexById, vatModeOf, latestPurchase } from '../core/cost.js';
 import { formatEuro, formatPct, formatNum } from '../core/money.js';
 
-export const IDEA_STATUS = { new: '새 아이디어', try: '해 보는 중', later: '나중에', no: '이번엔 안 해요', worked: '잘 됐어요', meh: '별로였어요' };
+export const IDEA_STATUS = { new: '새 아이디어', try: '시도 중', later: '나중에', no: '안 함', worked: '성공', meh: '별로' };
 export const IDEA_TAG = { menu: '메뉴', process: '일하는 방식', customer: '손님', cost: '돈·재료', other: '기타' };
 
 export const IDEA_PREFIX = /^(아이디어|제안|건의|idee|vorschlag|idea)\s*[:：,]?\s*/i;

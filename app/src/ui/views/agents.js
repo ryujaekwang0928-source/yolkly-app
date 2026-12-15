@@ -22,7 +22,7 @@ export function cardHtml(run, c) {
     <div class="row-actions">${done
       ? `<span class="stag ${done === 'try' ? 'st-doing' : 'st-idle'}">${done === 'try' ? '● 2주 시험 중' : '이번엔 안 함'}</span>`
       : `<button class="btn small primary" data-act="ag-try" data-run="${esc(run.key)}" data-card="${esc(c.key)}">2주 시험하기</button>
-         <button class="btn small ghost" data-act="ag-no" data-run="${esc(run.key)}" data-card="${esc(c.key)}">이번엔 안 해요</button>`}
+         <button class="btn small ghost" data-act="ag-no" data-run="${esc(run.key)}" data-card="${esc(c.key)}">안 함</button>`}
       ${c.link ? `<a class="link-btn" href="${esc(c.link)}">숫자 보기</a>` : ''}</div>
   </article>`;
 }

@@ -14,7 +14,7 @@ function newSheet(ctx) {
   return `<div class="pp-new"><img class="pp-img" src="${esc(n.data)}" alt="${T('찍은 사진', 'Aufgenommenes Foto')}">
     <input class="in" id="pp-note" maxlength="120" value="${esc(n.note || '')}" placeholder="${T('무엇인가요? 예: 오늘의 김치찌개, 새로 구운 빵 (선택)', 'Was ist das? z. B. Tagesgericht, frisches Brot (optional)')}">
     <p class="muted small">${T('메모는 캡션에 그대로 쓰여요. 가격·할인은 사장님이 직접 넣어 주세요.', 'Deine Notiz landet im Text. Preise und Rabatte trägt die Leitung ein.')}</p>
-    <div class="row-actions"><button class="btn primary" data-act="pp-save">${canMarketing(ctx.state, activeMember(ctx.state)) ? '게시물 초안 만들기' : T('사장님께 보내기', 'An die Leitung senden')}</button><button class="btn ghost" data-act="pp-cancel">${T('취소', 'Abbrechen')}</button></div></div>`;
+    <div class="row-actions"><button class="btn primary" data-act="pp-save">${canMarketing(ctx.state, activeMember(ctx.state)) ? '초안 만들기' : T('사장님께 보내기', 'An die Leitung senden')}</button><button class="btn ghost" data-act="pp-cancel">${T('취소', 'Abbrechen')}</button></div></div>`;
 }
 
 // 인스타에 바로: 계정이 적혀 있고 올릴 권한이 있을 때. 두 번 눌러야 올라간다 (공개 게시라서)
@@ -45,8 +45,8 @@ function card(ctx, p) {
     ${warn.length ? `<p class="small">${warn.map((i) => `<span class="stag st-soon">! ${esc(i.msg)}</span>`).join(' ')}</p>` : ''}
     ${instaRow(ctx, p)}
     <div class="row-actions">
-      <button class="btn small ${(ctx.ui.web ? ctx.ui.insta && ctx.ui.insta.linked : ctx.state.settings.insta) ? 'ghost' : 'primary'}" data-act="pp-share" data-id="${esc(p.id)}">사진·캡션 내보내기</button>
-      ${ctx.ai && ctx.aiImages ? `<button class="btn small ghost" data-act="pp-ai" data-id="${esc(p.id)}">AI로 다시 쓰기</button>` : ''}
+      <button class="btn small ${(ctx.ui.web ? ctx.ui.insta && ctx.ui.insta.linked : ctx.state.settings.insta) ? 'ghost' : 'primary'}" data-act="pp-share" data-id="${esc(p.id)}">내보내기</button>
+      ${ctx.ai && ctx.aiImages ? `<button class="btn small ghost" data-act="pp-ai" data-id="${esc(p.id)}">AI 다시 쓰기</button>` : ''}
     </div>
     <div class="row-actions"><button class="btn small" data-act="pp-done" data-id="${esc(p.id)}">올렸음</button><button class="btn small ghost" data-act="pp-skip" data-id="${esc(p.id)}">안 올림</button></div>
   </li>`;

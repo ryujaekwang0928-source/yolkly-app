@@ -24,7 +24,7 @@ export function ritualTile(ctx) {
   const manual = ritualsFor(s).filter(([, r]) => r.manual);
   const missed = missedRituals(s, ctx.today, hour);
   const btns = manual.map(([id, r]) => `<button type="button" class="rt-quick" data-act="rt-start" data-id="${id}">${icon(r.icon)}<span>${esc(L(r))}</span></button>`).join('');
-  const missLine = missed.length ? `<p class="rt-miss">${missed.map((m) => `${esc(T(m.label, (RITUALS[m.id] || {}).de || m.label))} ${T('아직', 'noch offen')}`).join(' · ')} <button type="button" class="link-btn" data-act="rt-start" data-id="${missed[0].id}">${T('지금 하기', 'Jetzt machen')}</button></p>` : '';
+  const missLine = missed.length ? `<p class="rt-miss">${missed.map((m) => `${esc(T(m.label, (RITUALS[m.id] || {}).de || m.label))} ${T('미완료', 'offen')}`).join(' · ')} <button type="button" class="link-btn" data-act="rt-start" data-id="${missed[0].id}">${T('시작', 'Start')}</button></p>` : '';
   if (cur) {
     const r = RITUALS[cur];
     return { id: 'ritual', size: 'wide', urgency: 99, html: `<div class="rt-hero">
@@ -104,7 +104,7 @@ function stepBody(ctx, r, st, d) {
   }
   if (st.type === 'photo') {
     return ctx.aiImages
-      ? `<label class="cap cap-photo big">${icon('camera')}<span>${v.photo ? T('✓ 받았어요 · 다시 찍기', '✓ Erhalten · neu aufnehmen') : T('찍기', 'Foto')}</span><input type="file" id="rt-file" accept="image/*" capture="environment" hidden></label>
+      ? `<label class="cap cap-photo big">${icon('camera')}<span>${v.photo ? T('✓ 받음 · 다시', '✓ Da · neu') : T('찍기', 'Foto')}</span><input type="file" id="rt-file" accept="image/*" capture="environment" hidden></label>
          <p class="muted small">${T('AI가 영수증인지 확인하고 품목·단가를 읽습니다. 확인은 영수증 화면에서 합니다.', 'Die KI liest Artikel und Preise; die Leitung prüft sie danach.')}</p>`
       : `<p class="ib-empty-s">${T('이 화면에서는 사진 읽기를 쓸 수 없어요. 다음 단계에서 말로 남겨 주세요(예: "우유 10팩 들어옴").', 'Fotos lesen geht hier nicht. Schreib es im nächsten Schritt kurz auf (z. B. „10 Milch geliefert“).')}</p>`;
   }
@@ -120,7 +120,7 @@ function stepBody(ctx, r, st, d) {
     const home = s.profile.kind === 'home';
     return `<ul class="rt-list">${items.map((it) => `<li><b>${esc(it.name)}</b> ${it.qty !== null ? `${esc(formatNum(it.qty, 2))}${esc(unitWord(it.unit))}` : '<span class="stag st-soon">얼마나?</span>'} <span class="muted small">${esc(it.reason)}</span></li>`).join('')}</ul>
       <pre class="ord-msg">${esc(orderMessage(items, home ? 'ko' : 'de', s.profile.shopName))}</pre>
-      <div class="row-actions"><button class="btn" data-act="ord-copy">${home ? '목록 복사' : '메시지 복사'}</button><label class="chk"><input type="checkbox" id="rt-ordered" data-rt="ordered"${v.ordered ? ' checked' : ''}> ${home ? '샀어요' : '주문했어요'}</label></div>`;
+      <div class="row-actions"><button class="btn" data-act="ord-copy">${home ? '목록 복사' : '메시지 복사'}</button><label class="chk"><input type="checkbox" id="rt-ordered" data-rt="ordered"${v.ordered ? ' checked' : ''}> ${home ? '구매 완료' : '주문 완료'}</label></div>`;
   }
   if (st.type === 'idea') {
     return `<textarea class="in cap-text" id="rt-idea" data-rt="idea" rows="3" placeholder="${T('손님 말, 해 보고 싶은 것, 일이 편해질 방법… 한마디면 됩니다.', 'Was Gäste sagen, was du ausprobieren willst, was die Arbeit leichter macht … ein Satz reicht.')}">${esc(v.idea || '')}</textarea>
@@ -151,9 +151,9 @@ export function ideasTile(ctx) {
       <p class="muted small">${x.anon || !x.by ? '이름 없이' : esc(x.by)} · ${esc(koDate(localDay(x.at), false))} · <span class="tag">${IDEA_TAG[x.tag]}</span>${sim.length ? ` · <b>비슷한 말 ${sim.length}건 더</b>` : ''}</p>
       ${en.length ? `<ul class="idc-en">${en.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
       ${needsResult(x, ctx.today)
-        ? `<p class="small"><span class="stag st-soon">! 2주 시험 끝</span> 어땠나요?</p><div class="row-actions"><button class="btn small" data-act="idea-set" data-id="${x.id}" data-v="worked">잘 됐어요</button><button class="btn small ghost" data-act="idea-set" data-id="${x.id}" data-v="meh">별로였어요</button><button class="btn small ghost" data-act="idea-set" data-id="${x.id}" data-v="try">2주 더</button></div>`
+        ? `<p class="small"><span class="stag st-soon">! 2주 시험 끝</span> 어땠나요?</p><div class="row-actions"><button class="btn small" data-act="idea-set" data-id="${x.id}" data-v="worked">성공</button><button class="btn small ghost" data-act="idea-set" data-id="${x.id}" data-v="meh">별로</button><button class="btn small ghost" data-act="idea-set" data-id="${x.id}" data-v="try">2주 더</button></div>`
         : `<input class="in small-in" id="idr-${x.id}" data-idea-reply="${x.id}" placeholder="한 줄 답 (선택)" value="${esc(x.reply || '')}">
-           <div class="row-actions"><button class="btn small primary" data-act="idea-set" data-id="${x.id}" data-v="try">해 보자</button><button class="btn small ghost" data-act="idea-set" data-id="${x.id}" data-v="later">나중에</button><button class="btn small ghost" data-act="idea-set" data-id="${x.id}" data-v="no">이번엔 안 해요</button></div>`}
+           <div class="row-actions"><button class="btn small primary" data-act="idea-set" data-id="${x.id}" data-v="try">시도</button><button class="btn small ghost" data-act="idea-set" data-id="${x.id}" data-v="later">나중에</button><button class="btn small ghost" data-act="idea-set" data-id="${x.id}" data-v="no">안 함</button></div>`}
     </li>`;
   };
   const list = [...due, ...fresh].slice(0, 3);

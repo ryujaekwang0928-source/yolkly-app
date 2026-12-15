@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { app } from '../src/worker.js';
 import { makeDb } from './d1shim.js';
 import { emptyState, normalize } from '../../app/src/store/schema.js';
+import { shopClock } from '../../app/src/core/clock.js';
 
 const ORIGIN = 'https://gage.test';
 const DEVKEY = 'test-dev-key-1234567890';
@@ -917,8 +918,8 @@ test('AI가 실패하면(서버 오류·하루 한도) 말은 버리지 않고 �
   assert.ok(st);
   assert.match(st.inbox.at(-1).text, /Bitte 3 kg Reis bestellen/);
   assert.equal(st.captureLog.at(-1).error, 'upstream');
-  // 하루 한도(80회)를 넘었을 때도 같은 폴백
-  const day = new Date().toISOString().slice(0, 10);
+  // 하루 한도(80회)를 넘었을 때도 같은 폴백 (서버와 같은 가게 시계 날짜: UTC 23시대에도 맞게)
+  const day = shopClock().day;
   await env.DB.prepare('INSERT INTO ai_usage (shop_id, day, calls, input_tokens, output_tokens) VALUES (?, ?, 80, 0, 0) ON CONFLICT(shop_id, day) DO UPDATE SET calls = 80').bind(shopId, day).run();
   let called = 0;
   env.AI_FETCH = async () => { called += 1; return new Response('{}', { status: 200 }); };

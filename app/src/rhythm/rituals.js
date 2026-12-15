@@ -13,12 +13,12 @@ export const RITUALS = {
     { id: 'temps', type: 'temps', label: '냉장·냉동 온도', de: 'Kühl- und Gefriertemperatur' },
     { id: 'today', type: 'today', label: '오늘 꼭 할 일', de: 'Heute unbedingt erledigen' },
   ] },
-  delivery: { mode: 'shop', label: '납품 왔어요', de: 'Lieferung da', manual: true, icon: 'intake', steps: [
+  delivery: { mode: 'shop', label: '납품', de: 'Lieferung', manual: true, icon: 'intake', steps: [
     { id: 'photo', type: 'photo', label: '납품서·영수증 사진', de: 'Foto von Lieferschein oder Beleg' },
     { id: 'chill', type: 'temps', label: '찬 물건 온도', de: 'Temperatur der Kühlware', only: 'delivery' },
     { id: 'say', type: 'say', label: '빠진 것·이상한 것 있나요?', de: 'Fehlt etwas oder stimmt etwas nicht?', hint: '예: 우유 2팩 덜 옴, 상추 상태 나쁨', hintDe: 'z. B. 2 Packungen Milch fehlen, Salat welk', optional: true },
   ] },
-  shift: { mode: 'shop', label: '교대해요', de: 'Schichtwechsel', manual: true, icon: 'labor', steps: [
+  shift: { mode: 'shop', label: '교대', de: 'Schichtwechsel', manual: true, icon: 'labor', steps: [
     { id: 'handover', type: 'say', label: '다음 사람에게 한마디', de: 'Kurz für die nächste Schicht', hint: '예: 커피머신 물 갈아야 함, 오트밀크 1팩 남음', hintDe: 'z. B. Kaffeemaschine Wasser wechseln, noch 1 Hafermilch', note: true },
     { id: 'idea', type: 'idea', label: '오늘 떠오른 것 있어요?', de: 'Ist dir heute etwas eingefallen?', optional: true },
     { id: 'out', type: 'who-out', label: '누가 끝내나요?', de: 'Wer hört auf?' },

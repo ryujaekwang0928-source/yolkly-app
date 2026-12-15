@@ -228,7 +228,7 @@ export function approvalItems(ctx) {
   }
   for (const x of (s.ideas || []).filter((i) => i.status === 'new')) {
     items.push({ key: `idea:${x.id}`, kind: '아이디어', order: order++, title: x.text.slice(0, 60),
-      html: `<p class="ap-k">팀 아이디어 · ${x.anon || !x.by ? '이름 없이' : esc(x.by)}</p><h3 class="ap-t">${esc(x.text)}</h3><input class="in small-in" id="idr-${x.id}" data-idea-reply="${x.id}" placeholder="한 줄 답 (선택)" value="${esc(x.reply || '')}"><div class="row-actions"><button class="btn primary" data-act="idea-set" data-id="${x.id}" data-v="try">해 보자 · 2주</button><button class="btn ghost" data-act="idea-set" data-id="${x.id}" data-v="later">나중에</button><button class="btn ghost" data-act="idea-set" data-id="${x.id}" data-v="no">이번엔 안 해요</button></div>` });
+      html: `<p class="ap-k">팀 아이디어 · ${x.anon || !x.by ? '이름 없이' : esc(x.by)}</p><h3 class="ap-t">${esc(x.text)}</h3><input class="in small-in" id="idr-${x.id}" data-idea-reply="${x.id}" placeholder="한 줄 답 (선택)" value="${esc(x.reply || '')}"><div class="row-actions"><button class="btn primary" data-act="idea-set" data-id="${x.id}" data-v="try">2주 시도</button><button class="btn ghost" data-act="idea-set" data-id="${x.id}" data-v="later">나중에</button><button class="btn ghost" data-act="idea-set" data-id="${x.id}" data-v="no">안 함</button></div>` });
   }
   const due2 = ideasTile(ctx);
   if (due2 && /2주 시험 끝/.test(due2.html)) items.push({ key: 'idea-due', kind: '아이디어', days: 0, order: order++, title: '2주 시험 끝난 아이디어', html: `<p class="ap-k">아이디어 · <b>결과 정하기</b></p>${due2.html.replace(/<div class="sec-head">.*?<\/div>/s, '').replace('<a class="link more-link" href="#stock">아이디어 전체 ›</a>', '')}` });
@@ -334,7 +334,7 @@ export function placeOnboard(ctx) {
     ${citySel}
     <ul class="place-facts"><li><b>지킬 일 ${sum.total}개</b>${sum.local ? ` · 그중 ${p.state === 'BE' || p.state === 'HH' || p.state === 'HB' ? '이 도시' : '이 주'}만의 것 ${sum.local}개` : ''}</li><li><b>공휴일 ${hol}일</b> · 세금 기한에 반영</li>${hs ? `<li><b>영업세율 ${hs.rate} %</b> <span class="muted small">DIHK ${esc(hs.source.asOf)} 기준</span></li>` : ''}${sum.watch ? `<li><b>바뀔 수 있는 법 ${sum.watch}개</b> · 확정되면 알려 드려요</li>` : ''}</ul>
     ${q ? `<p class="small muted">질문 ${sum.asks}개만 답하면 더 정확해져요: ${esc(q.rule.ask.question)}</p>` : ''}
-    <div class="nx-a"><a class="btn primary" href="#admin">우리 가게 할 일 보기</a><button class="btn ghost" data-act="place-ok">좋아요</button></div>
+    <div class="nx-a"><a class="btn primary" href="#admin">할 일 보기</a><button class="btn ghost" data-act="place-ok">확인</button></div>
     <p class="muted small">출처가 확인된 것만 보여 드리고, 분기마다 법 변경을 다시 점검해요.</p></div></section>`;
 }
 
@@ -553,7 +553,7 @@ export function planCard(ctx) {
     <p class="muted small">세전(Netto) 금액, 부가세는 결제 화면에서 더해져요. 카드·SEPA 자동이체. 쿠폰 코드를 넣을 수 있어요. 어느 플랜이든, 해지해도 쌓인 기록 보기·독일어 문서·전체 내보내기·가게 지우기는 그대로예요.</p>`;
   const paying = (p.status === 'active' || p.status === 'past_due') && p.hasCustomer;
   const buttons = paying
-    ? `<button type="button" class="btn primary" data-act="bill-portal">플랜 변경·영수증 관리</button>`
+    ? `<button type="button" class="btn primary" data-act="bill-portal">구독 관리</button>`
     : `<div class="pc-pick"><button type="button" class="btn" data-act="bill-checkout" data-tier="starter">Starter 선택</button><button type="button" class="btn primary" data-act="bill-checkout" data-tier="pro">Pro 선택</button></div>`;
   return foldCard('shop-plan', 'money', '구독 관리', `${badge}${until}`, `${table}${buttons}`);
 }
@@ -562,7 +562,7 @@ export function planBanner(ctx) {
   const p = ctx.ui.web && ctx.ui.web.plan;
   if (!p) return '';
   if (p.effectiveTier === 'readonly') return `<p class="plan-banner" role="status">구독이 끝나 읽기 전용이에요. 기록 보기·독일어 문서·전체 내보내기·가게 지우기는 그대로 돼요.${ctx.ui.web.role === 'owner' && p.billing ? ' <a href="#shop">다시 구독하기 ›</a>' : ''}</p>`;
-  if (p.status === 'past_due' && ctx.ui.web.role === 'owner') return `<p class="plan-banner warn" role="status">결제가 되지 않았어요. 결제 수단을 확인해 주세요.${p.billing && p.hasCustomer ? ' <button type="button" class="link-btn" data-act="bill-portal">결제 수단 고치기</button>' : ''}</p>`;
+  if (p.status === 'past_due' && ctx.ui.web.role === 'owner') return `<p class="plan-banner warn" role="status">결제가 되지 않았어요. 결제 수단을 확인해 주세요.${p.billing && p.hasCustomer ? ' <button type="button" class="link-btn" data-act="bill-portal">결제 수단 변경</button>' : ''}</p>`;
   return '';
 }
 

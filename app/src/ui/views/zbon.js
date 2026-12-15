@@ -24,7 +24,7 @@ export function zbonPanel(ctx) {
   if (!review) {
     return `<div class="zb"><label class="btn primary wide zb-shot">${icon('camera')} ${T('Z-Bon 사진 찍기', 'Z-Bon fotografieren')}<input type="file" id="zb-file" accept="image/*" capture="environment" hidden></label>
       <p class="muted small">${T('계산대 일마감 영수증(Tagesabschluss) 한 장. AI가 숫자를 옮기면 합계는 앱이 다시 계산해요.', 'Ein Tagesabschluss-Bon. Die Summen prüft die App selbst nach.')}</p>
-      <p><button type="button" class="link" data-act="zb-manual">${T('사진 없이 숫자만 넣기', 'Nur Zahlen eintippen')}</button></p></div>`;
+      <p><button type="button" class="link" data-act="zb-manual">${T('직접 입력', 'Eintippen')}</button></p></div>`;
   }
   const c = checkZbon(review);
   const shown = z.checked === true; // 처음 열 때는 빈 칸에 주황을 칠하지 않는다 (AI 초안은 바로 검산 표시)
@@ -38,7 +38,7 @@ export function zbonPanel(ctx) {
     <div class="zb-two">${field('cashGross', review.cashGross, bad('cashGross'))}${field('cardGross', review.cardGross, bad('cardGross'))}</div>
     <div class="zb-two">${field('gross7', review.gross7, bad('gross7'))}${field('gross19', review.gross19, bad('gross19'))}</div>
     ${tax}${issues}
-    <div class="actions"><button type="button" class="btn primary wide" data-act="zb-ok">${T('확정 · 장부에 넣기', 'Bestätigen')}</button></div>
+    <div class="actions"><button type="button" class="btn primary wide" data-act="zb-ok">${T('확정', 'Bestätigen')}</button></div>
     <p class="muted small">${T('확정하면 그날 마감 매출(Z 합계)로 들어가고 손익분기에 바로 반영돼요. 다시 확정하면 앞 기록은 취소 전표로 남아요.', 'Wird als Tagesumsatz gebucht. Korrekturen bleiben als Storno sichtbar.')}</p>
   </div>`;
 }

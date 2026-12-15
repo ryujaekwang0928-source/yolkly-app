@@ -41,7 +41,7 @@ function certTag(c) {
 
 // 세무 처리의 반복 순서. 누가 하느냐에 따라 사장님이 할 단계의 이름이 달라진다.
 // 상태 5단계. 색은 상태에만 쓴다(세목은 줄 이름으로만 구분). 흐리게 하는 기준은 '시간'이 아니라 '끝남'.
-export const STATUS = { done: '끝', doing: '진행 중', soon: '임박', late: '지남', idle: '아직', pre: '쓰기 전' };
+export const STATUS = { done: '완료', doing: '진행 중', soon: '임박', late: '지남', idle: '미완료', pre: '쓰기 전' };
 const RANK = { late: 5, soon: 4, doing: 3, idle: 2, done: 1, pre: 0 };
 export function statusOf(state, ev, today) {
   const n = stepOf(state, ev);

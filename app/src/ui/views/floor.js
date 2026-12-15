@@ -441,7 +441,7 @@ export function mountFloor(root, api) {
         inside = `<p class="ap-k">${T('이 안의 재료', 'Was liegt hier')}${cs.length ? ` · ${cs.length}` : ''}</p>
           ${cs.length ? `<ul class="fl3-in">${cs.map((c) => `<li><span>${LEVEL[c.level][0]}</span><span>${esc(c.name)}</span><span class="muted small">${esc(qtyText(c))}</span><span class="small">${T(LEVEL[c.level][1], LEVEL[c.level][2])}</span></li>`).join('')}</ul>`
             : `<p class="small muted">${api.owner ? T('어떤 재료가 여기 있는지 정하면, 누르기만 해도 남은 양과 떨어진 것이 보여요.', 'Lege fest, was hier liegt.') : T('사장님이 아직 이 안의 재료를 정하지 않았어요.', 'Noch nicht festgelegt.')}</p>`}
-          ${api.owner ? `<p><button type="button" class="btn small" data-fl="pick">${T(cs.length ? '재료 바꾸기' : '이 안의 재료 정하기', 'Zutaten festlegen')}</button></p>` : ''}`;
+          ${api.owner ? `<p><button type="button" class="btn small" data-fl="pick">${T(cs.length ? '재료 변경' : '재료 정하기', 'Zutaten')}</button></p>` : ''}`;
       }
     }
     // ③ 바로 하기

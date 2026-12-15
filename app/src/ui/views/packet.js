@@ -61,12 +61,12 @@ export function packetView(ctx, ruleId) {
 
     ${mail ? `<h3 class="pk-h">${online ? 5 : 4}. 메일로 낼 때 (독일어 초안)</h3>
       <textarea class="in pk-mail" id="pk-mail" rows="10">${esc(mail.body)}</textarea>
-      <div class="row-actions"><a class="btn small" href="${esc(mail.href)}">메일 앱에서 열기</a><button class="btn small ghost" data-act="pk-copy-mail">본문 복사</button><button class="btn small ghost" data-act="pk-print">인쇄 · PDF로 저장</button></div>
-      <p class="small muted">받는 곳: ${esc(mail.to || '— (주소 확인 전)')} · 제목: ${esc(mail.subject)}</p>` : `<div class="row-actions"><button class="btn small ghost" data-act="pk-print">인쇄 · PDF로 저장</button></div>`}
+      <div class="row-actions"><a class="btn small" href="${esc(mail.href)}">메일 앱에서 열기</a><button class="btn small ghost" data-act="pk-copy-mail">본문 복사</button><button class="btn small ghost" data-act="pk-print">PDF 저장</button></div>
+      <p class="small muted">받는 곳: ${esc(mail.to || '— (주소 확인 전)')} · 제목: ${esc(mail.subject)}</p>` : `<div class="row-actions"><button class="btn small ghost" data-act="pk-print">PDF 저장</button></div>`}
 
     <h3 class="pk-h">끝낸 뒤</h3>
     <div class="pk-done"><input class="in" id="pk-ref" placeholder="접수 번호 (있으면)" value="${esc(ctx.ui.pkRef || (done ? done.ref : ''))}">
       <div class="seg mini" role="group" aria-label="어떻게 냈나">${[['online', '온라인'], ['mail', '메일'], ['visit', '방문'], ['advisor', '세무사']].map(([k, l]) => `<button type="button" data-act="pk-how" data-v="${k}" aria-pressed="${(ctx.ui.pkHow || (done && done.how) || 'online') === k}">${l}</button>`).join('')}</div>
-      <button class="btn primary" data-act="pk-done" data-rule="${esc(ruleId)}">냈어요</button></div>
+      <button class="btn primary" data-act="pk-done" data-rule="${esc(ruleId)}">제출 완료</button></div>
   </section>`;
 }

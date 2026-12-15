@@ -270,7 +270,7 @@ function startView() {
     body = `<h1 class="q">반갑습니다.<br>어떻게 불러 드릴까요?</h1>
       <label class="field"><span>이름</span><input class="in big" id="st-name" data-start="ownerName" value="${esc(p.ownerName)}" placeholder="예: 김민수" autocomplete="name"></label>
       <label class="field"><span>가게 이름 (선택)</span><input class="in" id="st-shop" data-start="shopName" value="${esc(p.shopName)}" placeholder="예: 서울식당"></label>
-      <div class="actions"><button class="btn primary" data-act="start-next">가게로 시작</button><button class="btn ghost" data-act="load-sample">예시 가게로 둘러보기</button></div>
+      <div class="actions"><button class="btn primary" data-act="start-next">가게로 시작</button><button class="btn ghost" data-act="load-sample">예시 가게 보기</button></div>
       <div class="dm-entry"><p><b>가상 체험</b> · 직원 8명 한식당의 하루를 13장면으로 따라가 봅니다. 사장과 직원 화면을 오가며, 무엇이 어떻게 줄어드는지 봅니다. 저장되지 않아요.</p><button class="btn primary" data-act="demo-start" data-i="0">가상 체험 시작</button></div>
       <p class="note">집 부엌 모드는 세금·관청 일을 빼고, 장보기·재고·버린 것만 봅니다. 나중에 설정에서 가게로 바꿀 수 있습니다.</p>`;
   } else if (step === 1) {

@@ -98,7 +98,7 @@ test('AI 키 없이도 카드가 다 나온다 (엔진 요약), 직원 카드에
   assert.doesNotMatch(morning, /AI로 한 문단/); // AI가 없으면 버튼도 없다
   const evening = batonCards({ state: owner, today: TODAY, ui: { nowMin: 21 * 60 + 30, web: { role: 'owner', shopId: 'sh' }, acks: {} } });
   assert.match(evening, /현금 412,50/);
-  assert.match(evening, /승인 2건 한 번에 결재/);
+  assert.match(evening, />승인 2건<\/a>/);
   const staffState = { ...staffProjection(s, { role: 'staff', member_key: 'mb_mia', name: 'Mia', delegated: [] }) };
   const se = batonCards({ state: normalize(staffState), today: TODAY, ui: { nowMin: 21 * 60 + 30, web: { role: 'staff', shopId: 'sh' }, acks: {} } });
   assert.match(se, /잘 전달됐어요/);

@@ -72,7 +72,7 @@ export function draftCard(ctx, ev, i, n) {
     ${body}
     ${pv.lines.length ? `<ul class="ib-fx">${pv.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
     ${pv.warn ? `<p class="ib-warn">${esc(pv.warn)}</p>` : ''}
-    <div class="row-actions"><button class="btn ghost" data-act="ib-drop" data-ev="${ev.id}">버리기</button><button class="btn primary big-ok" data-act="ib-ok" data-ev="${ev.id}">✓ 맞아요</button></div>
+    <div class="row-actions"><button class="btn ghost" data-act="ib-drop" data-ev="${ev.id}">버리기</button><button class="btn primary big-ok" data-act="ib-ok" data-ev="${ev.id}">✓ 저장</button></div>
   </article>`;
 }
 
@@ -96,7 +96,7 @@ export function orderBlock(ctx) {
     <ul class="ords">${list}</ul>
     ${home ? '' : `<div class="seg ord-lang" role="group" aria-label="메시지 언어"><button type="button" data-act="ord-lang" data-v="de" aria-pressed="${lang === 'de'}">Deutsch</button><button type="button" data-act="ord-lang" data-v="ko" aria-pressed="${lang === 'ko'}">한국어</button></div>`}
     <pre class="ord-msg" aria-label="보낼 메시지">${esc(orderMessage(on, lang, s.profile.shopName))}</pre>
-    <div class="row-actions"><button class="btn" data-act="ord-copy"${on.length ? '' : ' disabled'}>${home ? '목록 복사' : '메시지 복사'}</button><button class="btn primary" data-act="ord-done"${on.length ? '' : ' disabled'}>${home ? '샀어요' : '주문했어요'}</button></div>
+    <div class="row-actions"><button class="btn" data-act="ord-copy"${on.length ? '' : ' disabled'}>${home ? '목록 복사' : '메시지 복사'}</button><button class="btn primary" data-act="ord-done"${on.length ? '' : ' disabled'}>${home ? '구매 완료' : '주문 완료'}</button></div>
     <p class="note">${home ? '"샀어요"를 누르면 목록이 비워지고 기록이 남습니다. 산 양은 영수증 사진이나 "우유 6팩 샀음"으로 남기면 재고에 들어갑니다.' : '보내는 건 사장님이 합니다. "주문했어요"를 누르면 누가·언제 주문했는지 남고, 다음 재고 보고 전까지 다시 뜨지 않습니다.'}</p>`;
   return { html, n: on.length, out: items.some((it) => it.urgency === 'out') };
 }

@@ -56,8 +56,8 @@ function pastRow(ctx, b) {
   const open = ctx.ui.tlOpen === b.id;
   const line = !pg.total ? T('끝', 'Fertig') : missed.length ? T(`체크 ${pg.done}/${pg.total}`, `${pg.done}/${pg.total} erledigt`) : T(`끝 · 체크 ${pg.done}/${pg.total}`, `Fertig · ${pg.done}/${pg.total}`);
   return `<li class="day past"><span class="day-t">${esc(b.startTime)}</span><div class="day-b">
-    <p class="day-l"><b>${esc(b.label)}</b> · ${esc(line)}${missed.length ? ` <button type="button" class="day-miss-btn" data-act="tl-open" data-b="${esc(b.id)}" aria-expanded="${open}">${T(`빠진 것 ${missed.length}개`, `${missed.length} offen`)}</button>` : ''}</p>
-    ${open ? `<ul class="day-miss">${missed.map((x) => `<li><span>${esc(x.text)}</span><button type="button" class="btn small" data-act="tb-check" data-b="${esc(b.id)}" data-i="${esc(x.id)}">${T('지금 했어요', 'Jetzt erledigt')}</button></li>`).join('')}</ul>` : ''}
+    <p class="day-l"><b>${esc(b.label)}</b> · ${esc(line)}${missed.length ? ` <button type="button" class="day-miss-btn" data-act="tl-open" data-b="${esc(b.id)}" aria-expanded="${open}">${T(`미완료 ${missed.length}`, `${missed.length} offen`)}</button>` : ''}</p>
+    ${open ? `<ul class="day-miss">${missed.map((x) => `<li><span>${esc(x.text)}</span><button type="button" class="btn small" data-act="tb-check" data-b="${esc(b.id)}" data-i="${esc(x.id)}">${T('완료', 'Erledigt')}</button></li>`).join('')}</ul>` : ''}
   </div></li>`;
 }
 
@@ -126,9 +126,9 @@ export function welcomeCard(ctx) {
   if (!w || w.closed || !isOwnerHere(ctx)) return '';
   const n = obligationCount(s, ctx.today);
   const temp = w.tempDone
-    ? `<p class="wc-ok">✓ ${T('첫 온도 기록 완료', 'Erste Temperatur erfasst')} · ${ctx.ui.web ? `<a href="${hyLink(ctx)}">${T('위생 문서 다시 보기', 'Hygiene-Protokoll ansehen')}</a>` : ''}</p>`
+    ? `<p class="wc-ok">✓ ${T('첫 온도 기록 완료', 'Erfasst')} · ${ctx.ui.web ? `<a href="${hyLink(ctx)}">${T('PDF 보기', 'PDF ansehen')}</a>` : ''}</p>`
     : `<div class="wc-temp"><label class="wc-in"><span>${T('냉장고 온도', 'Kühlschrank')}</span><input class="in" id="wc-temp" type="number" inputmode="decimal" step="0.1" min="-30" max="30" value="4" aria-describedby="wc-hint"><span aria-hidden="true">°C</span></label>
-      <button type="button" class="btn primary" data-act="wc-temp">${T('첫 기록 → 위생 PDF 미리보기', 'Erfassen → Hygiene-PDF')}</button></div>
+      <button type="button" class="btn primary" data-act="wc-temp">${T('기록 · PDF 보기', 'Erfassen · PDF')}</button></div>
       <p class="muted small" id="wc-hint">${T('온도계에 보이는 숫자로 고친 뒤 누르세요.', 'Wert vom Thermometer eintragen.')}</p>`;
   return `<section class="calm-card wc" aria-labelledby="wc-h"><div class="wc-top"><h3 id="wc-h">${T('가게가 준비됐어요', 'Dein Laden ist bereit')}</h3><button type="button" class="link" data-act="wc-close" aria-label="${T('닫기', 'Schließen')}">✕</button></div>
     <a class="wc-row" href="#admin"><b class="wc-n">${n}</b><span>${T(`개의 관청·세무 의무가 우리 가게에 해당해요`, `Pflichten von Ämtern und Finanzamt gelten für dich`)} ›</span></a>
