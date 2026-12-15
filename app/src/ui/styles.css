@@ -1673,3 +1673,25 @@ button.link{min-height:44px;padding:4px 8px}
 /* 직원 첫 화면 */
 .st-ob .ob-langs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
 .st-ob .promise{font-size:17px;line-height:1.5;margin:16px 0}
+
+/* 찍기 시트 탭 · Z-Bon 3초 검수 카드 */
+.cap-tabs{margin:0 0 16px;display:grid;grid-template-columns:1fr 1fr;width:100%}
+.cap-tabs .seg-b{min-height:44px}
+.zb{display:grid;gap:12px}
+.zb-shot{min-height:56px;font-size:17px}
+.zb-thumb summary{list-style:none;cursor:zoom-in}.zb-thumb summary::-webkit-details-marker{display:none}
+.zb-thumb summary img{display:block;width:100%;max-height:220px;object-fit:contain;border-radius:12px;background:var(--surface)}
+.zb-thumb[open] summary img{display:none}.zb-full{display:block;width:100%;border-radius:12px}
+.zb-date{display:flex;align-items:center;justify-content:space-between;gap:12px}.zb-date input{max-width:180px}
+.zb-f{display:grid;gap:4px;padding:8px 10px;border:2px solid transparent;border-radius:12px;background:var(--surface)}
+.zb-f>span:first-child{font-size:13px;color:var(--mute)}
+.zb-in{display:flex;align-items:center;gap:6px;font-size:22px;font-weight:700}
+.zb-in input{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;border:0;background:transparent;padding:4px 0;min-height:40px;width:100%}
+.zb-big .zb-in,.zb-big .zb-in input{font-size:30px}
+.zb-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.zb-bad,.zb-date.zb-bad input{border-color:var(--amber)}
+.zb-tax{margin:0}
+.zb-issues{margin:0;padding-left:18px;color:var(--amber);font-weight:600}
+.seg button[aria-selected=true]{background:var(--ink);color:var(--bg);font-weight:700}
+.ios-hint{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:8px 12px;border-radius:12px;background:var(--surface);font-size:14px;line-height:1.4}.ios-hint span{flex:1}.ios-hint .link{flex:none;min-height:44px}
+.cv-wa{display:inline-flex;gap:6px;flex-wrap:wrap}

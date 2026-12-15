@@ -190,6 +190,9 @@ app.post('/api/auth/logout', async (c) => {
 });
 
 // ── 나와 내 가게들 ──
+// 베타 1차 집중 모드: 값이 없거나 'false' 가 아니면 켜짐. 화면에서 3D 지도·날씨 프렙 가이드만 숨긴다 (API·테스트는 그대로)
+export const betaCoreOnly = (env = {}) => String(env.BETA_CORE_ONLY ?? 'true').trim().toLowerCase() !== 'false';
+
 app.get('/api/me', needUser, async (c) => {
   const u = c.get('user');
   const { results } = await c.env.DB.prepare('SELECT s.id, s.name, m.role FROM members m JOIN shops s ON s.id = m.shop_id WHERE m.user_id = ? AND s.deleted_at IS NULL ORDER BY s.created_at').bind(u.id).all();
@@ -251,7 +254,7 @@ app.get('/api/shops/:shop/state', needUser, needMember, async (c) => {
   const plan = m.role === 'owner'
     ? { effectiveTier: p.effective, maxStaff: getMaxStaffLimit(p), status: p.status, tier: p.tier, endsAt: p.endsAt, billing: billingEnabled(c.env), hasCustomer: Boolean(p.customerId) }
     : { effectiveTier: p.effective };
-  return c.json({ version, role: m.role, memberKey: m.member_key, plan, state: m.role === 'owner' ? state : staffProjection(state, m) });
+  return c.json({ version, role: m.role, memberKey: m.member_key, plan, meta: { betaCoreOnly: betaCoreOnly(c.env) }, state: m.role === 'owner' ? state : staffProjection(state, m) });
 });
 
 // 권한 위임: 화면의 '마케팅 담당'(가게 상태 team[].marketing)을 서버 권한(members.delegated)에 맞춘다.

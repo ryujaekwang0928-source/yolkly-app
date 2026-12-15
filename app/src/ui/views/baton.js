@@ -7,10 +7,12 @@ import { formatEuro, formatPct } from '../../core/money.js';
 import { closingFeedback, openingBriefing, openingBlock } from '../../advisor/baton.js';
 import { toMin } from '../../rhythm/blocks.js';
 import { nowMinutes } from './blocks.js';
+import { canHere, betaHides } from '../../core/plan.js';
 
 // 날씨·프렙 가이드 (서버가 사장/직원에 맞춰 만든 줄만 그린다). 날씨를 못 받았으면 아무것도 그리지 않는다.
 export function weatherHtml(ctx, role, { only = '' } = {}) {
   const w = ctx.ui.weather;
+  if (!canHere(ctx, 'prepGuide')) return '';
   if (!w || w.ok !== true || !w.guide || !Array.isArray(w.guide.days)) return '';
   const days = w.guide.days.filter((d) => !only || d.label === only);
   if (!days.length) return '';
@@ -56,7 +58,7 @@ function openingCard(ctx, b, v, acked) {
     owner = `${lines ? `<ul class="bt-facts">${lines}</ul>` : '<p class="small muted">오늘 기한·발주 제안·근무 변동이 없어요.</p>'}
       ${ai ? `<p class="bt-ai">${esc(ai.text)}</p>${ai.unverified && ai.unverified.length ? `<p class="small"><span class="stag st-soon">! 가게 숫자에 없는 값: ${esc(ai.unverified.join(', '))}</span></p>` : ''}` : ''}`;
   }
-  const layout = b.layout ? `<p class="bt-layout">${icon('h_floor')}<span>${esc(T(b.layout.text, `Einrichtung / Laufwege geändert (${b.layout.presetName}). Bitte die 3D-Karte ansehen.`))} <a href="#floor">${T('3D 지도 열기', '3D-Karte öffnen')}</a></span></p>` : '';
+  const layout = b.layout && !betaHides(ctx, 'floorMap') ? `<p class="bt-layout">${icon('h_floor')}<span>${esc(T(b.layout.text, `Einrichtung / Laufwege geändert (${b.layout.presetName}). Bitte die 3D-Karte ansehen.`))} <a href="#floor">${T('3D 지도 열기', '3D-Karte öffnen')}</a></span></p>` : '';
   return `<section class="band bt-card">${head}${layout}${weatherHtml(ctx, v.role)}${owner}${notes}${list}
     <div class="row-actions"><button type="button" class="btn primary" data-act="bt-ack" data-card="open">${T('확인했어요', 'Gelesen')}</button>${v.role === 'owner' && ctx.ai && !ctx.ui.obAi ? '<button type="button" class="btn ghost" data-act="ob-ai">AI로 한 문단 요약</button>' : ''}</div></section>`;
 }

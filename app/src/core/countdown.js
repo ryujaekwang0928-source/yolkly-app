@@ -111,13 +111,16 @@ export function monthCountdown(state, today) {
   for (const c of cash) byDay.set(c.day, c); // 같은 날 여러 번이면 마지막 기록
   let gross = 0;
   let noZ = 0;
+  let zNet = 0; // Z-Bon 으로 확정한 날: 7%·19% 를 엔진이 나눈 실제 세전 매출
+  let otherGross = 0;
   for (const c of byDay.values()) {
     if (fin(c.zCents)) gross += c.zCents; else { gross += c.countedCents; noZ += 1; }
+    if (c.zbon && fin(c.zCents)) zNet += c.zbon.net; else otherGross += fin(c.zCents) ? c.zCents : c.countedCents;
   }
   if (noZ) flags.push({ code: 'z-missing', text: `Z-Bon 없는 마감 ${noZ}일 (센 현금만 반영, 카드 매출 빠질 수 있음)`, count: noZ, to: 'closing' });
   const vat = klein ? { rate: 0, assumed: false } : salesVat(state);
-  if (vat.assumed && gross > 0) flags.push({ code: 'vat-assumed', text: '메뉴가 없어 매출 부가세를 7%로 가정', to: 'menus' });
-  const revenueNet = Math.round(gross / (1 + vat.rate));
+  if (vat.assumed && otherGross > 0) flags.push({ code: 'vat-assumed', text: '메뉴가 없어 매출 부가세를 7%로 가정', to: 'menus' });
+  const revenueNet = klein ? gross : zNet + Math.round(otherGross / (1 + vat.rate));
 
   // 5) 방어선
   const target = fixedCents + pur.cents + lab.cents;
@@ -125,26 +128,28 @@ export function monthCountdown(state, today) {
   const closedToday = byDay.has(today);
   const remainingDays = remainingOpenDays(ym, today, openDays, closedToday);
   const gapNet = target - revenueNet; // > 0 이면 아직 모자람
-  const crossed = target > 0 && gapNet <= 0;
+  const noFixed = fixedCents <= 0;
+  const crossed = !noFixed && target > 0 && gapNet <= 0;
   // 하루 필요 매출은 손님이 내는 금액(세금 포함)으로 보여 준다: 마감 때 보는 Z-Bon 과 같은 기준
-  const dailyNeeded = crossed || target <= 0 ? 0 : remainingDays > 0 ? Math.ceil((gapNet * (1 + vat.rate)) / remainingDays) : null;
+  const dailyNeeded = crossed || target <= 0 ? 0 : noFixed ? null : remainingDays > 0 ? Math.ceil((gapNet * (1 + vat.rate)) / remainingDays) : null;
 
   return {
     month: ym,
     today,
     vatMode: klein ? 'klein' : 'regular',
-    status: target <= 0 ? 'no-target' : crossed ? 'crossed' : remainingDays === 0 ? 'month-over' : 'running',
+    // 고정비가 0·미입력이면 방어선이 실제보다 낮게 잡혀 가짜 흑자가 나온다 → 숫자 대신 '고정비 입력 필요'
+    status: target <= 0 ? 'no-target' : noFixed ? 'needs-fixed' : crossed ? 'crossed' : remainingDays === 0 ? 'month-over' : 'running',
     monthlyTarget: target,
     parts: { fixedCents, purchasesCents: pur.cents, purchaseCount: pur.count, laborCents: lab.cents, laborHours: lab.hours, laborFactor: lab.factor },
     currentRevenue: revenueNet,
     currentRevenueGross: gross,
     closedDays: byDay.size,
     salesVatRate: Math.round(vat.rate * 10000) / 10000,
-    progressPct: target > 0 ? Math.floor((revenueNet / target) * 100) : null,
+    progressPct: target > 0 && !noFixed ? Math.floor((revenueNet / target) * 100) : null,
     remainingDays,
     openDays,
     dailyNeeded,
-    shortfallCents: gapNet > 0 ? gapNet : 0,
+    shortfallCents: gapNet > 0 && !noFixed ? gapNet : 0,
     surplusCents: crossed ? -gapNet : 0,
     missingDataFlags: flags,
     disclaimer: COUNTDOWN_DISCLAIMER,

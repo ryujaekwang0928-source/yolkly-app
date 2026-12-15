@@ -38,6 +38,7 @@ export function timelineRows(s, role, minutes) {
 const weekdayKo = (day) => ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'][new Date(`${day}T12:00:00Z`).getUTCDay()];
 function weatherShort(ctx) {
   const w = ctx.ui.weather;
+  if (!canHere(ctx, 'prepGuide')) return '';
   if (!w || w.ok !== true || !w.guide || !Array.isArray(w.guide.days)) return '';
   return w.guide.days.map((d) => `${d.label} ${d.weather.text} ${Math.round(d.weather.tmax)}°C`).join(' · ');
 }

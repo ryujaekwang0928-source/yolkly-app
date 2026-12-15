@@ -60,4 +60,7 @@ export const PLAN_COMPARE = [
 ];
 
 // 화면에서: 웹 모드면 가게 플랜(서버가 /state 에 실어 준 유효 등급)을, 로컬·체험 모드면 전부 보인다
-export const canHere = (ctx, feature) => !ctx || !ctx.ui || !ctx.ui.web || canUseFeature((ctx.ui.web.plan && ctx.ui.web.plan.effectiveTier) || 'pro', feature);
+// 베타 1차 집중 모드 (서버 /state meta.betaCoreOnly): 6단계 3D 지도 · 10단계 날씨·프렙 가이드만 화면에서 숨긴다
+export const BETA_HIDDEN = new Set(['floorMap', 'prepGuide']);
+export const betaHides = (ctx, feature) => Boolean(ctx && ctx.ui && ctx.ui.web && ctx.ui.web.meta && ctx.ui.web.meta.betaCoreOnly === true && BETA_HIDDEN.has(feature));
+export const canHere = (ctx, feature) => !betaHides(ctx, feature) && (!ctx || !ctx.ui || !ctx.ui.web || canUseFeature((ctx.ui.web.plan && ctx.ui.web.plan.effectiveTier) || 'pro', feature));

@@ -16,6 +16,7 @@ const FIX_LINK = {
 
 export function headline(c) {
   if (c.status === 'no-target') return '방어선을 계산할 장부 기록이 아직 없어요';
+  if (c.status === 'needs-fixed') return '월 고정비를 넣으면 손익분기 방어선을 계산해요';
   if (c.status === 'crossed') return `방어선 돌파! 예상 잉여 +${eur0(c.surplusCents)}`;
   if (c.status === 'month-over') return `이번 달 영업일 끝 · 방어선 ${c.progressPct}% · 부족 ${eur0(c.shortfallCents)}`;
   return `방어선 ${c.progressPct}% 달성 · 남은 영업일 ${c.remainingDays}일 · 일평균 ${eur0(c.dailyNeeded)} 필요`;
@@ -34,7 +35,7 @@ export function bepCard(ctx, { compact = false, bare = false } = {}) {
   return `<section class="${bare ? '' : 'band '}bep-card ${tone}${bare ? ' bare' : ''}" aria-label="이번 달 손익분기 방어선">
     ${bare ? '' : '<h2 class="tb-h">이번 달 손익분기 방어선</h2>'}
     <p class="bep-head"><b>${esc(headline(c))}</b></p>
-    ${c.status === 'no-target' ? '' : `<div class="bep-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="방어선 달성률"><span style="width:${pct}%"></span></div>
+    ${c.status === 'no-target' || c.status === 'needs-fixed' ? '' : `<div class="bep-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="방어선 달성률"><span style="width:${pct}%"></span></div>
     <p class="small bep-nums">매출 ${formatEuro(c.currentRevenue)} / 방어선 ${formatEuro(c.monthlyTarget)} <span class="muted">(세전)</span></p>`}
     ${compact ? '' : `<details class="bep-more"><summary class="small">어떻게 계산했나</summary><ul class="small bep-parts">
       <li>월 고정비 ${formatEuro(p.fixedCents)}</li>
@@ -55,10 +56,10 @@ export function bepArea(ctx) {
   if (s.profile.kind === 'home') return '';
   const c = monthCountdown(s, ctx.today);
   const tone = c.status === 'crossed' ? 'st-done' : c.status === 'month-over' ? 'st-late' : c.status === 'no-target' ? 'st-idle' : c.missingDataFlags.length ? 'st-soon' : 'st-idle';
-  const label = c.status === 'no-target' ? '기록 전' : c.status === 'crossed' ? '돌파' : `${c.progressPct}%`;
+  const label = c.status === 'no-target' ? '기록 전' : c.status === 'needs-fixed' ? '고정비 필요' : c.status === 'crossed' ? '돌파' : `${c.progressPct}%`;
   const pct = c.progressPct === null ? 0 : Math.max(0, Math.min(100, c.progressPct));
-  const why = c.status === 'no-target' ? '고정비·매입·근무가 쌓이면 계산해요' : c.status === 'crossed' ? `예상 잉여 +${eur0(c.surplusCents)}` : c.status === 'month-over' ? `부족 ${eur0(c.shortfallCents)}` : `남은 ${c.remainingDays}일 · 일평균 ${eur0(c.dailyNeeded)} 필요`;
-  const summary = `<span class="ar-ic">${fi('money')}</span><span class="ar-n">이번 달 손익분기</span><span class="stag ${tone}">${esc(label)}</span><span class="ar-why">${esc(why)}${c.missingDataFlags.length ? ' · 미입력 있음' : ''}</span>${c.status === 'no-target' ? '' : `<span class="bep-mini" aria-hidden="true"><i style="width:${pct}%"></i></span>`}`;
+  const why = c.status === 'no-target' ? '고정비·매입·근무가 쌓이면 계산해요' : c.status === 'needs-fixed' ? '월세 등 고정비를 넣으면 바로 계산해요' : c.status === 'crossed' ? `예상 잉여 +${eur0(c.surplusCents)}` : c.status === 'month-over' ? `부족 ${eur0(c.shortfallCents)}` : `남은 ${c.remainingDays}일 · 일평균 ${eur0(c.dailyNeeded)} 필요`;
+  const summary = `<span class="ar-ic">${fi('money')}</span><span class="ar-n">이번 달 손익분기</span><span class="stag ${tone}">${esc(label)}</span><span class="ar-why">${esc(why)}${c.missingDataFlags.length ? ' · 미입력 있음' : ''}</span>${c.status === 'no-target' || c.status === 'needs-fixed' ? '' : `<span class="bep-mini" aria-hidden="true"><i style="width:${pct}%"></i></span>`}`;
   const body = `<p class="small"><b>무엇을 뜻하나요?</b> 이번 달에 나갈 돈(월 고정비 + 지금까지의 매입 + 지금까지의 인건비)을 매출이 얼마나 채웠는지예요. 100%를 넘으면 이번 달은 지금까지 흑자예요. 월말 출금(월세·급여·세금) 전에 "남은 날 하루에 얼마를 팔아야 하나"를 보여 줘요.</p>
     ${bepCard(ctx, { compact: false, bare: true })}`;
   return `<li class="wide">${acc('rec-bep', summary, body, { cls: 'area-fold' })}</li>`;

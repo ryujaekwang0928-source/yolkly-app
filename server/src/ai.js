@@ -20,6 +20,8 @@ export const AI_TASKS = {
   intents: { model: SMART, max: 2500, who: 'any', images: true },
   // 3D 가게 지도: 주방·홀 사진 2~4장 → 공간 초안 (사장만, 사진 4장까지). 초안은 사장이 옮겨 보고 저장해야 들어간다
   floor: { model: SMART, max: 3000, who: 'owner', images: 4 },
+  // 일마감 영수증(Z-Bon): 사진 1장 → 숫자 초안만 (검산·세액은 화면의 엔진) · 사장만
+  zbon: { model: SMART, max: 500, who: 'owner', images: 1 },
 };
 
 // 가게당 하루 AI 한도 (베타: 30번 · 입력 15만 토큰 · 3D 지도 사진 2번). 하루는 가게 시각(베를린) 자정에 바뀐다.

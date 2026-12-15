@@ -80,7 +80,7 @@ export function correctCash(cash, entry) {
   const list = cash || [];
   const cur = effectiveCash(list).find((c) => c.day === entry.day);
   if (!cur) return [...list, entry];
-  if (cur.countedCents === entry.countedCents && cur.zCents === entry.zCents) return list;
-  const storno = { id: newId('cs'), day: cur.day, at: entry.at, by: entry.by, countedCents: -cur.countedCents, zCents: Number.isFinite(cur.zCents) ? -cur.zCents : null, stornoOf: cur.id };
+  if (cur.countedCents === entry.countedCents && cur.zCents === entry.zCents && JSON.stringify(cur.zbon || null) === JSON.stringify(entry.zbon || null) && (cur.evidenceId || '') === (entry.evidenceId || '')) return list;
+  const storno = { id: newId('cs'), day: cur.day, at: entry.at, by: entry.by, countedCents: -cur.countedCents, zCents: Number.isFinite(cur.zCents) ? -cur.zCents : null, ...(cur.zbon ? { zbon: Object.fromEntries(Object.entries(cur.zbon).map(([k, v]) => [k, -v])) } : {}), stornoOf: cur.id };
   return [...list, storno, entry];
 }

@@ -267,6 +267,10 @@ export function normalize(raw) {
   }));
   s.cash = (Array.isArray(raw.cash) ? raw.cash : []).slice(-800).filter((x) => x && /^\d{4}-\d{2}-\d{2}$/.test(x.day) && finx(x.countedCents) !== null).map((x) => ({
     id: str(x.id, 40), day: x.day, at: str(x.at, 30), by: str(x.by, 40), countedCents: x.countedCents, zCents: finx(x.zCents),
+    // 일마감 영수증(Z-Bon) 내역 · 원본 증빙 (사장 전용: 직원 /state 에는 cash 자체가 없다)
+    ...(x.zbon && typeof x.zbon === 'object' && ['cash', 'card', 'g7', 'g19', 'net', 'vat'].every((k) => Number.isInteger(x.zbon[k])) ? { zbon: { cash: x.zbon.cash, card: x.zbon.card, g7: x.zbon.g7, g19: x.zbon.g19, net: x.zbon.net, vat: x.zbon.vat } } : {}),
+    ...(x.fromZ === true ? { fromZ: true } : {}),
+    ...(/^ev_[A-Za-z0-9_-]{8,40}$/.test(x.evidenceId || '') ? { evidenceId: x.evidenceId } : {}),
     ...(typeof x.stornoOf === 'string' && x.stornoOf ? { stornoOf: str(x.stornoOf, 40) } : {}),
   }));
   s.settings.devices = (Array.isArray(st.devices) ? st.devices : []).slice(0, 8).filter((d) => d && typeof d.name === 'string' && d.name.trim())

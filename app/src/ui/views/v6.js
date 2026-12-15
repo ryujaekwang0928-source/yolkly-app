@@ -31,7 +31,7 @@ import { PRESET_LABEL } from '../../rhythm/blocks.js';
 import { floorEntry } from './floor.js';
 import { floorStatus } from '../../floor/model.js';
 import { bepCard, bepArea } from './countdown.js';
-import { canHere, PRICE_EUR, PLAN_COMPARE } from '../../core/plan.js';
+import { canHere, betaHides, PRICE_EUR, PLAN_COMPARE } from '../../core/plan.js';
 
 // ── 탭 ──
 export const OWNER_TABS = [['now', '지금', 'now'], ['approve', '승인', 'approve'], ['records', '기록', 'records'], ['shop', '가게', 'shop']];
@@ -651,7 +651,7 @@ function webState(ctx, m) {
 export function shopView(ctx) {
   const s = ctx.state;
   const mk = s.settings.mkOn !== false;
-  const floor = s.floorMap ? floorEntry(ctx, floorStatus(s, ctx.today).counts) : '';
+  const floor = s.floorMap && !betaHides(ctx, 'floorMap') ? floorEntry(ctx, floorStatus(s, ctx.today).counts) : ''; // 베타 1차: 숨김
   const team = ctx.ui.web ? s.team : [{ id: '', name: s.profile.ownerName || '사장님', role: 'owner' }, ...s.team];
   const staffN = team.filter((m) => m.role !== 'owner').length;
   // 권한 위임: 직원마다 맡길 일을 스위치로. 지금 서버가 실제로 열어 주는 위임은 마케팅 하나라 그것만 보여 준다

@@ -55,9 +55,12 @@ import { floorView, mountFloor } from './views/floor.js';
 import { coverStaffHtml } from './views/cover.js';
 import { mailDraftReady } from './views/mail.js';
 import { timelineView } from './views/timeline.js';
-import { canHere } from '../core/plan.js';
+import { canHere, betaHides } from '../core/plan.js';
+import { checkZbon, confirmZbon, zbonFromAi, zbonPrompt, toCents, ISSUE_TEXT } from '../core/zbon.js';
 import { planBanner } from './views/v6.js';
 import { openCover, respondCover, approveCover, closeCover } from '../shifts/plan.js';
+import { coverShareText, waShareUrl, coverLink } from '../shifts/share.js';
+import { showIosHint, hideIosHint } from './ioshint.js';
 import { floorStatus } from '../floor/model.js';
 import { captureBar, lastHeard, heardSummary, heardStrip } from './views/capture.js';
 import { blockNow, blocksView, currentBlock } from './views/blocks.js';
@@ -294,6 +297,12 @@ function route() {
   return GONE[r] || r;
 }
 
+// 아이폰 Safari: 홈 화면에 추가해야 대타·브리핑 알림이 온다 (웹앱에서만, 닫으면 7일)
+function iosHintBar() {
+  if (!ui.web || ui.demo || ui.iosHintOff || !showIosHint()) return '';
+  return `<p class="ios-hint" role="note"><span>${T('아이폰 알림(대타·브리핑)을 받으려면 하단 공유 버튼(□↑) → \'홈 화면에 추가\'를 눌러주세요.', 'Für iPhone-Benachrichtigungen (Einspringen, Briefing): unten Teilen (□↑) → „Zum Home-Bildschirm“.')}</span><button type="button" class="link" data-act="ios-hint-close">${T('닫기', 'Schließen')}</button></p>`;
+}
+
 function render() {
   if (ui.auth) { app.innerHTML = authView(ui); return; }
   if (ui.staffOb && ui.web) { app.innerHTML = staffOnboardView(LANG, (state.profile || {}).shopName || ''); return; }
@@ -307,6 +316,7 @@ function render() {
   const owner = v6Owner(state);
   if (!owner && (r === 'approve' || r === 'records' || r === 'shop')) r = 'now';
   if (owner && (r === 'duty' || r === 'me')) r = 'now';
+  if (r === 'floor' && betaHides(ctx, 'floorMap')) r = owner ? 'shop' : 'now'; // 베타 1차: 3D 지도 주소로 들어와도 원래 탭으로
   if (ui.web && r === 'trends' && !(ui.trends && ui.trends.month)) r = 'records'; // 웹앱엔 아직 신문 지면이 없다: 빈 화면 대신 기록으로
   if (r === 'now') body = nowBody();
   else if (r === 'approve') body = approveView(ctx);
@@ -344,7 +354,7 @@ function render() {
     : isTab ? `<span class="shop">${ui.web ? `<span class="top-logo">${LOGO(22)}</span>` : ''}${esc(state.profile.shopName || '내 가게')}</span><h1 class="t tab-t">${esc(title)}</h1>`
     : `<a class="back" href="#${parent}" aria-label="${esc(TAB_TITLE[parent] || '지금')}으로">${icon('back')}</a><h1 class="t">${esc(title)}</h1>`;
   const nav = ui.inStart || r === 'start' ? '' : navHtml(ctx, r, owner ? approvalCount(ctx) : 0);
-  app.innerHTML = `<div class="shell v6${nav ? '' : ' no-side'}">${nav}<div class="mainwrap"><header class="top">${top}${r === 'start' ? '' : aiButton(ctx)}${ui.demo ? '<span class="save">체험 중</span>' : `<span class="save ${saveStatus}">${SAVE_LABEL[saveStatus]}</span>`}${ui.outboxN ? `<span class="save queued" role="status">${T(`보낼 기록 ${ui.outboxN}건 · 연결되면 보내요`, `${ui.outboxN} Einträge warten · werden gesendet, sobald Netz da ist`)}</span>` : ''}</header><main class="v-${r}">${demoBar(ui)}${planBanner(ctx)}${body}</main></div></div>`;
+  app.innerHTML = `<div class="shell v6${nav ? '' : ' no-side'}">${nav}<div class="mainwrap"><header class="top">${top}${r === 'start' ? '' : aiButton(ctx)}${ui.demo ? '<span class="save">체험 중</span>' : `<span class="save ${saveStatus}">${SAVE_LABEL[saveStatus]}</span>`}${ui.outboxN ? `<span class="save queued" role="status">${T(`보낼 기록 ${ui.outboxN}건 · 연결되면 보내요`, `${ui.outboxN} Einträge warten · werden gesendet, sobald Netz da ist`)}</span>` : ''}</header><main class="v-${r}">${demoBar(ui)}${iosHintBar()}${planBanner(ctx)}${body}</main></div></div>`;
   document.title = title ? `${title} · 운영 대시보드` : '운영 대시보드';
   hydratePhotos();
   renderSheet();
@@ -528,7 +538,7 @@ async function saveCsv(url) {
 
 // 날씨·프렙 가이드: 실패하면 조용히 없음 (브리핑은 날씨 섹션만 빠진다)
 async function loadWeather() {
-  if (!ui.web || state.profile.kind === 'home') return;
+  if (!ui.web || state.profile.kind === 'home' || !canHere(ctx, 'prepGuide')) return; // 베타 1차: 날씨 요청도 하지 않는다
   const r = await apiFetch(`/api/shops/${ui.web.shopId}/weather`).catch(() => null);
   ui.weather = r && r.status === 200 && r.json && r.json.ok === true ? r.json : null;
   if (ui.weather) render();
@@ -552,7 +562,7 @@ function renderSheet() {
   const k = fkey(document.activeElement);
   const scroller = sheetRoot.querySelector('.sheet-b');
   const sTop = scroller ? scroller.scrollTop : 0;
-  sheetRoot.innerHTML = d.kind === 'ai' ? aiSheetHtml(ctx) : d.kind === 'ritual' ? ritualSheetHtml(ctx) : d.kind === 'cap' ? captureSheetHtml({ ...ctx, captureTop: captureBar(ctx, { inSheet: true }) }) : d.kind === 'menu' ? menuEditorHtml(ctx, d) : d.kind === 'props' ? propsSheetHtml(ctx, advisorModel(ctx)) : ingEditorHtml(ctx, d);
+  sheetRoot.innerHTML = d.kind === 'ai' ? aiSheetHtml(ctx) : d.kind === 'ritual' ? ritualSheetHtml(ctx) : d.kind === 'cap' ? captureSheetHtml({ ...ctx, captureTop: captureBar(ctx, { inSheet: true }), zbonTabs: zbonTabsHere(), zbonAi: zbonAiHere() }) : d.kind === 'menu' ? menuEditorHtml(ctx, d) : d.kind === 'props' ? propsSheetHtml(ctx, advisorModel(ctx)) : ingEditorHtml(ctx, d);
   wireCarousels(sheetRoot);
   document.body.classList.add('locked');
   const sb = sheetRoot.querySelector('.sheet-b');
@@ -773,6 +783,29 @@ const EI_ERR = {
 const isOwnerWeb = () => Boolean(ui.web && ui.web.role === 'owner');
 // 시간표 고치기는 사장만 (웹앱은 로그인 역할, 체험·아티팩트는 고른 사람). 서버도 다시 막는다
 const isOwnerHere = () => (ui.web ? ui.web.role === 'owner' : activeMember(state).role === 'owner');
+// [일마감 Z-Bon] 탭: 사장만 · 가게만. AI 초안은 사진 AI가 켜진 웹(키 있음·Pro)에서만 — 아니면 숫자 입력 칸
+const zbonTabsHere = () => isOwnerHere() && state.profile.kind !== 'home';
+const zbonAiHere = () => Boolean(ui.web && ui.caps && ui.caps.photo && sample);
+async function zbonPhoto(file) {
+  if (!ui.sheet || ui.sheet.kind !== 'cap' || !zbonTabsHere()) return;
+  const today = ctx.today;
+  ui.sheet.zb = { busy: T('사진 줄이는 중…', 'Foto wird verkleinert…') }; renderSheet();
+  let img;
+  try { img = await compressPhoto(file); } catch (e) { ui.sheet.zb = {}; renderSheet(); toast(e && e.code === 'too-big' ? '사진이 너무 커요. 조금 떨어져서 다시 찍어 주세요.' : '사진을 읽지 못했어요. 다시 찍어 주세요.'); return; }
+  const thumb = `data:${img.mime};base64,${img.data}`;
+  ui.sheet.zb = { busy: T('숫자 읽는 중…', 'Zahlen werden gelesen…'), thumb }; renderSheet();
+  // 원본 보관(증빙)과 AI 읽기를 함께. 원본이 안 올라가도 숫자 입력은 계속할 수 있다
+  const bytes = Uint8Array.from(atob(img.data), (ch) => ch.charCodeAt(0));
+  const ev = ui.web ? evidenceUpload(ui.web.shopId, { bytes, mime: img.mime, name: `z-bon-${today}.jpg`, docDate: today, seller: 'Z-Bon' }).catch(() => null) : Promise.resolve(null);
+  let vals = null;
+  if (zbonAiHere()) {
+    try { vals = zbonFromAi(await sample.json(zbonPrompt(today), { task: 'zbon', images: [thumb] }), today); } catch (e) { toast(e && e.code === 'daily-limit' ? '오늘 AI 한도를 다 썼어요. 숫자만 넣어 주세요.' : 'AI가 숫자를 읽지 못했어요. 숫자만 넣어 주세요.'); }
+  }
+  const evr = await ev;
+  if (!ui.sheet || ui.sheet.kind !== 'cap') return;
+  ui.sheet.zb = { thumb, vals: vals || { date: today }, checked: Boolean(vals), evidenceId: evr && evr.id ? evr.id : '', manual: !vals };
+  renderSheet();
+}
 function loadEvidence(force = false) {
   if (!isOwnerWeb() || (ui.evidence && !force) || ui.evidenceLoading) return;
   ui.evidenceLoading = true;
@@ -1040,6 +1073,21 @@ document.body.addEventListener('click', async (e) => {
       return ctx.commit(back);
     }
     case 'bk-later': return basketLater(t.dataset.key);
+    case 'ios-hint-close': hideIosHint(); ui.iosHintOff = true; return render();
+    case 'cap-mode': if (ui.sheet && ui.sheet.kind === 'cap' && zbonTabsHere()) { ui.sheet.mode = t.dataset.m === 'zbon' ? 'zbon' : 'receipt'; renderSheet(); } return;
+    case 'zb-manual': if (ui.sheet && ui.sheet.kind === 'cap') { ui.sheet.zb = { vals: { date: ctx.today }, manual: true }; renderSheet(); } return;
+    case 'zb-ok': {
+      if (!ui.sheet || ui.sheet.kind !== 'cap' || !zbonTabsHere()) return;
+      const z = ui.sheet.zb || {};
+      const vals = z.vals || { date: ctx.today };
+      const c = checkZbon(vals);
+      if (!c.ok) { ui.sheet.zb = { ...z, vals, checked: true }; renderSheet(); toast(ISSUE_TEXT[c.issues[0].code] || '숫자를 확인해 주세요.'); return; }
+      const next = confirmZbon(state, vals, { at: new Date().toISOString(), by: who().by, evidenceId: z.evidenceId || '' });
+      if (next === state || next.cash === state.cash) { toast('이미 같은 숫자로 들어가 있어요.'); ui.sheet = null; renderSheet(); return; }
+      ctx.commit(withLog(next, `일마감 Z-Bon 확정: ${vals.date}`, who()));
+      ui.sheet = null; renderSheet(); render();
+      return toast(`${vals.date.slice(5).replace('-', '/')} 마감 매출을 장부에 넣었어요.`);
+    }
     case 'cap-open': ui.sheet = { kind: 'cap', text: '' }; renderSheet(); setTimeout(() => { const el = document.getElementById('cap-text'); if (el) el.focus(); }, 30); return;
     case 'cap-ex': ui.sheet = { kind: 'cap', text: t.dataset.q }; renderSheet(); return;
     case 'cap-add': {
@@ -1502,7 +1550,7 @@ document.body.addEventListener('click', async (e) => {
     case 'cv-send': {
       if (!isOwnerHere()) return;
       try {
-        const r = openCover(state, { slotId: t.dataset.slot, at: new Date().toISOString(), by: who().name });
+        const r = openCover(state, { slotId: t.dataset.slot, at: new Date().toISOString(), by: who().by });
         ui.coverPreview = '';
         if (r.existed) { toast('이미 물어본 근무예요.'); return render(); }
         ctx.commit(withLog(r.state, `긴급 대타 요청: ${r.request.day} ${r.request.start}–${r.request.end} · ${r.request.targetMemberKeys.length}명`, who()));
@@ -1510,6 +1558,24 @@ document.body.addEventListener('click', async (e) => {
       } catch (e) {
         return toast(e.code === 'no-candidates' ? '규칙 안에서 맡을 수 있는 사람이 없어요.' : e.code === 'not-open' ? '이미 채워진 근무예요.' : '보내지 못했어요.');
       }
+    }
+    case 'cv-wa': {
+      if (!isOwnerHere()) return;
+      let req = SH.openCoverFor(state, t.dataset.slot);
+      if (!req) {
+        try {
+          const r = openCover(state, { slotId: t.dataset.slot, at: new Date().toISOString(), by: who().by });
+          ui.coverPreview = '';
+          ctx.commit(withLog(r.state, `긴급 대타 요청: ${r.request.day} ${r.request.start}–${r.request.end} · ${r.request.targetMemberKeys.length}명 (WhatsApp)`, who()));
+          req = r.request;
+        } catch (e) { return toast(e.code === 'no-candidates' ? '규칙 안에서 맡을 수 있는 사람이 없어요.' : e.code === 'not-open' ? '이미 채워진 근무예요.' : '요청을 만들지 못했어요.'); }
+      }
+      const text = coverShareText({ shopName: state.profile.shopName, day: req.day, start: req.start, end: req.end, today: ctx.today, url: coverLink(location.origin, req.id), lang: t.dataset.lang === 'de' ? 'de' : 'ko' });
+      const w = window.open(waShareUrl(text), '_blank');
+      if (w) { try { w.opener = null; } catch { /* */ } } else {
+        try { await navigator.clipboard.writeText(text); toast('WhatsApp을 열지 못해 문구를 복사했어요. 단체방에 붙여 넣어 주세요.'); } catch { toast('WhatsApp을 열지 못했어요.'); }
+      }
+      return render();
     }
     case 'cv-approve': {
       if (!isOwnerHere()) return;
@@ -2081,6 +2147,17 @@ function onField(e, isChange) {
     if (isChange && t.files && t.files[0]) { const f = t.files[0]; t.value = ''; capturePhoto(f); }
     return;
   }
+  if (t.id === 'zb-file') {
+    if (isChange && t.files && t.files[0]) { const f = t.files[0]; t.value = ''; zbonPhoto(f); }
+    return;
+  }
+  // Z-Bon 검수 칸: 칸을 떠날 때 다시 검산해서 맞지 않는 칸만 주황 테두리
+  if (t.dataset && t.dataset.zb && ui.sheet && ui.sheet.zb) {
+    const z = ui.sheet.zb;
+    z.vals = { ...(z.vals || { date: ctx.today }), [t.dataset.zb]: t.dataset.zb === 'date' ? t.value : toCents(t.value) };
+    if (isChange) { z.checked = true; resheet(); }
+    return;
+  }
   if (t.id === 'ei-file') {
     if (isChange && t.files && t.files.length) { readInvoiceFiles([...t.files]); t.value = ''; }
     return;
@@ -2264,7 +2341,7 @@ async function openShop(shop, me) {
   sample = serverSample(shop.id, () => aiTask);
   aiImages = true;
   // 플랜: 사장은 상태·결제 여부까지, 직원은 등급 이름만 (서버가 그렇게 보낸다)
-  ui.web = { shopId: shop.id, role: r.json.role, email: me.user.email, shops: me.shops, plan: r.json.plan || { effectiveTier: 'pro' } };
+  ui.web = { shopId: shop.id, role: r.json.role, email: me.user.email, shops: me.shops, plan: r.json.plan || { effectiveTier: 'pro' }, meta: { betaCoreOnly: Boolean(r.json.meta && r.json.meta.betaCoreOnly === true) } };
   if (!canHere(ctx, 'ai')) sample = null; // Starter·해지: AI 버튼들이 저절로 사라진다
   ui.auth = null;
   loadWebMembers();
@@ -2291,6 +2368,8 @@ async function openShop(shop, me) {
     ui.inStart = false;
     ui.auth = { step: 'ob1', shopId: shop.id, ob: { name: state.profile.shopName || shop.name, me: state.profile.ownerName || me.user.name || '' } };
   }
+  // WhatsApp 대타 링크(?cv=요청)로 들어옴 → [지금] 탭의 대타 카드로
+  if (new URLSearchParams(location.search).get('cv')) { try { history.replaceState(null, '', `${location.pathname}#now`); } catch { location.hash = 'now'; } }
   // Stripe 결제 창에서 돌아옴: 웹훅이 플랜을 바꿀 시간을 잠깐 두고 다시 읽는다
   const bill = new URLSearchParams(location.search).get('billing');
   if (bill && r.json.role === 'owner') {

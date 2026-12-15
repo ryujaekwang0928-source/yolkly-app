@@ -110,7 +110,10 @@ export function recordTemps(state, readings, { by, at, context = 'open' }) {
 export function recordCash(state, { countedCents, zCents = null, by, at, day }) {
   if (!Number.isFinite(countedCents)) return state;
   // 같은 날 다시 세면 덮어쓰지 않는다: 앞 기록의 취소 전표 + 새 기록 (core/storno.js)
-  return { ...state, cash: correctCash(state.cash, { id: newId('cs'), day, at, by, countedCents, zCents: Number.isFinite(zCents) ? zCents : null }).slice(-800) };
+  // 이미 확정한 일마감 영수증(Z-Bon)이 있고 이번에 Z 합계를 안 적었으면 그 내역은 이어 붙인다 (센 현금만 고친다)
+  const cur = effectiveCash(state.cash).find((c) => c.day === day);
+  const keepZ = cur && cur.zbon && !Number.isFinite(zCents) ? { zCents: cur.zCents, zbon: cur.zbon, ...(cur.evidenceId ? { evidenceId: cur.evidenceId } : {}) } : { zCents: Number.isFinite(zCents) ? zCents : null };
+  return { ...state, cash: correctCash(state.cash, { id: newId('cs'), day, at, by, countedCents, ...keepZ }).slice(-800) };
 }
 
 export function markStep(state, day, ritualId, stepId, how = 'done') {
