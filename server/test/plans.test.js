@@ -162,6 +162,9 @@ test('Checkout: 카드+SEPA · 쿠폰 · 자동 세금 · metadata(shop_id, tier
   assert.equal(p.get('payment_method_types[1]'), 'sepa_debit');
   assert.equal(p.get('allow_promotion_codes'), 'true');
   assert.equal(p.get('automatic_tax[enabled]'), 'true');
+  assert.equal(p.get('tax_id_collection[enabled]'), 'true'); // 독일 B2B Rechnung: USt-IdNr.
+  assert.equal(p.get('billing_address_collection'), 'required'); // 청구지 주소
+  assert.equal([...p.keys()].some((k) => k.startsWith('invoice_creation')), false, '구독 모드에는 invoice_creation 없음');
   assert.equal(p.get('metadata[shop_id]'), shopId);
   assert.equal(p.get('metadata[tier]'), 'starter');
   assert.equal(p.get('subscription_data[metadata][shop_id]'), shopId);
