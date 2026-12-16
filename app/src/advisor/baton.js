@@ -78,7 +78,7 @@ export function closingFeedback(s, day, viewer) {
 
 // ── 오픈 브리핑 ──
 export function openingBlock(s, role) {
-  const blocks = (s.settings.timeBlocks || []).map((b) => visibleBlock(b, role)).filter(Boolean).sort((a, b) => toMin(a.startTime) - toMin(b.startTime));
+  const blocks = (s.settings.timeBlocks || []).map((b) => visibleBlock(b, role, s.settings.enabledModules)).filter(Boolean).sort((a, b) => toMin(a.startTime) - toMin(b.startTime));
   return blocks.find((b) => b.mode !== 'peak') || null;
 }
 export function openingBriefing(s, day, viewer) {

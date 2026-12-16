@@ -2,6 +2,7 @@
 // '지금' 화면은 지금 시각이 속한 블록을 맨 위에 띄우고, 피크(peak)에는 찍기·말하기와 급한 경고만 남긴다.
 // 이 파일은 순수 함수만 둔다 (schema.js가 불러 쓰므로 schema를 불러오지 않는다).
 import { shopDay } from '../core/clock.js';
+import { itemShown } from '../core/modules.js';
 // 체크는 rhythm[날짜][블록 id].steps[항목 id] = 'done'으로 남고 (직원 동작 rhythm.set), 사건 장부에 기록된다.
 // 연결된 일(온도·현금·납품·재고)은 실제 기록이 있으면 엔진이 '끝남'으로 본다 — 체크만 하고 기록을 안 하는 일이 없게.
 
@@ -135,13 +136,13 @@ export function matchBlock(blocks, minutes) {
 export const nextBlock = (blocks, minutes) => [...(blocks || [])].filter((b) => toMin(b.startTime) > minutes).sort((a, b) => toMin(a.startTime) - toMin(b.startTime))[0] || null;
 export const isPeak = (block) => Boolean(block && block.mode === 'peak');
 
-// 누가 보는가: 블록 대상 + 켜진 항목만
-export function visibleBlock(block, role) {
+// 누가 보는가: 블록 대상 + 켜진 항목만 + 꺼진 기능(enabledModules)의 항목은 빼고
+export function visibleBlock(block, role, mods = null) {
   if (!block) return null;
   if (block.target !== 'all' && block.target !== (role === 'owner' ? 'owner' : 'staff')) return null;
-  return { ...block, items: block.items.filter((x) => x.enabled) };
+  return { ...block, items: block.items.filter((x) => x.enabled && itemShown(x, mods)) };
 }
-export const blocksFor = (blocks, role) => (blocks || []).map((b) => visibleBlock(b, role)).filter(Boolean);
+export const blocksFor = (blocks, role, mods = null) => (blocks || []).map((b) => visibleBlock(b, role, mods)).filter(Boolean);
 
 const dayRec = (s, day, id) => (((s.rhythm || {})[day] || {})[id]) || null;
 // 가게(베를린) 날짜로 같은 날의 기록이면 인정 (UTC 날짜로 자르면 자정 무렵 하루가 어긋난다)
@@ -155,6 +156,16 @@ export function itemDone(s, day, block, item) {
   if (item.linkedAction === 'delivery') { const d = dayRec(s, day, 'delivery'); if (d && d.done) return { done: true, how: 'delivery', by: d.by, at: d.at }; }
   if (item.linkedAction === 'stock') { const k = Object.values(s.stock || {}).filter((v) => inWindow(v.at, day, block)).at(-1) || (s.waste || []).filter((w) => inWindow(w.at, day, block)).at(-1); if (k) return { done: true, how: 'stock', by: k.by, at: k.at }; }
   return { done: false };
+}
+// 오늘 하루 진행 (홈 상단 진행 바): 이 사람에게 보이는 블록의 필수 항목 기준. 필수가 없으면 전체 항목
+export function dayProgress(s, day, role) {
+  const blocks = blocksFor((s.settings || {}).timeBlocks, role, (s.settings || {}).enabledModules)
+    .filter((b) => toMin(b.startTime) !== null && toMin(b.endTime) !== null && b.startTime !== b.endTime);
+  const all = blocks.flatMap((b) => b.items.map((x) => ({ b, x })));
+  const req = all.filter((r) => r.x.required);
+  const list = req.length ? req : all;
+  const done = list.filter((r) => itemDone(s, day, r.b, r.x).done).length;
+  return { done, total: list.length, requiredOnly: req.length > 0, allDone: list.length > 0 && done === list.length };
 }
 export function blockProgress(s, day, block) {
   const items = block.items.filter((x) => x.enabled);

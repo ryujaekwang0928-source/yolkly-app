@@ -1621,6 +1621,8 @@ button.link{min-height:44px;padding:4px 8px}
   .pl-t{font-size:11.5px}
   .day-head{padding-left:12px;padding-right:12px}
   .day-list{padding-left:12px;padding-right:12px}
+  .day-diff,.day-prog{margin-left:12px;margin-right:12px}
+  .shell.v6 main .habit{margin-left:12px;margin-right:12px}
   .day.now>.day-b>.band{padding:10px 12px}
 }
 .dg-why{margin:0 0 4px}
@@ -1695,3 +1697,23 @@ button.link{min-height:44px;padding:4px 8px}
 .seg button[aria-selected=true]{background:var(--ink);color:var(--bg);font-weight:700}
 .ios-hint{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:8px 12px;border-radius:12px;background:var(--surface);font-size:14px;line-height:1.4}.ios-hint span{flex:1}.ios-hint .link{flex:none;min-height:44px}
 .cv-wa{display:inline-flex;gap:6px;flex-wrap:wrap}
+
+/* ── 베타 루틴 패치: 오늘 평소와 다른 점 · 필수 진행 · 다음 시간대 미리보기 · 습관 카드 ── */
+.day-diff{list-style:none;margin:10px max(4vw,16px) 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.day-diff li{border-radius:12px;padding:10px 12px;font-size:14px;background:var(--st-doing-bg)}
+.day-diff li a{color:var(--ink);text-decoration:none;display:block}
+.day-diff li.dd-soon{background:var(--st-soon-bg)}
+.day-diff li.dd-bad{background:var(--st-late-bg)}
+.day-prog{display:flex;align-items:center;gap:10px;margin:10px max(4vw,16px) 0;font-size:13px;color:var(--soft)}
+.day-prog.done{color:var(--st-done);font-weight:700}
+.day-bar{flex:1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.day-bar i{display:block;height:100%;background:var(--st-done);border-radius:3px}
+.day-peek{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-height:32px}
+.day-peek:focus-visible{outline:2px solid var(--blue);outline-offset:2px;border-radius:6px}
+.day-chev{font-size:11px;color:var(--soft)}
+.day-peek-l{margin:4px 0 0;padding-left:18px;font-size:13px;color:var(--soft);display:flex;flex-direction:column;gap:2px}
+.shell.v6 main .habit{margin-left:max(4vw,16px);margin-right:max(4vw,16px)}
+.habit p{margin:0 0 10px;font-size:14px;line-height:1.5}
+.habit-a{display:flex;gap:8px;flex-wrap:wrap}
+.ob-focus{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}
+.zb-ai{margin-top:8px}

@@ -1,5 +1,6 @@
 // 웹앱 첫 화면: Yolkly가 무엇인지 3초 안에 → 이메일로 들어가기 → (가게가 없으면) 가게 만들기
 // 시안 A '노른자 아침' (2026-12-09 채택): 따뜻한 크림색, 로고·이름·한 줄 약속, 실제로 하는 일 세 가지, 폼은 한 칸.
+import { FOCUS, FOCUS_INFO } from '../../core/modules.js';
 import { esc } from '../dom.js';
 import { T, langSwitch } from '../i18n.js';
 import { CITY_DATA } from '../../rules/places.js';
@@ -45,6 +46,7 @@ export function onboardView(a) {
       ${obSwitch('staff', T('직원 있음', 'Mitarbeitende'), T('알바·미니잡 포함', 'auch Minijob'), ob.staff === true)}
     </div>
     <p class="au-p small">${T('네 가지로 독일 관청·세무 의무 중 우리 가게에 해당하는 것만 골라요.', 'Damit filtern wir die Pflichten, die für dich gelten.')}</p>
+    <div class="field"><span>${T('가장 먼저 편해지고 싶은 것 (선택)', 'Was soll zuerst leichter werden? (optional)')}</span><div class="ob-focus" role="group">${FOCUS.map((f) => `<button type="button" class="chip${ob.focus === f ? ' on' : ''}" data-act="ob-focus" data-k="${f}" aria-pressed="${ob.focus === f}">${T(FOCUS_INFO[f].ko, FOCUS_INFO[f].de)}</button>`).join('')}</div><span class="fc-s">${T('기능은 모두 켜져요. 첫 주 안내 순서만 바뀌어요.', 'Alles bleibt an – nur die Reihenfolge der Tipps ändert sich.')}</span></div>
     <button type="button" class="btn primary wide" data-act="ob-finish">${T('시작', 'Los')}</button>${err(a)}</section>`;
 }
 

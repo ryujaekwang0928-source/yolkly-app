@@ -26,6 +26,7 @@ import { DE_STATES, CITIES, placeName, hebesatz } from '../../rules/places.js';
 import { regionSummary, nextQuestion } from '../../rules/engine.js';
 import { holidaysFor, upcomingHolidays, HOLIDAY_DE } from '../../rules/holidays.js';
 import { T, langSwitch } from '../i18n.js';
+import { MODULES, MODULE_INFO, moduleOn } from '../../core/modules.js';
 import { INTENT_KO, SOURCE_KO } from '../../core/proposals.js';
 import { PRESET_LABEL } from '../../rhythm/blocks.js';
 import { floorEntry } from './floor.js';
@@ -667,7 +668,10 @@ export function shopView(ctx) {
         <p class="muted small dg-me">${esc(ctx.ui.web.email)}로 들어와 있어요 · <button class="btn small ghost" data-act="logout">나가기</button></p>`
     : '<p class="muted small">지금은 이름을 골라 쓰는 방식이라 화면에서 숨기는 것까지만 돼요. <a href="#prefs">팀 이름 넣기·빼기 ›</a></p>'}`;
   const mkN = staff.filter((m) => m.marketing).length;
+  // 기능 켜기/끄기 (기본 전부 켜짐). 끄면 루틴 항목과 입구만 숨고 기록은 그대로 남는다
+  const mods = s.profile.kind === 'home' ? '' : MODULES.map((k) => switchRow('mod-toggle', T(MODULE_INFO[k].ko, MODULE_INFO[k].de), esc(T(MODULE_INFO[k].sub.ko, MODULE_INFO[k].sub.de)), moduleOn(s, k)).replace('data-act="mod-toggle"', `data-act="mod-toggle" data-k="${k}"`)).join('');
   const areas = [
+    mods,
     s.profile.kind === 'home' ? '' : switchRow('mk-on', '마케팅', '사진→게시물, 리뷰 답글, 인스타 올리기', mk),
     ctx.ui.web ? pushRow(ctx) : '',
   ].filter(Boolean).join('');
@@ -675,7 +679,7 @@ export function shopView(ctx) {
     ${mailCard(ctx)}
     ${foldCard('shop-team', 'people', '권한 위임', staffN ? `직원 ${staffN}명 · 마케팅 담당 ${mkN}명` : '아직 직원 없음 · 초대하면 맡길 일을 골라요', teamBody)}
     ${s.profile.kind === 'home' ? '' : hoursBlock(ctx)}
-    ${areas ? `<section class="band"><div class="set-card"><h2 class="set-h">${fi('prefs')} 쓰는 영역</h2>${areas}</div></section>` : ''}
+    ${areas ? `<section class="band"><div class="set-card"><h2 class="set-h">${fi('prefs')} 기능 켜기/끄기</h2><p class="fc-s">${T('끄면 루틴과 버튼에서만 빠져요. 기록은 지우지 않고, 다시 켜면 그대로 보여요.', 'Ausschalten blendet nur Aufgaben und Knöpfe aus. Einträge bleiben.')}</p>${areas}</div></section>` : ''}
     ${ctx.ui.web ? `<section class="band"><div class="set-card"><h2 class="set-h">${fi('globe')} 이 기기의 언어</h2><div class="set-row lang-row"><span class="fc-s">${T('직원 화면은 독일어로도 나와요. 사장 화면은 한국어 그대로예요.', 'Mitarbeiter-Ansichten gibt es auch auf Deutsch.')}</span>${langSwitch()}</div></div></section>` : ''}
     ${ctx.ui.web ? accountBlock(ctx, true) : soonBlock(false)}
     <section class="band"><h2 class="tb-h">더 보기</h2><ul class="areas">

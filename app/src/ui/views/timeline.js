@@ -7,7 +7,9 @@ import { timeSaved, hoursMin } from '../../now/now.js';
 import { canHere } from '../../core/plan.js';
 import { obligationCount, nextNudge } from '../../core/onboard.js';
 import { T } from '../i18n.js';
-import { blocksFor, matchBlock, blockProgress, itemDone, toMin } from '../../rhythm/blocks.js';
+import { blocksFor, matchBlock, blockProgress, itemDone, toMin, dayProgress } from '../../rhythm/blocks.js';
+import { todayDiff } from '../../now/diff.js';
+import { moduleOn } from '../../core/modules.js';
 import { blockNow, nowMinutes } from './blocks.js';
 import { batonCards } from './baton.js';
 import { bepCard } from './countdown.js';
@@ -20,7 +22,7 @@ const endOf = (b) => { const s = toMin(b.startTime); const e = toMin(b.endTime);
 
 // 시간대마다 상태: past | now | next | later  (자정을 넘는 마감 블록도 한 줄로)
 export function timelineRows(s, role, minutes) {
-  const blocks = blocksFor(s.settings.timeBlocks, role).filter((b) => toMin(b.startTime) !== null && toMin(b.endTime) !== null && b.startTime !== b.endTime)
+  const blocks = blocksFor(s.settings.timeBlocks, role, s.settings.enabledModules).filter((b) => toMin(b.startTime) !== null && toMin(b.endTime) !== null && b.startTime !== b.endTime)
     .sort((a, b) => toMin(a.startTime) - toMin(b.startTime));
   const cur = matchBlock(blocks, minutes);
   // 자정 넘어 마감 중(예: 00:30)이면 오늘의 다른 블록은 모두 지난 것
@@ -61,9 +63,36 @@ function pastRow(ctx, b) {
   </div></li>`;
 }
 
-function laterRow(b, st, owner) {
+// 다음·나중 시간대: 누르면 할 일을 미리 본다 (읽기 전용 — 체크는 그 시간이 되면)
+function laterRow(ctx, b, st, owner) {
   const hint = hintOf(b, owner);
-  return `<li class="day ${st}"><span class="day-t">${esc(b.startTime)}</span><div class="day-b"><p class="day-l">${st === 'next' ? `<span class="day-next">${T('다음', 'Als Nächstes')}</span> ` : ''}<b>${esc(b.label)}</b></p>${hint ? `<p class="day-h">${esc(hint)}</p>` : ''}</div></li>`;
+  const open = ctx.ui.tlOpen === b.id;
+  const label = `${st === 'next' ? `<span class="day-next">${T('다음', 'Als Nächstes')}</span> ` : ''}<b>${esc(b.label)}</b>`;
+  const head = b.items.length
+    ? `<button type="button" class="day-peek" data-act="tl-open" data-b="${esc(b.id)}" aria-expanded="${open}">${label}<span class="day-chev" aria-hidden="true">${open ? '▴' : '▾'}</span></button>`
+    : label;
+  return `<li class="day ${st}"><span class="day-t">${esc(b.startTime)}</span><div class="day-b"><p class="day-l">${head}</p>${open
+    ? `<ul class="day-peek-l">${b.items.map((x) => `<li>${esc(x.text)}${x.required ? ` <span class="stag st-soon">${T('필수', 'Pflicht')}</span>` : ''}</li>`).join('')}</ul>`
+    : hint ? `<p class="day-h">${esc(hint)}</p>` : ''}</div></li>`;
+}
+
+// 오늘 평소와 다른 점 (1~2줄, 없으면 그리지 않음)
+function diffLines(ctx, { owner, peak }) {
+  const me = activeMember(ctx.state);
+  const lines = todayDiff(ctx.state, ctx.today, { role: owner ? 'owner' : 'staff', memberId: me.id, peak });
+  if (!lines.length) return '';
+  return `<ul class="day-diff" aria-label="${T('오늘 평소와 다른 점', 'Heute anders als sonst')}">${lines.map((l) => `<li class="dd-${l.level}"><a href="${l.go}">${esc(T(l.ko, l.de))}</a></li>`).join('')}</ul>`;
+}
+
+// 오늘 필수 진행 (피크에는 숫자 한 줄만)
+function progressBar(ctx, { owner, peak }) {
+  const p = dayProgress(ctx.state, ctx.today, owner ? 'owner' : 'staff');
+  if (!p.total) return '';
+  if (p.allDone) return `<p class="day-prog done" role="status">✓ ${T('오늘 필수 완료', 'Pflicht für heute erledigt')}</p>`;
+  const label = p.requiredOnly ? T(`오늘 필수 ${p.done}/${p.total}`, `Pflicht heute ${p.done}/${p.total}`) : T(`오늘 체크 ${p.done}/${p.total}`, `Heute ${p.done}/${p.total}`);
+  if (peak) return `<p class="day-prog">${label}</p>`;
+  const pct = Math.round((p.done / p.total) * 100);
+  return `<div class="day-prog"><span>${label}</span><span class="day-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${p.total}" aria-valuenow="${p.done}" aria-label="${label}"><i style="width:${pct}%"></i></span></div>`;
 }
 
 // 지금 칸의 내용 (사장/직원)
@@ -101,7 +130,7 @@ export function timelineView(ctx, { minutes = ctx.ui.nowMin ?? nowMinutes() } = 
     ${owner ? pills(ctx) : ''}${wx ? `<p class="day-wx">${esc(wx)}</p>` : ''}</header>`;
   // 직원 안내(휴일·작업 중 표시)는 지금 칸 안의 직원 화면이 이미 그린다
   // 지금 바로 할 안내만 위에, 며칠 뒤 공휴일 안내는 타임라인 아래에
-  const notices = owner ? `${welcomeCard(ctx) || `${nudgeCard(ctx)}${placeOnboard(ctx)}`}${peak ? '' : answerCard(ctx)}` : '';
+  const notices = owner ? `${welcomeCard(ctx) || `${nudgeCard(ctx, { peak })}${placeOnboard(ctx)}`}${peak ? '' : answerCard(ctx)}` : '';
   // 영업 시간 밖: 시작 전이면 맨 위, 끝난 뒤면 맨 아래에 '지금' 칸
   const outside = !cur && rows.length;
   const before = outside && rows.every((r) => r.st !== 'past');
@@ -109,13 +138,13 @@ export function timelineView(ctx, { minutes = ctx.ui.nowMin ?? nowMinutes() } = 
   const list = rows.map((r) => {
     if (r.st === 'now') return nowBox(r.block, '');
     if (r.st === 'past') return pastRow(ctx, r.block);
-    return peak ? `<li class="day later"><span class="day-t">${esc(r.block.startTime)}</span><div class="day-b"><p class="day-l">${esc(r.block.label)}</p></div></li>` : laterRow(r.block, r.st, owner);
+    return peak ? `<li class="day later"><span class="day-t">${esc(r.block.startTime)}</span><div class="day-b"><p class="day-l">${esc(r.block.label)}</p></div></li>` : laterRow(ctx, r.block, r.st, owner);
   });
   if (outside && before) list.unshift(nowBox(null, T('영업 전', 'Vor dem Öffnen')));
   if (outside && !before) list.push(`${nowBox(null, T('오늘 영업 끝', 'Feierabend'))}${owner && canHere(ctx, 'bep') ? `<li class="day now-extra"><span class="day-t"></span><div class="day-b">${bepCard(ctx)}</div></li>` : ''}`);
   if (!rows.length) list.push(nowBox(null, ''));
-  const extra = peak ? '' : owner ? `${holidayNotice(ctx)}${trendsCard(ctx)}${receiptCard(ctx)}` : holidayNotice(ctx);
-  return `${busy}${head}${notices}<ol class="day-list" aria-label="${T('오늘 하루', 'Heute')}">${list.join('')}</ol>${extra}`;
+  const extra = peak ? '' : owner ? `${holidayNotice(ctx)}${trendsCard(ctx)}${moduleOn(ctx.state, 'receipts') ? receiptCard(ctx) : ''}` : holidayNotice(ctx);
+  return `${busy}${head}${diffLines(ctx, { owner, peak })}${progressBar(ctx, { owner, peak })}${notices}<ol class="day-list" aria-label="${T('오늘 하루', 'Heute')}">${list.join('')}</ol>${extra}`;
 }
 
 // ── 셀프 온보딩 3단계: 첫 화면 환영 카드 (닫을 때까지) ──
@@ -136,10 +165,16 @@ export function welcomeCard(ctx) {
 }
 export const hyLink = (ctx) => `/api/shops/${encodeURIComponent(ctx.ui.web.shopId)}/reports/hygiene?month=${ctx.today.slice(0, 7)}&back=now`;
 
-// 점진 제안: 한 줄, 하나씩, 닫을 수 있음
-export function nudgeCard(ctx) {
+// 점진 제안: 한 줄, 하나씩, 닫을 수 있음 · 습관 유도 카드는 [행동] [나중에] 두 버튼 (피크에는 없음)
+export function nudgeCard(ctx, { peak = false } = {}) {
   const staffCount = (ctx.state.team || []).filter((m) => m.role !== 'owner').length;
-  const n = nextNudge(ctx.state, ctx.today, { owner: isOwnerHere(ctx), staffCount, canPro: (f) => canHere(ctx, f) });
+  const n = nextNudge(ctx.state, ctx.today, { owner: isOwnerHere(ctx), staffCount, canPro: (f) => canHere(ctx, f), peak });
   if (!n) return '';
+  if (n.habit) {
+    const btn = n.act
+      ? `<button type="button" class="btn small primary" data-act="${n.act}">${esc(T(n.btn.ko, n.btn.de))}</button>`
+      : `<a class="btn small primary" href="${n.go}">${esc(T(n.btn.ko, n.btn.de))}</a>`;
+    return `<section class="calm-card habit" aria-label="${T('해 보기', 'Ausprobieren')}"><p>${esc(T(n.ko, n.de))}</p><div class="habit-a">${btn}<button type="button" class="btn small ghost" data-act="nudge-later" data-id="${n.id}">${T('나중에', 'Später')}</button></div></section>`;
+  }
   return `<p class="nudge"><a href="${n.go}">${esc(T(n.ko, n.de))}</a><button type="button" class="link" data-act="nudge-close" data-id="${n.id}" aria-label="${T('닫기', 'Schließen')}">✕</button></p>`;
 }

@@ -1,4 +1,5 @@
 // 앱의 뼈대: 상태, 저장, 화면 전환, 이벤트.
+import { MODULES, MODULE_INFO, moduleOn, normalizeModules } from '../core/modules.js';
 import { esc, bang, acc, carousel, openKeys, trackAccordions, todayIso, koDate, daysBetween, dday, hhmm, localDay, shopHour } from './dom.js';
 import { icon } from './icons.js';
 import { mountOrbit } from './orbit.js';
@@ -64,7 +65,7 @@ import { showIosHint, hideIosHint } from './ioshint.js';
 import { floorStatus } from '../floor/model.js';
 import { captureBar, lastHeard, heardSummary, heardStrip } from './views/capture.js';
 import { blockNow, blocksView, currentBlock } from './views/blocks.js';
-import { applyOnboarding } from '../core/onboard.js';
+import { applyOnboarding, addDays } from '../core/onboard.js';
 import { OB_KINDS, staffOnboardView } from './views/auth.js';
 import { hyLink } from './views/timeline.js';
 import { checkItem, buildPreset, PRESET_LABEL } from '../rhythm/blocks.js';
@@ -784,7 +785,7 @@ const isOwnerWeb = () => Boolean(ui.web && ui.web.role === 'owner');
 // 시간표 고치기는 사장만 (웹앱은 로그인 역할, 체험·아티팩트는 고른 사람). 서버도 다시 막는다
 const isOwnerHere = () => (ui.web ? ui.web.role === 'owner' : activeMember(state).role === 'owner');
 // [일마감 Z-Bon] 탭: 사장만 · 가게만. AI 초안은 사진 AI가 켜진 웹(키 있음·Pro)에서만 — 아니면 숫자 입력 칸
-const zbonTabsHere = () => isOwnerHere() && state.profile.kind !== 'home';
+const zbonTabsHere = () => isOwnerHere() && state.profile.kind !== 'home' && moduleOn(state, 'closingReceipt');
 const zbonAiHere = () => Boolean(ui.web && ui.caps && ui.caps.photo && sample);
 async function zbonPhoto(file) {
   if (!ui.sheet || ui.sheet.kind !== 'cap' || !zbonTabsHere()) return;
@@ -1144,6 +1145,28 @@ document.body.addEventListener('click', async (e) => {
       ui.staffOb = false;
       try { localStorage.setItem(`yk-staff-ob:${ui.web.shopId}:${state.settings.activeMember}`, '1'); } catch { /* */ }
       location.hash = 'now';
+      return render();
+    }
+    case 'nudge-later': {
+      if (activeMember(state).role !== 'owner') return;
+      const st = state.settings;
+      ctx.commit({ ...state, settings: { ...st, nudges: { ...(st.nudges || {}), [t.dataset.id]: addDays(ctx.today, 7) } } });
+      return render();
+    }
+    case 'hb-zbon': if (!zbonTabsHere()) return; ui.sheet = { kind: 'cap', text: '', mode: 'zbon' }; return renderSheet();
+    case 'mod-toggle': {
+      if (activeMember(state).role !== 'owner') return;
+      const k = t.dataset.k;
+      if (!MODULES.includes(k)) return;
+      const on = moduleOn(state, k);
+      const name = T(MODULE_INFO[k].ko, MODULE_INFO[k].de);
+      return commitUndoable({ ...state, settings: { ...state.settings, enabledModules: { ...normalizeModules(state.settings.enabledModules), [k]: !on } } }, on ? (k === 'haccp' ? T('위생 온도를 껐어요. 온도 기록 할 일이 사라져요. 위생 기록을 다른 곳에 남길 때만 꺼 두세요.', 'Hygiene aus. Temperatur-Aufgaben verschwinden – nur sinnvoll, wenn du anderswo dokumentierst.') : T(`${name}을(를) 껐어요. 기록은 그대로예요.`, `${name} aus. Einträge bleiben.`)) : T(`${name}을(를) 켰어요.`, `${name} an.`));
+    }
+    case 'ob-focus': {
+      if (!ui.auth) return;
+      const ob = obRead(ui.auth.ob);
+      ob.focus = ob.focus === t.dataset.k ? null : t.dataset.k;
+      ui.auth = { ...ui.auth, ob };
       return render();
     }
     case 'wc-close': case 'nudge-close': {

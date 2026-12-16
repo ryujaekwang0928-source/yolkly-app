@@ -17,8 +17,9 @@ export const nowMinutes = (date = new Date()) => { const c = shopClock(date); re
 export function currentBlock(ctx, minutes = ctx.ui.nowMin ?? nowMinutes()) {
   const s = ctx.state;
   const role = isOwnerView(ctx) ? 'owner' : 'staff';
-  const b = matchBlock((s.settings.timeBlocks || []).filter((x) => visibleBlock(x, role)), minutes);
-  return b ? visibleBlock(b, role) : null;
+  const mods = s.settings.enabledModules;
+  const b = matchBlock((s.settings.timeBlocks || []).filter((x) => visibleBlock(x, role, mods)), minutes);
+  return b ? visibleBlock(b, role, mods) : null;
 }
 
 // 피크에 남기는 급한 경고: 엔진이 기록에서 계산한 것만
@@ -42,7 +43,7 @@ export function blockNow(ctx, { peakCollapsed = false } = {}) {
   const b = currentBlock(ctx);
   const min = ctx.ui.nowMin ?? nowMinutes();
   if (!b) {
-    const nx = nextBlock((s.settings.timeBlocks || []).filter((x) => visibleBlock(x, isOwnerView(ctx) ? 'owner' : 'staff')), min);
+    const nx = nextBlock((s.settings.timeBlocks || []).filter((x) => visibleBlock(x, isOwnerView(ctx) ? 'owner' : 'staff', s.settings.enabledModules)), min);
     return nx ? `<section class="band tb-now idle"><p class="ap-k">${T('지금은 영업 시간 밖', 'Außerhalb der Öffnungszeit')}</p><p class="small muted">${T('다음', 'Nächster Block')}: <b>${esc(nx.label)}</b> ${esc(nx.startTime)}</p></section>` : '';
   }
   const pg = blockProgress(s, ctx.today, b);

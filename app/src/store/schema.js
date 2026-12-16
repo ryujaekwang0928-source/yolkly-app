@@ -1,5 +1,6 @@
 // 가게 데이터의 모양과 검증. 저장소에서 읽은 값은 언제나 여기를 거친다.
 
+import { normalizeModules, FOCUS } from '../core/modules.js';
 import { DEFAULT_TAX_PROFILE } from '../tax/loop.js';
 import { isStdUnit } from '../core/units.js';
 import { SOURCE_KINDS } from '../core/cost.js';
@@ -153,7 +154,12 @@ export function normalize(raw) {
   s.settings.onboardingDone = st.onboardingDone !== false;
   // 첫날 환영 카드 · 점진 제안 카드(닫은 것)
   s.settings.welcome = st.welcome && typeof st.welcome === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(st.welcome.on || '') ? { on: st.welcome.on, tempDone: st.welcome.tempDone === true, closed: st.welcome.closed === true } : null;
-  s.settings.nudges = st.nudges && typeof st.nudges === 'object' ? Object.fromEntries(Object.entries(st.nudges).filter(([k, v]) => /^[a-z-]{2,20}$/.test(k) && v === true).slice(0, 20)) : {};
+  // 닫은 제안은 true, [나중에]는 다시 보일 날짜(YYYY-MM-DD) — 가게 설정이라 모든 기기에서 같다
+  s.settings.nudges = st.nudges && typeof st.nudges === 'object' ? Object.fromEntries(Object.entries(st.nudges).filter(([k, v]) => /^[a-z-]{2,20}$/.test(k) && (v === true || (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)))).slice(0, 20)) : {};
+  // 기능 켜기/끄기: 값이 없거나 이상하면 전부 켜짐 (옛 가게·테스트 픽스처 그대로)
+  s.settings.enabledModules = normalizeModules(st.enabledModules);
+  // 온보딩 '가장 먼저 편해지고 싶은 것' (첫 주 안내 순서만 바꾼다)
+  s.settings.focus = FOCUS.includes(st.focus) ? st.focus : null;
   s.settings.openHour = Number.isInteger(st.openHour) && st.openHour >= 0 && st.openHour <= 23 ? st.openHour : null;
   s.settings.closeHour = Number.isInteger(st.closeHour) && st.closeHour >= 1 && st.closeHour <= 27 ? st.closeHour : null;
   s.settings.peak = Array.isArray(st.peak) ? st.peak.filter((p) => Array.isArray(p) && p.length === 2 && Number.isInteger(p[0]) && Number.isInteger(p[1]) && p[0] < p[1] && p[0] >= 0 && p[1] <= 24).slice(0, 4) : [];

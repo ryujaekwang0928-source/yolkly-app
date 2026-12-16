@@ -7,6 +7,7 @@
 // 새 필드가 생겨도 이 파일에 적지 않으면 직원에게 가지 않는다 (기본은 막힘).
 
 import { normalize } from '../../app/src/store/schema.js';
+import { normalizeModules } from '../../app/src/core/modules.js';
 import { createProposal, checkProposal, applyProposal, cleanPayload, DIRECT_INTENTS, INTENTS } from '../../app/src/core/proposals.js';
 import { receiptCrossCheck } from '../../app/src/intake/receipt.js';
 import { addHandover } from '../../app/src/advisor/baton.js';
@@ -77,6 +78,8 @@ export function projectForStaff(s, member) {
     settings: {
       ...pick(s.settings, F.settings),
       devices: (s.settings.devices || []).map((d) => pick(d, F.device)),
+      // 기능 켜기/끄기: 정해진 6개 켜짐/꺼짐만 새로 만들어 보낸다 (원본 객체를 넘기지 않음)
+      enabledModules: normalizeModules(s.settings.enabledModules),
       // 시간표: 전체·직원 대상 블록의 켜진 항목만
       timeBlocks: (s.settings.timeBlocks || []).filter((b) => b.target !== 'owner').map((b) => ({ ...pick(b, F.block), items: b.items.filter((x) => x.enabled).map((x) => pick(x, F.blockItem)) })),
       activeMember: me,

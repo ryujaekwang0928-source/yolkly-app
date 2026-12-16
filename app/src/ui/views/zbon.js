@@ -40,5 +40,6 @@ export function zbonPanel(ctx) {
     ${tax}${issues}
     <div class="actions"><button type="button" class="btn primary wide" data-act="zb-ok">${T('확정', 'Bestätigen')}</button></div>
     <p class="muted small">${T('확정하면 그날 마감 매출(Z 합계)로 들어가고 손익분기에 바로 반영돼요. 다시 확정하면 앞 기록은 취소 전표로 남아요.', 'Wird als Tagesumsatz gebucht. Korrekturen bleiben als Storno sichtbar.')}</p>
+    ${z.thumb && z.manual === false ? `<p class="fc-s zb-ai">${T('AI가 읽은 초안이에요. 최종 확인과 세무 처리는 사장님과 세무사 몫이에요.', 'KI-Entwurf. Endkontrolle und steuerliche Behandlung liegen bei dir und deiner Steuerberatung.')}</p>` : ''}
   </div>`;
 }

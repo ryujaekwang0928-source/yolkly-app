@@ -1,3 +1,4 @@
+import { FEATURE_MODULE, moduleOn } from './modules.js';
 // 구독 플랜: Starter(€29/월) · Pro(€59/월), 세전(Netto). 서버와 화면이 같은 규칙을 쓴다 (한 파일).
 // 데이터 인질 금지: 어떤 상태에서도 열람·독일어 문서·전체 내보내기·가게 삭제는 막지 않는다.
 export const PLAN_STATUSES = ['beta', 'trial', 'active', 'past_due', 'canceled'];
@@ -63,4 +64,6 @@ export const PLAN_COMPARE = [
 // 베타 1차 집중 모드 (서버 /state meta.betaCoreOnly): 6단계 3D 지도 · 10단계 날씨·프렙 가이드만 화면에서 숨긴다
 export const BETA_HIDDEN = new Set(['floorMap', 'prepGuide']);
 export const betaHides = (ctx, feature) => Boolean(ctx && ctx.ui && ctx.ui.web && ctx.ui.web.meta && ctx.ui.web.meta.betaCoreOnly === true && BETA_HIDDEN.has(feature));
-export const canHere = (ctx, feature) => !betaHides(ctx, feature) && (!ctx || !ctx.ui || !ctx.ui.web || canUseFeature((ctx.ui.web.plan && ctx.ui.web.plan.effectiveTier) || 'pro', feature));
+// 가게가 끈 기능(enabledModules)은 플랜과 상관없이 화면에서 뺀다
+export const moduleHides = (ctx, feature) => Boolean(FEATURE_MODULE[feature] && ctx && ctx.state && !moduleOn(ctx.state, FEATURE_MODULE[feature]));
+export const canHere = (ctx, feature) => !betaHides(ctx, feature) && !moduleHides(ctx, feature) && (!ctx || !ctx.ui || !ctx.ui.web || canUseFeature((ctx.ui.web.plan && ctx.ui.web.plan.effectiveTier) || 'pro', feature));
