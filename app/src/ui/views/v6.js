@@ -525,7 +525,7 @@ export function myHoursBlock(ctx) {
 }
 
 // ── 가게 탭(사장) · 나(직원) ──
-const SV_ICON = { temps: 'hygiene', clock: 'shifts', handovers: 'handover', records: 'leave', buys: 'intake', swaps: 'approve', cover: 'people', orders: 'order', posts: 'marketing', catches: 'ai' };
+const SV_ICON = { closing: 'money', temps: 'hygiene', clock: 'shifts', handovers: 'handover', records: 'leave', buys: 'intake', swaps: 'approve', cover: 'people', orders: 'order', posts: 'marketing', catches: 'ai' };
 // 이번 주 아낀 시간: 앱이 한 일을 앱이 센다 (묻지 않음). 큰 숫자 하나 + 많이 아낀 일 3개 + 계산 기준은 접어 둔다
 function savedBlock(ctx) {
   const r = timeSaved(ctx.state, ctx.today);
@@ -535,7 +535,7 @@ function savedBlock(ctx) {
     <p class="sv-k">이번 주 · ${esc(koDate(r.weekOf, false))}부터</p>
     ${r.minutes ? `<h2 class="sv-big">행정·운영 시간<br><b>약 ${esc(hoursMin(r.minutes))}</b> 아꼈어요</h2>
       <ul class="sv-top">${top.map((x) => `<li><span class="sv-ic">${fi(SV_ICON[x.key] || 'approve')}</span><span>${esc(x.label)} ${x.count}건</span><b>${esc(hoursMin(x.minutes))}</b></li>`).join('')}</ul>
-      ${acc('sv-why', '<span class="small">어떻게 셌나요</span>', `<ul class="sv-table">${table}</ul><p class="muted small">이번 주 앱 안에서 끝낸 일만 세요. 일마다 앱 없이 직접 했다면 걸렸을 시간의 낮은 쪽 값을 곱했어요.</p>`, { cls: 'flat' })}`
+      ${acc('sv-why', '<span class="small">어떻게 셌나요</span>', `<ul class="sv-table">${table}</ul><p class="muted small">이번 주 앱 안에서 끝낸 일만 세요. 일마다 앱 없이 직접 했을 때 보통 걸리는 시간을 곱한 추정이에요. 가게마다 다를 수 있어요.</p>`, { cls: 'flat' })}`
     : '<h2 class="sv-big">이번 주는 아직 <b>0분</b></h2><p class="muted small">온도 기록·인수인계·영수증 반영처럼 앱에서 일을 끝낼 때마다 여기 쌓여요.</p>'}
   </div></section>`;
 }

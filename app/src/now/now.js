@@ -38,7 +38,7 @@ export function weekStart(day) {
 }
 const inWeek = (iso, from, to) => typeof iso === 'string' && iso.slice(0, 10) >= from && iso.slice(0, 10) <= to;
 // 아낀 시간 추정의 계산식: 항목마다 '예전 방식으로 했다면 걸렸을 분'. 화면에 그대로 보여 준다.
-export const SAVED_MIN = { temps: 1, shifts: 0.5, handovers: 2, records: 1, swaps: 10, posts: 15, catches: 5 };
+export const SAVED_MIN = { temps: 2, shifts: 3, handovers: 3, records: 2, swaps: 15, posts: 30, catches: 10 };
 export const SAVED_LABEL = { temps: '온도 기록', shifts: '출퇴근 기록', handovers: '인수인계·메모', records: '말·사진으로 남긴 기록', swaps: '버튼으로 끝난 근무 바꾸기·휴가', posts: '올린 게시물', catches: 'AI가 미리 잡은 문제' };
 // 카드 아래 한 줄 설명 (뜻이 바로 안 보이는 것만)
 export const SAVED_WHAT = { catches: 'AI 점검이 먼저 찾아낸 빠진 온도 기록, 근무표와 다른 출퇴근, 갑자기 오른 원가 같은 것', swaps: '메시지로 주고받던 걸 버튼 한 번으로 끝낸 것' };
@@ -62,19 +62,21 @@ export function weeklyReceipt(state, today) {
 export const ANSWER_CHOICES = [0, 15, 30, 60, 120, 240];
 
 // ── 이번 주 아낀 시간 (가게 탭 · 지금 탭 머리말) ──
-// 이번 주(월요일~오늘) 앱 안에서 실제로 끝낸 일만 센다. 일마다 "앱 없이 직접 했다면 걸렸을 시간"의 낮은 쪽 값(분)을 곱한다.
+// 이번 주(월요일~오늘) 앱 안에서 실제로 끝낸 일만 센다. 일마다 "앱 없이 직접 했을 때 보통 걸리는 시간"(분)을 곱한다.
+// 기준(2026-12 개정): 맨 아래 값이 아니라 현장의 보통 값. 일 하나에 딸린 앞뒤 일(찾기·옮겨 적기·다시 알리기·월말 정리)까지 넣는다.
 // 사장에게 묻지 않는다: 앱이 한 일을 앱이 센다. 근거(일 수 × 분)는 늘 같이 보여 준다.
 export const SAVE_TABLE = [
-  { key: 'temps', label: '온도 기록', min: 1, basis: '종이 기록지에 적고 월말에 모으기' },
-  { key: 'clock', label: '근무시간 기록', min: 1, basis: '출퇴근 시간을 손으로 적고 월말에 합산' },
-  { key: 'handovers', label: '인수인계·메모', min: 2, basis: '단톡·전화로 다시 설명하기' },
-  { key: 'records', label: '말·사진으로 남긴 재고·폐기', min: 1, basis: '노트나 엑셀에 옮겨 적기' },
-  { key: 'buys', label: '영수증·인보이스 장부 반영', min: 2, basis: '줄마다 엑셀에 옮겨 적기' },
-  { key: 'swaps', label: '근무 바꾸기·휴가 처리', min: 10, basis: '메시지 주고받고 근무표 고치기' },
-  { key: 'cover', label: '대타 찾기', min: 20, basis: '한 명씩 연락해 가능한 사람 찾기' },
-  { key: 'orders', label: '발주 메시지', min: 5, basis: '재고 보고 주문서 쓰기' },
-  { key: 'posts', label: '게시물 올리기', min: 15, basis: '사진 고르고 글 쓰고 올리기' },
-  { key: 'catches', label: '먼저 잡아낸 문제', min: 5, basis: '빠진 온도·어긋난 출퇴근·오른 원가를 직접 찾기' },
+  { key: 'temps', label: '온도 기록', min: 2, basis: '종이 기록지에 적고 서명, 월말에 모아 정리·보관' },
+  { key: 'clock', label: '근무시간 기록', min: 3, basis: '출퇴근을 손으로 적고 월말에 합산해 근무시간 기록 정리' },
+  { key: 'handovers', label: '인수인계·메모', min: 3, basis: '단톡·전화로 다시 설명하고 확인 받기' },
+  { key: 'records', label: '말·사진으로 남긴 재고·폐기', min: 2, basis: '노트나 엑셀에 옮겨 적기' },
+  { key: 'buys', label: '영수증·인보이스 장부 반영', min: 3, basis: '줄마다 엑셀에 옮겨 적고 분류하기' },
+  { key: 'closing', label: '마감 정산 기록', min: 10, basis: '현금·Z-Bon 숫자를 장부에 옮기고, 합계·세율 맞추고, 영수증 보관' },
+  { key: 'swaps', label: '근무 바꾸기·휴가 처리', min: 15, basis: '메시지 주고받고, 되는지 확인하고, 근무표 고쳐 다시 알리기' },
+  { key: 'cover', label: '대타 찾기', min: 45, basis: '한 명씩 연락해 답을 기다리고, 휴식시간·미니잡 한도를 직접 따지기' },
+  { key: 'orders', label: '발주', min: 20, basis: '재고 세고, 수량 정하고, 거래처마다 주문 메시지 쓰기' },
+  { key: 'posts', label: '게시물 올리기', min: 30, basis: '사진 고르고 글 쓰고 올리기' },
+  { key: 'catches', label: '먼저 잡아낸 문제', min: 10, basis: '빠진 온도·어긋난 출퇴근·오른 원가를 직접 찾아내기' },
 ];
 export function timeSaved(state, today) {
   const from = weekStart(today);
@@ -89,7 +91,9 @@ export function timeSaved(state, today) {
     swaps: (state.swaps || []).filter((w) => ['approved', 'done', 'declined'].includes(w.status) && inWeek(w.decidedAt || w.at, from, to)).length
       + (state.leaves || []).filter((l) => ['approved', 'rejected'].includes(l.status) && inWeek(l.decidedAt, from, to)).length,
     cover: (state.coverRequests || []).filter((c) => c.status === 'approved' && inWeek(c.closedAt || c.createdAt, from, to)).length,
-    orders: Object.values(state.orders || {}).filter((d) => d >= from && d <= to).length,
+    // 발주는 재료 수가 아니라 '발주한 날' 수 (한 번에 여러 재료를 주문해도 1건)
+    orders: new Set(Object.values(state.orders || {}).filter((d) => d >= from && d <= to)).size,
+    closing: (state.cash || []).filter((c) => !c.stornoOf && c.day >= from && c.day <= to).length,
     posts: (state.photoPosts || []).filter((p) => p.status === 'posted' && inWeek(p.postedAt, from, to)).length + (state.posts || []).filter((p) => p.kind !== 'photo' && inWeek(p.at, from, to)).length,
     catches: (state.agentRuns || []).filter((r) => inWeek(r.at, from, to)).reduce((a, r) => a + (r.findings || []).filter((f) => f.level === 'bad' || f.level === 'warn').length, 0),
   };
