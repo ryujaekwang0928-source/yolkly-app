@@ -93,3 +93,22 @@ export function orderMessage(items, lang = 'de', shopName = '') {
   }
   return parts.join('\n\n');
 }
+
+// 거래처 한 곳에 보낼 글 (주문 방식에 따라): 보내는 곳 = 주문 · 정해진 날 오는 곳 = 다음 배달에 더해 달라는 부탁 · 가서 사는 곳 = 장보기 목록
+export function supplierMessage(group, lang = 'de', shopName = '') {
+  const name = group.card ? group.card.name : '';
+  const items = group.items.map((it) => ({ ...it, supplier: name }));
+  if (group.mode === 'pickup') {
+    return [`[${name || '장보기'}] 장보기 목록`, ...items.map((it) => `- ${it.name}${it.de ? ` (${it.de})` : ''} ${it.qty !== null ? `${fmt(it.qty)}${unitWord(it.unit)}` : '(얼마나?)'}`)].join('\n');
+  }
+  if (group.mode === 'standing' && lang === 'de') {
+    return [
+      `Hallo${name ? ` ${name}` : ''},`,
+      'bitte bei der nächsten Lieferung zusätzlich:',
+      ...items.map((it) => (it.qty !== null ? `- ${fmt(it.qty)} ${DE_UNIT[it.unit] || it.unit} ${it.de || it.name}` : `- ${it.de || it.name} (Menge wie üblich)`).replace(/\s+/g, ' ')),
+      'Vielen Dank!',
+      shopTitle(shopName),
+    ].filter(Boolean).join('\n');
+  }
+  return orderMessage(items, lang, shopName);
+}

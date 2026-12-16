@@ -13,7 +13,8 @@ import { buildInsights } from '../advisor/insights.js';
 import { signals, basket, rail, withLog, LEVEL, addDaysIso, SOON_DAYS } from '../advisor/basket.js';
 import { prefsView } from './views/prefs.js';
 import { inboxView, captureSheetHtml, stockView, activeMember } from './views/inbox.js';
-import { orderSuggestions, orderMessage } from '../advisor/order.js';
+import { orderSuggestions, orderMessage, supplierMessage } from '../advisor/order.js';
+import * as SUP from '../core/suppliers.js';
 import { ritualTile, ritualSheetHtml, ideasTile, draftsSection, devicesOf } from './views/rhythm.js';
 import { applyAgentRuns } from '../agents/agents.js';
 import { cleanAuthorities } from '../rules/packets.js';
@@ -1918,6 +1919,55 @@ document.body.addEventListener('click', async (e) => {
       } catch (err) { t.disabled = false; t.textContent = 'AI로 다듬기'; toast(err && err.code === 'rate_limited' ? '잠시 뒤에 다시 해 주세요.' : '다듬기를 못 했습니다. 초안을 그대로 쓰셔도 됩니다.'); }
       return;
     }
+    // ── 거래처별 발주 (사장만): 처음 한 번 주문 방식·연락처·마감을 정하고, 보내기는 링크를 여는 1탭 ──
+    case 'sup-mode': case 'sup-ch': case 'sup-day': case 'sup-edit': case 'sup-close': {
+      if (!isOwnerHere()) return;
+      const id = t.dataset.id;
+      const card = SUP.findSupplier(state, id);
+      if (!card) return;
+      const dr = { ...((ui.supDraft || {})[id] || {}), ...supRead(id) };
+      if (t.dataset.act === 'sup-mode') dr.mode = t.dataset.m;
+      if (t.dataset.act === 'sup-ch') dr.channel = t.dataset.c;
+      if (t.dataset.act === 'sup-day') { const n = Number(t.dataset.d); const cur = dr.days || card.days || []; dr.days = cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n]; }
+      ui.supDraft = { ...(ui.supDraft || {}), [id]: dr };
+      if (t.dataset.act === 'sup-edit') ui.supEdit = ui.supEdit === id ? null : id;
+      if (t.dataset.act === 'sup-close') { ui.supEdit = null; ui.supLater = { ...(ui.supLater || {}), [id]: true }; }
+      return render();
+    }
+    case 'sup-save': {
+      if (!isOwnerHere()) return;
+      const id = t.dataset.id;
+      const card = SUP.findSupplier(state, id);
+      if (!card) return;
+      const dr = { ...card, ...((ui.supDraft || {})[id] || {}), ...supRead(id) };
+      const next = SUP.normalizeSupplier({ ...dr, id: card.id, name: card.name });
+      if (!next || !next.mode) return toast(T('주문 방식을 골라 주세요.', 'Bitte Bestellweg wählen.'));
+      if (next.mode !== 'pickup' && next.channel && !SUP.sendLink(next, 'x')) toast(T('번호나 주소를 확인해 주세요. 그전까지는 글 복사로 보낼 수 있어요.', 'Bitte Nummer bzw. Adresse prüfen.'));
+      const list = (state.suppliers || []).filter((x) => x.id !== card.id);
+      ui.supEdit = null;
+      ui.supDraft = { ...(ui.supDraft || {}), [id]: undefined };
+      return commitUndoable(withLog({ ...state, suppliers: [...list, next] }, `거래처 설정: ${next.name} (${SUP.MODE_INFO[next.mode].ko}${next.channel ? ` · ${SUP.CHANNEL_INFO[next.channel].ko}` : ''}${next.cutoff ? ` · 마감 ${next.cutoff}` : ''})`, who()), T(`${next.name} 저장했어요. 다음부터 이대로 준비해요.`, `${next.name} gespeichert.`));
+    }
+    case 'sup-send': case 'sup-done': case 'sup-copy': case 'sup-skip': {
+      if (!isOwnerHere()) return;
+      const g = supPlan().find((x) => x.id === (t.dataset.id || ''));
+      if (!g) return;
+      const on = g.items.filter((x) => !(ui.ordOff || {})[x.ingredientId]);
+      if (!on.length && t.dataset.act !== 'sup-skip') return;
+      const msg = supplierMessage({ ...g, items: on }, g.mode === 'pickup' ? 'ko' : (ui.ordLang || 'de'), state.profile.shopName);
+      if (t.dataset.act === 'sup-copy') { try { await navigator.clipboard.writeText(msg); toast(T('복사했어요. 거래처 대화창이나 메일에 붙여 넣으세요.', 'Kopiert.')); } catch { toast(T('복사가 막혀 있어요. 글을 길게 눌러 복사하세요.', 'Kopieren blockiert.')); } return; }
+      if (t.dataset.act === 'sup-skip') {
+        const snooze = { ...state.snooze };
+        for (const it of g.items) snooze[`order:${it.ingredientId}`] = addDaysIso(ctx.today, 1);
+        return commitUndoable(withLog({ ...state, snooze }, `발주 미룸(평소 배달): ${g.card ? g.card.name : ''}`, who()), T('평소 배달에 맡겼어요. 내일 다시 볼게요.', 'Wie immer – morgen wieder.'));
+      }
+      // 보내기(링크는 브라우저가 연다)·완료: 누가·언제·어디에 주문했는지 남기고, 다음 재고 보고 전까지 다시 띄우지 않는다
+      const orders = { ...state.orders };
+      for (const it of on) orders[it.ingredientId] = ctx.today;
+      const via = t.dataset.act === 'sup-send' && g.card ? ` (${SUP.CHANNEL_INFO[g.card.channel] ? SUP.CHANNEL_INFO[g.card.channel].ko : ''})` : '';
+      const line = on.map((x) => `${x.name}${x.qty !== null ? ` ${x.qty}${x.unit === 'pc' ? '개' : x.unit}` : ''}`).join(', ');
+      return commitUndoable(withLog({ ...state, orders }, `${g.mode === 'pickup' ? '장보기' : '주문'}${via}: ${g.card ? `${g.card.name} — ` : ''}${line}`, who()), g.mode === 'pickup' ? T('샀다고 기록했어요.', 'Als eingekauft notiert.') : T('주문했다고 기록했어요.', 'Als bestellt notiert.'));
+    }
     case 'ord-toggle': ui.ordOff = { ...(ui.ordOff || {}), [t.dataset.id]: !(ui.ordOff || {})[t.dataset.id] }; return render();
     case 'ord-lang': ui.ordLang = t.dataset.v; return render();
     case 'ord-skip': {
@@ -2074,6 +2124,17 @@ function onField(e, isChange) {
     return;
   }
   if (t.dataset.repMonth !== undefined && isChange) { ui.repMonth = /^\d{4}-\d{2}$/.test(t.value) ? t.value : ''; return render(); }
+  // 재료마다 거래처 고르기 (빈 값 = 매입 기록에서 배운 곳)
+  if (t.dataset.ingSup !== undefined && isChange) {
+    if (!isOwnerHere()) return;
+    const v = t.value;
+    if (v && !SUP.findSupplier(state, v)) return;
+    let next = state;
+    // 아직 저장 전인(기록에서 생긴) 거래처를 고르면 카드도 함께 남긴다
+    const card = v ? SUP.findSupplier(state, v) : null;
+    if (card && !card.saved) next = { ...next, suppliers: [...(next.suppliers || []), SUP.normalizeSupplier(card)] };
+    return ctx.commit({ ...next, ingredients: next.ingredients.map((x) => (x.id === t.dataset.ingSup ? (v ? { ...x, supplierId: v } : (({ supplierId, ...rest }) => rest)(x)) : x)) });
+  }
   // 재료·메뉴의 독일어 이름 (거래처 주문·손님 캡션용)
   if ((t.dataset.ingDe || t.dataset.menuDe) && isChange) {
     const v = t.value.trim().slice(0, 60);
@@ -2311,6 +2372,14 @@ async function bootWeb() {
 }
 
 // 온보딩 2단계 입력값 (스위치는 누를 때마다 ob 에 이미 들어 있다)
+// 거래처 편집 칸 읽기 (버튼을 눌러 다시 그리기 전에 적은 값이 사라지지 않게)
+function supRead(id) {
+  const v = (k) => { const el = document.getElementById(`sup-${k}-${id}`); return el ? el.value : undefined; };
+  const out = {};
+  for (const [k, f] of [['phone', 'phone'], ['email', 'email'], ['url', 'url'], ['cut', 'cutoff']]) { const x = v(k); if (x !== undefined) out[f] = x; }
+  return out;
+}
+const supPlan = () => SUP.orderPlan(state, ctx.today, orderSuggestions(state, ctx.today), { minutes: (() => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); })() });
 function obRead(prev = {}) {
   const v = (id) => (document.getElementById(id) || {}).value;
   const ob = { ...prev };

@@ -1717,3 +1717,21 @@ button.link{min-height:44px;padding:4px 8px}
 .habit-a{display:flex;gap:8px;flex-wrap:wrap}
 .ob-focus{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}
 .zb-ai{margin-top:8px}
+
+/* ── 거래처별 발주 ── */
+.sup-g{border:1px solid var(--line);border-radius:14px;padding:12px;margin:10px 0;background:var(--card)}
+.sup-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:15px}
+.sup-h .sup-edit{margin-left:auto}
+.sup-g .ord-msg{margin-bottom:10px}
+.sup-ed{display:flex;flex-direction:column;gap:8px;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
+.sup-q{margin:0;font-weight:700;font-size:14px}.sup-q.small{font-weight:600;font-size:13px;color:var(--soft)}
+.sup-ed .chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip.sm{min-width:40px;justify-content:center}
+.ord-sup{display:flex;align-items:center;gap:6px;margin-top:4px}.ord-sup>span{white-space:nowrap}.ord-sup select{max-width:200px;padding:4px 8px;min-height:36px}
+.sup-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.sup-row{border-bottom:1px solid var(--line);padding-bottom:10px}
+.day-orders{list-style:none;margin:8px max(4vw,16px) 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.day-orders li{border-radius:12px;padding:10px 12px;font-size:14px;background:var(--st-doing-bg)}
+.day-orders li.dd-soon{background:var(--st-soon-bg)}
+.day-orders li a{color:var(--ink);text-decoration:none;display:block}
+@media (max-width:380px){.day-orders{margin-left:12px;margin-right:12px}}

@@ -1,6 +1,7 @@
 // 가게 데이터의 모양과 검증. 저장소에서 읽은 값은 언제나 여기를 거친다.
 
 import { normalizeModules, FOCUS } from '../core/modules.js';
+import { normalizeSupplier } from '../core/suppliers.js';
 import { DEFAULT_TAX_PROFILE } from '../tax/loop.js';
 import { isStdUnit } from '../core/units.js';
 import { SOURCE_KINDS } from '../core/cost.js';
@@ -31,6 +32,7 @@ export function emptyState() {
     ingredients: [],
     menus: [],
     fixedCosts: [],
+    suppliers: [],
     tasks: {},
     adminPrep: {},
     adminRefs: {},
@@ -284,6 +286,9 @@ export function normalize(raw) {
   // 발주 제안에서 '주문했어요'를 누른 날 (재료 id → 날짜)
   s.orders = Object.fromEntries(Object.entries(raw.orders && typeof raw.orders === 'object' ? raw.orders : {})
     .filter(([k, v]) => typeof k === 'string' && k.length <= 40 && typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)));
+  // 거래처 카드 (사장이 주문 방식·연락처·마감을 정한 곳만 저장 — 나머지는 매입 기록에서 그때그때 만든다)
+  s.suppliers = (Array.isArray(raw.suppliers) ? raw.suppliers : []).map(normalizeSupplier).filter(Boolean)
+    .filter((c, i, a) => a.findIndex((x) => x.id === c.id) === i).slice(0, 60);
   s.settings.openDays = Number.isFinite(st.openDays) && st.openDays > 0 && st.openDays <= 31 ? st.openDays : 26;
   s.settings.costAlertRatio = Number.isFinite(st.costAlertRatio) && st.costAlertRatio > 0 && st.costAlertRatio < 1 ? st.costAlertRatio : 0.35;
 
@@ -291,6 +296,8 @@ export function normalize(raw) {
     id: str(i.id, 40) || newId('ing'),
     name: str(i.name, 60),
     de: str(i.de, 60).trim(), // 독일어 이름 (거래처 주문 메시지용)
+    // 사장이 고른 '주로 사는 곳' (없으면 매입 기록에서 배운다 — core/suppliers.js)
+    ...(typeof i.supplierId === 'string' && /^s[x_][a-z0-9_]{1,30}$/i.test(i.supplierId) ? { supplierId: i.supplierId } : {}),
     baseUnit: oneOf(i.baseUnit, ['g', 'ml', 'pc'], 'g'),
     shopUnits: Object.fromEntries(
       Object.entries(i.shopUnits || {})

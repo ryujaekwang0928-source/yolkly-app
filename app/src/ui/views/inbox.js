@@ -11,6 +11,7 @@ import { signals, LEVEL } from '../../advisor/basket.js';
 import { formatEuro, formatNum } from '../../core/money.js';
 import { unitLabel } from '../../core/units.js';
 import { hasHangul, orderSuggestions, orderMessage, unitWord } from '../../advisor/order.js';
+import { orderGroupsHtml } from './suppliers.js';
 
 const UNIT_CHOICES = ['개', '팩', '망', '봉지', '병', '캔', '상자', 'kg', 'g', 'l', 'ml', '단', '통'];
 const showUnit = (u) => (u === 'pc' ? '개' : unitLabel(u));
@@ -80,6 +81,8 @@ export function draftCard(ctx, ev, i, n) {
 export function orderBlock(ctx) {
   const s = ctx.state;
   const home = s.profile.kind === 'home';
+  // 가게: 거래처별로 나눠서 (주문 방식·연락처·마감) — 집 부엌은 예전 장보기 목록 그대로
+  if (!home) return orderGroupsHtml(ctx);
   const items = orderSuggestions(s, ctx.today);
   if (!items.length) return null;
   const off = ctx.ui.ordOff || {};

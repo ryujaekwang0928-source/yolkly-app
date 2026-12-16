@@ -27,6 +27,8 @@ import { regionSummary, nextQuestion } from '../../rules/engine.js';
 import { holidaysFor, upcomingHolidays, HOLIDAY_DE } from '../../rules/holidays.js';
 import { T, langSwitch } from '../i18n.js';
 import { MODULES, MODULE_INFO, moduleOn } from '../../core/modules.js';
+import { suppliersPanel } from './suppliers.js';
+import { suppliersOf } from '../../core/suppliers.js';
 import { INTENT_KO, SOURCE_KO } from '../../core/proposals.js';
 import { PRESET_LABEL } from '../../rhythm/blocks.js';
 import { floorEntry } from './floor.js';
@@ -679,6 +681,7 @@ export function shopView(ctx) {
     ${mailCard(ctx)}
     ${foldCard('shop-team', 'people', '권한 위임', staffN ? `직원 ${staffN}명 · 마케팅 담당 ${mkN}명` : '아직 직원 없음 · 초대하면 맡길 일을 골라요', teamBody)}
     ${s.profile.kind === 'home' ? '' : hoursBlock(ctx)}
+    ${s.profile.kind === 'home' ? '' : (() => { const sc = suppliersOf(s).filter((c) => !c.hidden); const open = sc.filter((c) => !c.mode).length; return foldCard('shop-sup', 'order', '거래처', sc.length ? `${sc.length}곳${open ? ` · 주문 방식 미정 ${open}곳` : ''}` : '영수증을 찍으면 저절로 생겨요', suppliersPanel(ctx)); })()}
     ${areas ? `<section class="band"><div class="set-card"><h2 class="set-h">${fi('prefs')} 기능 켜기/끄기</h2><p class="fc-s">${T('끄면 루틴과 버튼에서만 빠져요. 기록은 지우지 않고, 다시 켜면 그대로 보여요.', 'Ausschalten blendet nur Aufgaben und Knöpfe aus. Einträge bleiben.')}</p>${areas}</div></section>` : ''}
     ${ctx.ui.web ? `<section class="band"><div class="set-card"><h2 class="set-h">${fi('globe')} 이 기기의 언어</h2><div class="set-row lang-row"><span class="fc-s">${T('직원 화면은 독일어로도 나와요. 사장 화면은 한국어 그대로예요.', 'Mitarbeiter-Ansichten gibt es auch auf Deutsch.')}</span>${langSwitch()}</div></div></section>` : ''}
     ${ctx.ui.web ? accountBlock(ctx, true) : soonBlock(false)}

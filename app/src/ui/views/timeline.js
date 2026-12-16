@@ -9,6 +9,7 @@ import { obligationCount, nextNudge } from '../../core/onboard.js';
 import { T } from '../i18n.js';
 import { blocksFor, matchBlock, blockProgress, itemDone, toMin, dayProgress } from '../../rhythm/blocks.js';
 import { todayDiff } from '../../now/diff.js';
+import { deadlineLines } from './suppliers.js';
 import { moduleOn } from '../../core/modules.js';
 import { blockNow, nowMinutes } from './blocks.js';
 import { batonCards } from './baton.js';
@@ -144,7 +145,7 @@ export function timelineView(ctx, { minutes = ctx.ui.nowMin ?? nowMinutes() } = 
   if (outside && !before) list.push(`${nowBox(null, T('오늘 영업 끝', 'Feierabend'))}${owner && canHere(ctx, 'bep') ? `<li class="day now-extra"><span class="day-t"></span><div class="day-b">${bepCard(ctx)}</div></li>` : ''}`);
   if (!rows.length) list.push(nowBox(null, ''));
   const extra = peak ? '' : owner ? `${holidayNotice(ctx)}${trendsCard(ctx)}${moduleOn(ctx.state, 'receipts') ? receiptCard(ctx) : ''}` : holidayNotice(ctx);
-  return `${busy}${head}${diffLines(ctx, { owner, peak })}${progressBar(ctx, { owner, peak })}${notices}<ol class="day-list" aria-label="${T('오늘 하루', 'Heute')}">${list.join('')}</ol>${extra}`;
+  return `${busy}${head}${diffLines(ctx, { owner, peak })}${owner ? deadlineLines(ctx, { peak }) : ''}${progressBar(ctx, { owner, peak })}${notices}<ol class="day-list" aria-label="${T('오늘 하루', 'Heute')}">${list.join('')}</ol>${extra}`;
 }
 
 // ── 셀프 온보딩 3단계: 첫 화면 환영 카드 (닫을 때까지) ──
